@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>DartCam – Punkte zählen per Kamera</title>
+  <meta name="theme-color" content="#0f1115">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="DartCam">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="vendor/peerjs.min.js" defer></script>
+  <script src="vendor/qrcode-generator.js" defer></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <!-- ===================== Startbildschirm ===================== -->
+  <section id="view-home" class="view active">
+    <div class="home">
+      <div class="logo"><span class="logo-mark">◎</span> DartCam</div>
+      <p class="muted">Automatisches Punktezählen mit den Kameras von iPad und iPhone – lokal, gegen Freunde oder online gegen Fremde.</p>
+      <div class="home-cards">
+        <button class="card-btn" data-go="master">
+          <span class="ico">📋</span>
+          <strong>Hauptgerät (Scorer)</strong>
+          <small>Zeigt Spielstand, zählt Punkte, nutzt optional die eigene Kamera. Ideal: iPad.</small>
+        </button>
+        <button class="card-btn" data-go="camera">
+          <span class="ico">📷</span>
+          <strong>Zusatzkamera</strong>
+          <small>Filmt die Scheibe aus einem zweiten Winkel und sendet Treffer ans Hauptgerät. Ideal: iPhone.</small>
+        </button>
+      </div>
+      <p class="muted small" id="https-warning" hidden>⚠️ Kamera benötigt HTTPS. Bitte die App über eine https://-Adresse öffnen.</p>
+    </div>
+  </section>
+
+  <!-- ===================== Hauptgerät ===================== -->
+  <section id="view-master" class="view">
+    <header class="topbar">
+      <button class="icon-btn" data-go="home" aria-label="Zurück">‹</button>
+      <div class="title">DartCam</div>
+      <div class="chips">
+        <span class="chip" id="chip-cams">📷 0</span>
+        <span class="chip" id="chip-online" hidden>🌐</span>
+        <span class="chip" id="chip-api" hidden>🔌</span>
+      </div>
+      <button class="icon-btn" id="btn-settings" aria-label="Einstellungen">⚙︎</button>
+    </header>
+
+    <main class="master">
+      <section class="panel score-panel">
+        <div class="mode-row">
+          <span id="mode-label" class="pill">Lokales Spiel</span>
+          <span id="leg-label" class="muted small"></span>
+          <button class="btn small ghost" id="btn-new-game">Neues Spiel</button>
+        </div>
+        <div id="players" class="players"></div>
+        <div class="turn">
+          <div class="turn-darts" id="turn-darts">
+            <button class="dart-box" data-i="0">–</button>
+            <button class="dart-box" data-i="1">–</button>
+            <button class="dart-box" data-i="2">–</button>
+          </div>
+          <div class="turn-total"><span id="turn-total">0</span><small>Aufnahme</small></div>
+        </div>
+        <div class="checkout" id="checkout"></div>
+        <div class="message" id="message"></div>
+        <div class="actions">
+          <button class="btn" id="btn-undo">↶ Rückgängig</button>
+          <button class="btn" id="btn-keypad">⌨︎ Eingabe</button>
+          <button class="btn primary" id="btn-next">Weiter ›</button>
+        </div>
+      </section>
+
+      <section class="panel side-panel">
+        <div id="board" class="board-wrap"></div>
+        <p class="muted small center">Tippe auf die Scheibe, um einen Dart einzutragen. Tippe zuerst auf ein Dart-Feld oben, um es zu korrigieren.</p>
+
+        <div class="tabs">
+          <button class="tab active" data-tab="cams">Kameras</button>
+          <button class="tab" data-tab="online">Online</button>
+          <button class="tab" data-tab="api">Schnittstelle</button>
+        </div>
+
+        <div class="tab-body active" data-tab="cams">
+          <div class="cam-local">
+            <div class="video-box">
+              <video id="local-video" playsinline muted></video>
+              <canvas id="local-overlay"></canvas>
+              <span class="video-hint" id="local-hint">Kamera aus</span>
+            </div>
+            <div class="row wrap">
+              <select id="local-cam-select" aria-label="Kamera wählen"></select>
+              <button class="btn small" id="btn-local-cam">Kamera starten</button>
+              <button class="btn small" id="btn-local-calib" disabled>Kalibrieren</button>
+              <button class="btn small ghost" id="btn-reref" title="Leere Scheibe neu als Referenz">Referenz neu</button>
+            </div>
+          </div>
+          <div class="pairing">
+            <div>
+              <strong>Zusatzkamera koppeln</strong>
+              <p class="muted small">Auf dem iPhone DartCam öffnen → „Zusatzkamera“ → Code eingeben, oder QR-Code mit der iPhone-Kamera scannen.</p>
+              <div class="code" id="pair-code">…</div>
+            </div>
+            <div class="qr" id="pair-qr"></div>
+          </div>
+          <ul class="cam-list" id="cam-list"></ul>
+        </div>
+
+        <div class="tab-body" data-tab="online">
+          <div id="online-idle">
+            <label class="field">Dein Name <input id="online-name" maxlength="20"></label>
+            <div class="row wrap">
+              <button class="btn" id="btn-host">Privates Spiel erstellen</button>
+            </div>
+            <div class="row">
+              <input id="join-code" placeholder="Code" maxlength="6" autocapitalize="characters" autocomplete="off">
+              <button class="btn" id="btn-join">Beitreten</button>
+            </div>
+            <div class="row wrap">
+              <button class="btn primary" id="btn-quick">🌍 Schnellspiel gegen Fremde</button>
+            </div>
+            <p class="muted small">Online-Spiele laufen direkt zwischen den Geräten (WebRTC). Jede Seite zählt ihre Würfe mit der eigenen Kamera; das Kamerabild wird live an den Gegner übertragen.</p>
+          </div>
+          <div id="online-active" hidden>
+            <div class="online-status" id="online-status">…</div>
+            <div class="video-box remote"><video id="remote-video" playsinline autoplay muted></video><span class="video-hint">Kamera des Gegners</span></div>
+            <div class="row">
+              <input id="chat-input" placeholder="Nachricht an Gegner" maxlength="120">
+              <button class="btn small" id="btn-chat">Senden</button>
+            </div>
+            <div class="chat" id="chat"></div>
+            <button class="btn danger" id="btn-leave">Online-Spiel verlassen</button>
+          </div>
+        </div>
+
+        <div class="tab-body" data-tab="api">
+          <p class="small">Über die Schnittstelle bekommen andere Apps jeden erkannten Dart live – z. B. für Privatspiele in anderen Dart-Apps oder Streams. Details: <a href="docs/API.md" target="_blank">API-Doku</a>.</p>
+          <label class="field">WebSocket-URL <input id="api-ws" placeholder="wss://mein-pc.local:8443/ws" autocomplete="off"></label>
+          <label class="field">Webhook-URL (HTTP POST) <input id="api-webhook" placeholder="https://…" autocomplete="off"></label>
+          <label class="field">Token (optional) <input id="api-token" autocomplete="off"></label>
+          <label class="check"><input type="checkbox" id="api-detect-only"> Nur Erkennung (kein eigenes Spiel, Würfe nur weiterleiten)</label>
+          <div class="row"><button class="btn small" id="btn-api-save">Übernehmen</button><span class="muted small" id="api-status">aus</span></div>
+          <details>
+            <summary>Letzte Ereignisse</summary>
+            <pre class="log" id="api-log"></pre>
+          </details>
+        </div>
+      </section>
+    </main>
+  </section>
+
+  <!-- ===================== Zusatzkamera ===================== -->
+  <section id="view-camera" class="view">
+    <header class="topbar">
+      <button class="icon-btn" data-go="home" aria-label="Zurück">‹</button>
+      <div class="title">Zusatzkamera</div>
+      <span class="chip" id="cam-conn">getrennt</span>
+    </header>
+    <main class="camera-view">
+      <div class="row">
+        <input id="cam-code" placeholder="Kopplungscode" maxlength="6" autocapitalize="characters" autocomplete="off">
+        <button class="btn primary" id="btn-cam-connect">Verbinden</button>
+      </div>
+      <div class="video-box big">
+        <video id="cam-video" playsinline muted></video>
+        <canvas id="cam-overlay"></canvas>
+        <span class="video-hint" id="cam-hint">Kamera aus</span>
+      </div>
+      <div class="row wrap">
+        <select id="cam-select" aria-label="Kamera wählen"></select>
+        <button class="btn" id="btn-cam-start">Kamera starten</button>
+        <button class="btn" id="btn-cam-calib" disabled>Kalibrieren</button>
+        <button class="btn ghost" id="btn-cam-reref">Referenz neu</button>
+      </div>
+      <label class="field">Empfindlichkeit <input type="range" id="cam-sens" min="0.5" max="2" step="0.1" value="1"></label>
+      <div class="remote-score" id="remote-score"></div>
+      <div class="row">
+        <button class="btn" id="btn-cam-undo">↶ Rückgängig</button>
+        <button class="btn primary" id="btn-cam-next">Weiter ›</button>
+      </div>
+      <p class="muted small">Tipp: iPhone seitlich neben der Scheibe befestigen, sodass die Kamera schräg auf die Scheibe schaut. Bildschirm bleibt an, solange die Kamera läuft.</p>
+    </main>
+  </section>
+
+  <!-- ===================== Dialoge ===================== -->
+  <dialog id="dlg-keypad" class="dlg">
+    <form method="dialog">
+      <h3 id="keypad-title">Dart eintragen</h3>
+      <div class="mult">
+        <button type="button" data-mult="1" class="active">Single</button>
+        <button type="button" data-mult="2">Double</button>
+        <button type="button" data-mult="3">Triple</button>
+      </div>
+      <div class="keys" id="keys"></div>
+      <div class="row end"><button class="btn ghost" value="cancel">Schließen</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-newgame" class="dlg">
+    <form method="dialog" id="form-newgame">
+      <h3>Neues Spiel</h3>
+      <label class="field">Modus
+        <select name="startScore">
+          <option>101</option><option>301</option><option selected>501</option><option>701</option><option>1001</option>
+        </select>
+      </label>
+      <label class="field">Check-Out
+        <select name="outMode"><option value="double">Double Out</option><option value="master">Master Out</option><option value="single">Single Out</option></select>
+      </label>
+      <label class="field">Check-In
+        <select name="inMode"><option value="single">Straight In</option><option value="double">Double In</option></select>
+      </label>
+      <label class="field">Legs zum Sieg <input type="number" name="legsToWin" min="1" max="21" value="1"></label>
+      <label class="field">Spieler (ein Name pro Zeile)
+        <textarea name="players" rows="4"></textarea>
+      </label>
+      <div class="row end">
+        <button class="btn ghost" value="cancel">Abbrechen</button>
+        <button class="btn primary" value="ok">Starten</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-settings" class="dlg">
+    <form method="dialog" id="form-settings">
+      <h3>Einstellungen</h3>
+      <label class="check"><input type="checkbox" name="speech"> Ansage der Punkte (Sprachausgabe)</label>
+      <label class="check"><input type="checkbox" name="fillMiss"> Beim Ziehen fehlende Darts als 0 werten</label>
+      <label class="field">Empfindlichkeit der eigenen Kamera <input type="range" name="sensitivity" min="0.5" max="2" step="0.1"></label>
+      <details>
+        <summary>Eigener Verbindungsserver (optional)</summary>
+        <p class="muted small">Standard ist der öffentliche PeerJS-Server. Für maximale Zuverlässigkeit kann ein eigener PeerServer genutzt werden (siehe README).</p>
+        <label class="field">Host <input name="peerHost" placeholder="peer.example.com"></label>
+        <label class="field">Port <input name="peerPort" placeholder="443"></label>
+        <label class="field">Pfad <input name="peerPath" placeholder="/"></label>
+      </details>
+      <div class="row end">
+        <button class="btn ghost" value="cancel">Abbrechen</button>
+        <button class="btn primary" value="ok">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast"></div>
+</body>
+</html>

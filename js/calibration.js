@@ -1,0 +1,181 @@
+// Kalibrierungs-Dialog: 4 Punkte auf dem Kamerabild auf die Doppelfelder 20, 6, 3 und 11 ziehen.
+
+import { CALIBRATION_TARGETS, RADII, SEGMENTS } from './board.js';
+import { computeHomography, applyHomography, invertHomography } from './homography.js';
+
+const DEFAULT_POINTS = [
+  { x: 0.5, y: 0.15 }, { x: 0.78, y: 0.5 }, { x: 0.5, y: 0.85 }, { x: 0.22, y: 0.5 },
+];
+const COLORS = ['#ff4757', '#2ed573', '#1e90ff', '#ffa502'];
+
+/**
+ * @param {HTMLCanvasElement} snapshot Standbild der Kamera
+ * @param {{x,y}[]|null} initial bisherige Kalibrierung
+ * @returns {Promise<{x,y}[]|null>}
+ */
+export function calibrate(snapshot, initial) {
+  return new Promise((resolve) => {
+    const pts = (initial || DEFAULT_POINTS).map((p) => ({ ...p }));
+    const overlay = document.createElement('div');
+    overlay.className = 'calib-overlay';
+    overlay.innerHTML = `
+      <div class="calib-head">
+        <strong>Kamera kalibrieren</strong>
+        <span>Ziehe jeden farbigen Punkt genau auf die Mitte des jeweiligen <b>Doppelfelds</b>.
+        Die eingeblendeten Ringe müssen danach auf der echten Scheibe liegen.</span>
+      </div>
+      <div class="calib-stage"><canvas></canvas></div>
+      <div class="calib-legend">${CALIBRATION_TARGETS.map((t, i) => `<span><i style="background:${COLORS[i]}"></i>${t.hint}</span>`).join('')}</div>
+      <div class="calib-actions">
+        <button class="btn ghost" data-act="cancel">Abbrechen</button>
+        <button class="btn ghost" data-act="rotate">Punkte drehen ⟳</button>
+        <button class="btn primary" data-act="save">Speichern</button>
+      </div>`;
+    document.body.appendChild(overlay);
+    const canvas = overlay.querySelector('canvas');
+    const stage = overlay.querySelector('.calib-stage');
+    const ctx = canvas.getContext('2d');
+    let drag = -1;
+    let dragStart = null;
+    let loupe = null;
+
+    const fit = () => {
+      const maxW = stage.clientWidth;
+      const maxH = stage.clientHeight;
+      const ar = snapshot.width / snapshot.height;
+      let w = maxW, h = maxW / ar;
+      if (h > maxH) { h = maxH; w = h * ar; }
+      const dpr = window.devicePixelRatio || 1;
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      render();
+    };
+
+    const render = () => {
+      const W = canvas.width, H = canvas.height;
+      ctx.drawImage(snapshot, 0, 0, W, H);
+      let Hinv = null;
+      try { Hinv = invertHomography(computeHomography(pts, CALIBRATION_TARGETS)); } catch { /* degeneriert */ }
+      if (Hinv) {
+        const proj = (x, y) => { const p = applyHomography(Hinv, { x, y }); return [p.x * W, p.y * H]; };
+        ctx.lineWidth = Math.max(1, W / 500);
+        ctx.strokeStyle = 'rgba(0,255,255,0.85)';
+        for (const r of [RADII.doubleOut, RADII.doubleIn, RADII.tripleOut, RADII.tripleIn, RADII.outerBull]) {
+          ctx.beginPath();
+          for (let a = 0; a <= 360; a += 4) {
+            const rad = (a * Math.PI) / 180;
+            const [x, y] = proj(Math.sin(rad) * r, -Math.cos(rad) * r);
+            a ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+          }
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        for (let i = 0; i < 20; i++) {
+          const rad = ((i * 18 + 9) * Math.PI) / 180;
+          const [x0, y0] = proj(Math.sin(rad) * RADII.outerBull, -Math.cos(rad) * RADII.outerBull);
+          const [x1, y1] = proj(Math.sin(rad) * RADII.doubleOut, -Math.cos(rad) * RADII.doubleOut);
+          ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+        }
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(0,255,255,0.95)';
+        ctx.font = `${Math.round(W / 40)}px system-ui`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        SEGMENTS.forEach((n, i) => {
+          const rad = (i * 18 * Math.PI) / 180;
+          const [x, y] = proj(Math.sin(rad) * 186, -Math.cos(rad) * 186);
+          ctx.fillText(n, x, y);
+        });
+      }
+      const hr = Math.max(8, W / 70);
+      pts.forEach((p, i) => {
+        ctx.beginPath();
+        ctx.arc(p.x * W, p.y * H, hr, 0, Math.PI * 2);
+        ctx.strokeStyle = COLORS[i];
+        ctx.lineWidth = hr / 3;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(p.x * W, p.y * H, 2, 0, Math.PI * 2);
+        ctx.fillStyle = COLORS[i];
+        ctx.fill();
+      });
+      if (loupe !== null) drawLoupe(pts[loupe], W, H);
+    };
+
+    // Lupe in der Ecke, damit der Finger den Punkt nicht verdeckt
+    const drawLoupe = (p, W, H) => {
+      const size = Math.min(W, H) * 0.35;
+      const zoom = 4;
+      const sw = (size / zoom / W) * snapshot.width;
+      const sh = (size / zoom / H) * snapshot.height;
+      const sx = p.x * snapshot.width - sw / 2;
+      const sy = p.y * snapshot.height - sh / 2;
+      const ox = p.x > 0.5 ? 10 : W - size - 10;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ox, 10, size, size);
+      ctx.clip();
+      ctx.drawImage(snapshot, sx, sy, sw, sh, ox, 10, size, size);
+      ctx.restore();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(ox, 10, size, size);
+      ctx.beginPath();
+      ctx.moveTo(ox + size / 2, 10); ctx.lineTo(ox + size / 2, 10 + size);
+      ctx.moveTo(ox, 10 + size / 2); ctx.lineTo(ox + size, 10 + size / 2);
+      ctx.strokeStyle = COLORS[loupe];
+      ctx.stroke();
+    };
+
+    const rel = (e) => {
+      const r = canvas.getBoundingClientRect();
+      return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+    };
+
+    canvas.addEventListener('pointerdown', (e) => {
+      const p = rel(e);
+      const r = canvas.getBoundingClientRect();
+      let best = -1, bd = Infinity;
+      pts.forEach((q, i) => {
+        const d = Math.hypot((q.x - p.x) * r.width, (q.y - p.y) * r.height);
+        if (d < bd) { bd = d; best = i; }
+      });
+      if (bd > 80) return;
+      drag = best;
+      loupe = best;
+      dragStart = { p, q: { ...pts[best] } };
+      canvas.setPointerCapture(e.pointerId);
+      render();
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (drag < 0) return;
+      const p = rel(e);
+      // relative Bewegung, gedämpft für Feinjustierung
+      pts[drag].x = Math.min(1, Math.max(0, dragStart.q.x + (p.x - dragStart.p.x) * 0.6));
+      pts[drag].y = Math.min(1, Math.max(0, dragStart.q.y + (p.y - dragStart.p.y) * 0.6));
+      render();
+    });
+    const end = () => { drag = -1; loupe = null; render(); };
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+
+    const close = (result) => {
+      window.removeEventListener('resize', fit);
+      overlay.remove();
+      resolve(result);
+    };
+    overlay.addEventListener('click', (e) => {
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'cancel') close(null);
+      if (act === 'save') {
+        try { computeHomography(pts, CALIBRATION_TARGETS); close(pts.map((p) => ({ x: +p.x.toFixed(5), y: +p.y.toFixed(5) }))); }
+        catch { alert('Die Punkte liegen ungünstig – bitte neu setzen.'); }
+      }
+      if (act === 'rotate') { pts.push(pts.shift()); render(); }
+    });
+    window.addEventListener('resize', fit);
+    requestAnimationFrame(fit);
+  });
+}

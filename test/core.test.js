@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { scoreAt, parseSegment, centerOf, CALIBRATION_TARGETS } from '../js/board.js';
+import { computeHomography, applyHomography, invertHomography } from '../js/homography.js';
+import { X01Game, checkoutRoute } from '../js/game.js';
+import { fuseDetections } from '../js/fusion.js';
+
+test('Feldbestimmung', () => {
+  assert.equal(scoreAt(0, 0).name, 'Bull');
+  assert.equal(scoreAt(0, -10).name, '25');
+  assert.equal(scoreAt(0, -103).name, 'T20');
+  assert.equal(scoreAt(0, -166).name, 'D20');
+  assert.equal(scoreAt(0, -175).name, 'Miss');
+  assert.equal(scoreAt(166, 0).name, 'D6');
+  assert.equal(scoreAt(0, 103).name, 'T3');
+  assert.equal(scoreAt(-50, 0).name, 'S11');
+  for (const n of [1, 5, 19, 14, 9]) for (const m of [1, 2, 3]) {
+    const c = centerOf(n, m);
+    assert.equal(scoreAt(c.x, c.y).score, n * m, `${n}x${m}`);
+  }
+  assert.equal(parseSegment('t19').score, 57);
+  assert.equal(parseSegment('Bull').score, 50);
+  assert.equal(parseSegment('x'), null);
+});
+
+test('Homographie Hin- und Rückweg', () => {
+  const img = [{ x: 0.5, y: 0.12 }, { x: 0.86, y: 0.48 }, { x: 0.52, y: 0.9 }, { x: 0.15, y: 0.5 }];
+  const H = computeHomography(img, CALIBRATION_TARGETS);
+  for (let i = 0; i < 4; i++) {
+    const p = applyHomography(H, img[i]);
+    assert.ok(Math.abs(p.x - CALIBRATION_TARGETS[i].x) < 1e-6);
+    assert.ok(Math.abs(p.y - CALIBRATION_TARGETS[i].y) < 1e-6);
+  }
+  const Hi = invertHomography(H);
+  const q = applyHomography(Hi, applyHomography(H, { x: 0.4, y: 0.33 }));
+  assert.ok(Math.abs(q.x - 0.4) < 1e-9 && Math.abs(q.y - 0.33) < 1e-9);
+});
+
+test('X01: Score, Bust, Checkout, Undo, Korrektur', () => {
+  const g = new X01Game({ startScore: 101, players: ['A', 'B'] });
+  g.dart(parseSegment('T20')); g.dart(parseSegment('S1')); g.dart(parseSegment('S20'));
+  assert.equal(g.state.players[0].score, 20);
+  assert.equal(g.dart(parseSegment('S1')), false, 'kein 4. Dart');
+  g.next();
+  assert.equal(g.state.current, 1);
+  g.dart(parseSegment('T20')); g.dart(parseSegment('T20'));
+  assert.equal(g.state.players[1].score, 101, 'Bust setzt zurück');
+  assert.ok(g.state.turn.bust);
+  g.next();
+  g.dart(parseSegment('S20'));
+  assert.equal(g.state.players[0].score, 20, 'S20 auf 20 ohne Doppel = Bust');
+  g.correct(0, parseSegment('D10'));
+  assert.ok(g.state.finished);
+  assert.equal(g.state.winner, 0);
+  g.undo();
+  assert.equal(g.state.finished, false);
+  const g2 = X01Game.fromJSON(JSON.parse(JSON.stringify(g)));
+  assert.deepEqual(g2.summary(), g.summary());
+});
+
+test('Double-In und Legs', () => {
+  const g = new X01Game({ startScore: 40, inMode: 'double', legsToWin: 2, players: ['A', 'B'] });
+  g.dart(parseSegment('S20'));
+  assert.equal(g.state.players[0].score, 40);
+  g.dart(parseSegment('D10')); g.dart(parseSegment('D10'));
+  assert.ok(g.state.legOver);
+  g.next();
+  assert.equal(g.state.current, 1, 'nächstes Leg beginnt der andere');
+  assert.equal(g.state.players[0].legs, 1);
+});
+
+test('Checkout-Wege', () => {
+  assert.deepEqual(checkoutRoute(170), ['T20', 'T20', 'Bull']);
+  assert.deepEqual(checkoutRoute(40), ['D20']);
+  assert.deepEqual(checkoutRoute(57, 2), ['S17', 'D20']);
+  assert.deepEqual(checkoutRoute(100, 2), ['T20', 'D20']);
+  assert.equal(checkoutRoute(169), null);
+  assert.equal(checkoutRoute(159), null);
+  for (let s = 2; s <= 170; s++) {
+    const r = checkoutRoute(s);
+    if (![169, 168, 166, 165, 163, 162, 159].includes(s)) assert.ok(r, `Checkout für ${s}`);
+    if (r) {
+      const sum = r.map((n) => parseSegment(n).score).reduce((a, b) => a + b, 0);
+      assert.equal(sum, s);
+      assert.equal(parseSegment(r.at(-1)).multiplier, 2);
+    }
+  }
+});
+
+test('Fusion zweier Kameras', () => {
+  const a = { camId: 'a', tip: { x: 10, y: -100 }, tail: { x: 10, y: -60 }, confidence: 0.6 };
+  const b = { camId: 'b', tip: { x: 30, y: -103 }, tail: { x: 70, y: -103 }, confidence: 0.5 };
+  const r = fuseDetections([a, b]);
+  assert.equal(r.method, 'intersection');
+  assert.ok(Math.abs(r.point.x - 10) < 1e-6 && Math.abs(r.point.y + 103) < 1e-6);
+  const c = fuseDetections([a, { ...b, tip: { x: 14, y: -100 } }]);
+  assert.equal(c.method, 'average');
+});
+
+test('Average zählt laufende Aufnahme mit', () => {
+  const g = new X01Game({ players: ['A'] });
+  g.dart(parseSegment('T20'));
+  assert.equal(g.average(0), 180);
+  g.dart(parseSegment('S0') || parseSegment('Miss'));
+  assert.equal(g.average(0), 90);
+});
