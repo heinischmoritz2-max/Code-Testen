@@ -100,7 +100,7 @@
         <div class="message" id="message"></div>
         <div class="avg-box" id="avg-box" hidden>
           <div class="avg-head">
-            <span>Schnitt – <b id="avg-name"></b></span>
+            <span><span id="avg-title">Schnitt</span> – <b id="avg-name"></b></span>
             <button class="btn small ghost" id="btn-avg-calc" type="button">🧮 Rechner</button>
           </div>
           <div class="avg-main"><b id="avg-match">–</b><small>3-Dart-Schnitt im Spiel</small></div>
@@ -290,8 +290,26 @@
           <option value="random">Zufällig</option>
         </select>
       </label>
-      <div class="grid2">
-        <label class="field">Modus
+      <label class="field">Spielmodus
+        <select name="mode">
+          <option value="x01">X01 (301, 501 …)</option>
+          <option value="atc">Around the Clock</option>
+        </select>
+      </label>
+      <div class="grid2" id="ng-atc" hidden>
+        <label class="field">Was zählt?
+          <select name="atcHit">
+            <option value="any">Single, Double, Triple</option>
+            <option value="double">nur Doubles</option>
+            <option value="triple">nur Triples</option>
+          </select>
+        </label>
+        <label class="field">Legs zum Sieg <input type="number" name="atcLegs" min="1" max="21" value="1"></label>
+        <label class="check"><input type="checkbox" name="atcBull"> Bull zum Abschluss</label>
+        <label class="check"><input type="checkbox" name="atcJump"> Springen (Double = 2, Triple = 3 Felder)</label>
+      </div>
+      <div class="grid2" id="ng-x01">
+        <label class="field">Startpunkte
           <select name="startScore">
             <option>101</option><option>301</option><option selected>501</option><option>701</option><option>901</option><option>1001</option>
           </select>

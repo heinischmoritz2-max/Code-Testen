@@ -28,3 +28,10 @@ test('Ansage Schnitt', () => {
   assert.equal(phrase('de', 'average', 'Anna', '54,3'), 'Anna, Schnitt 54,3');
   assert.equal(phrase('en', 'legAverage', 'Anna', '62.1'), 'Anna, leg average 62.1');
 });
+
+test('Ansagen Around the Clock', () => {
+  assert.equal(phrase('de', 'atcTarget', '7'), 'Nächstes Ziel 7');
+  assert.equal(phrase('de', 'atcTarget', 'D12'), 'Nächstes Ziel Doppel 12');
+  assert.equal(phrase('en', 'atcTarget', 'Bull'), 'Next target bull');
+  assert.equal(phrase('en', 'atcTarget', 'T5'), 'Next target treble 5');
+});

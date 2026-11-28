@@ -82,6 +82,15 @@ export function bullThrow(sigma, rng = Math.random) {
  */
 export function botDart(game, levelId, rng = Math.random) {
   const st = game.state;
+  if (game.config.mode === 'atc') {
+    // Around the Clock: auf das aktuelle Ziel – Single in die große Fläche, sonst Double/Triple
+    const t = game.targetOf();
+    const hit = game.config.atcHit;
+    let target;
+    if (t === 25) target = seg(25, 2);
+    else target = seg(t, hit === 'double' ? 2 : hit === 'triple' ? 3 : 1);
+    return throwAt(target, botLevel(levelId).sigma, rng);
+  }
   const p = st.players[st.current];
   const target = chooseTarget(p.score, 3 - st.turn.darts.length, { outMode: game.config.outMode, needsDouble: !p.opened });
   return throwAt(target, botLevel(levelId).sigma, rng);

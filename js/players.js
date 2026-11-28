@@ -4,6 +4,7 @@ const MAX_HISTORY = 200;
 const EMPTY_STATS = {
   matches: 0, wins: 0, legsWon: 0, darts: 0, points: 0, s180: 0, s140: 0, s100: 0,
   highestCheckout: 0, checkouts: 0, dartsAtDouble: 0, first9Points: 0, first9Darts: 0, bestAverage: 0,
+  x01Matches: 0, atcMatches: 0, atcWins: 0, atcDarts: 0, atcHits: 0, atcBestLeg: null,
 };
 
 const newId = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
@@ -68,6 +69,8 @@ export class PlayerStore {
     const entry = {
       id: game.config.id,
       date: new Date().toISOString(),
+      mode: game.config.mode || 'x01',
+      atcHit: game.config.atcHit, atcBull: !!game.config.atcBull, atcJump: !!game.config.atcJump,
       startScore: game.config.startScore,
       outMode: game.config.outMode,
       legsToWin: game.config.legsToWin,
@@ -79,6 +82,7 @@ export class PlayerStore {
           name: p.name, profileId: part.profileId || null, bot: part.bot || null,
           legs: st.legs, average: st.average, first9: st.first9, darts: st.darts, s180: st.s180,
           highestCheckout: st.highestCheckout, checkoutPct: st.checkoutPct,
+          hitRate: st.hitRate ?? null, bestLeg: st.bestLeg ?? null,
         };
       }),
     };
@@ -91,6 +95,16 @@ export class PlayerStore {
       const a = (prof.stats = { ...EMPTY_STATS, ...prof.stats });
       a.matches++;
       if (s.winner === i) a.wins++;
+      if (game.config.mode === 'atc') {
+        // Around the Clock: eigene Kennzahlen, X01-Schnitte bleiben unberührt
+        a.atcMatches++;
+        if (s.winner === i) a.atcWins++;
+        a.atcDarts += st.darts;
+        a.atcHits += st.hits;
+        if (st.bestLeg != null) a.atcBestLeg = a.atcBestLeg == null ? st.bestLeg : Math.min(a.atcBestLeg, st.bestLeg);
+        return;
+      }
+      a.x01Matches++;
       a.legsWon += st.legs;
       a.darts += st.darts;
       a.points += st.points;
@@ -117,6 +131,7 @@ export class PlayerStore {
       first9: a.first9Darts ? +((a.first9Points / a.first9Darts) * 3).toFixed(2) : 0,
       winRate: a.matches ? +((a.wins / a.matches) * 100).toFixed(0) : null,
       checkoutPct: a.dartsAtDouble ? +((a.checkouts / a.dartsAtDouble) * 100).toFixed(1) : null,
+      atcHitRate: a.atcDarts ? +((a.atcHits / a.atcDarts) * 100).toFixed(1) : null,
       recent: this.history.filter((h) => h.players.some((x) => x.profileId === id)).slice(0, 10),
     };
   }

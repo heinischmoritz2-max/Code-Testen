@@ -19,7 +19,14 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
 * **Spieler anlegen** (👥): Profile mit Gesamtstatistik – Spiele, Siege, Average, First 9, 180er, 140+,
   100+, höchstes Checkout, Checkout-Quote – und **Spielverlauf** der letzten Spiele.
 * **Neues Spiel** mit bis zu 8 Teilnehmern: Profile, Gäste und **Bots** beliebig gemischt,
-  Reihenfolge per ↑/↓. 101–1001 (inkl. 901), Double/Master/Single Out, Double In, Legs.
+  Reihenfolge per ↑/↓. Spielmodi:
+  * **X01:** 101–1001 (inkl. 901), Double/Master/Single Out, Double In, Legs.
+  * **Around the Clock:** Felder 1–20 der Reihe nach treffen, optional **Bull zum Abschluss**.
+    Wählbar, was zählt (Single/Double/Triple, nur Doubles, nur Triples) und **Springen**
+    (Double = 2, Triple = 3 Felder weiter; über Bull wird nie hinweggesprungen). Das aktuelle Ziel
+    leuchtet auf der Scheibe, jede Aufnahme zeigt „✓ Treffer“ und „+N Felder weiter“, angesagt wird
+    das nächste Ziel. Statistik: Trefferquote, Darts pro Feld, bestes Leg – auch im Spielerprofil.
+    Bot, Ausbullen, Kamera, Korrekturzeit und Online-Spiel funktionieren wie bei X01.
 * **Ausbullen – wer beginnt?** Jeder wirft einen Dart auf die Mitte; die Kamera misst den Abstand zur
   Mitte in mm, der Nähere beginnt. Ohne Kamera: Stelle auf der Scheibe antippen (±3 mm).
   Gleiches Bull-Feld (beide 25 oder beide 50) oder ein Unterschied kleiner als die Messunsicherheit
@@ -229,7 +236,7 @@ Bridge, Messmodus.
 | Messung an echter Scheibe | **offen – nur vor Ort möglich** ([Testplan](docs/TESTPLAN.md)) |
 | Automatische Scheibenerkennung (ohne 4 Punkte setzen) | nicht umgesetzt – Kalibrierung ist manuell |
 | Belichtung sperren in Safari/iOS | Knopf vorhanden; ob iOS es erlaubt, ist nicht verifiziert |
-| Cricket, Around the Clock, Sets | nicht umgesetzt (X01 inkl. 901, Legs, First 9, Checkout-%, 180er, Spielverlauf sind umgesetzt) |
+| Cricket, Sets | nicht umgesetzt (X01 inkl. 901 und Around the Clock mit Varianten sind umgesetzt) |
 | Checkout-% bei Eingabe als Summe | nur grob (1 Dart aufs Finish je Checkout); genau nur bei Eingabe einzelner Darts |
 | Online-Konten, Ranglisten, unveränderliches Ereignisprotokoll (Hash-Kette) | nicht umgesetzt – Spielerprofile liegen lokal auf dem Gerät |
 | Bot im Online-Modus | nicht vorgesehen – Bots spielen nur lokal |
@@ -260,6 +267,7 @@ Aufbau:
 | `js/bulloff.js` | Ausbullen: wer beginnt |
 | `js/players.js` | Spielerprofile, Gesamtstatistik, Spielverlauf |
 | `js/average.js` | Schnitt-Rechner (Live-Schnitt, Rechenhilfen) |
+| `js/atc.js` | Spielmodus Around the Clock, Auswahl des Spielmodus |
 | `js/net.js` | Gerätekopplung und Online-Spiele (WebRTC) |
 | `js/api.js` | Schnittstelle (WebSocket, Webhook, postMessage) |
 | `bridge/` | Bridge-Server und Userscript |

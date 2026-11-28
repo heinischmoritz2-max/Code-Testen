@@ -17,6 +17,7 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
 body {
   background: var(--bg);
@@ -283,3 +284,8 @@ table.measure td:first-child, table.measure th:first-child { text-align: left; w
 @media (max-width: 480px) { .avg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .calc-result { font-size: 20px; font-weight: 700; padding: 10px 12px; background: var(--bg); border-radius: 10px; color: var(--accent); }
 .score-panel.bulloff-mode #avg-box { display: none !important; }
+
+/* ---------- Around the Clock: Ziel auf der Scheibe ---------- */
+.b-target { fill: rgba(241, 196, 15, 0.28); stroke: var(--warn); stroke-width: 2.5; pointer-events: none; animation: target-pulse 1.6s ease-in-out infinite; }
+@keyframes target-pulse { 50% { fill: rgba(241, 196, 15, 0.12); } }
+@media (prefers-reduced-motion: reduce) { .b-target { animation: none; } }

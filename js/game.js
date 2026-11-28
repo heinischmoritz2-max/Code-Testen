@@ -5,6 +5,7 @@
 import { seg, segmentName } from './board.js';
 
 export const DEFAULT_CONFIG = {
+  mode: 'x01',
   startScore: 501,
   outMode: 'double',   // 'double' | 'master' | 'single'
   inMode: 'single',    // 'single' | 'double'
@@ -187,19 +188,7 @@ export class X01Game {
     const cfg = this.config;
     this.actions = [];
     this.state = {
-      players: cfg.players.map((name) => ({
-        name,
-        score: cfg.startScore,
-        legs: 0,
-        opened: cfg.inMode !== 'double',
-        darts: 0,
-        points: 0,
-        legDarts: 0,
-        best: 0,
-        checkouts: [],
-        dartsAtDouble: 0,
-        lastTurn: null,
-      })),
+      players: cfg.players.map((name) => this.createPlayer(name)),
       legStarter: Math.min(Math.max(0, cfg.firstPlayer | 0), cfg.players.length - 1),
       current: Math.min(Math.max(0, cfg.firstPlayer | 0), cfg.players.length - 1),
       legNo: 1,
@@ -216,6 +205,24 @@ export class X01Game {
       this.actions.push(a);
       this.applyAction(a);
     }
+  }
+
+  /** Anfangszustand eines Spielers (in abgeleiteten Spielmodi überschrieben). */
+  createPlayer(name) {
+    const cfg = this.config;
+    return {
+      name,
+      score: cfg.startScore,
+      legs: 0,
+      opened: cfg.inMode !== 'double',
+      darts: 0,
+      points: 0,
+      legDarts: 0,
+      best: 0,
+      checkouts: [],
+      dartsAtDouble: 0,
+      lastTurn: null,
+    };
   }
 
   startTurn() {

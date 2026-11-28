@@ -19,6 +19,8 @@ export const PHRASES = {
     botTurn: (name) => `${name} wirft`,
     average: (name, v) => `${name}, Schnitt ${v}`,
     legAverage: (name, v) => `${name}, Leg-Schnitt ${v}`,
+    atcTarget: (t) => `Nächstes Ziel ${t === 'Bull' ? 'Bull' : t.replace(/^D/, 'Doppel ').replace(/^T/, 'Triple ')}`,
+    hitRate: (name, v) => `${name}, Trefferquote ${v} Prozent`,
   },
   en: {
     notIdentified: 'Score not identified',
@@ -36,6 +38,8 @@ export const PHRASES = {
     botTurn: (name) => `${name} to throw`,
     average: (name, v) => `${name}, average ${v}`,
     legAverage: (name, v) => `${name}, leg average ${v}`,
+    atcTarget: (t) => `Next target ${t === 'Bull' ? 'bull' : t.replace(/^D/, 'double ').replace(/^T/, 'treble ')}`,
+    hitRate: (name, v) => `${name}, hit rate ${v} percent`,
   },
 };
 

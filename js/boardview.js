@@ -20,6 +20,8 @@ export class BoardView {
     this.svg = el('svg', { viewBox: '-205 -205 410 410', class: 'board-svg', role: 'img', 'aria-label': 'Dartscheibe' });
     container.appendChild(this.svg);
     this.draw();
+    this.targetLayer = el('g');
+    this.svg.appendChild(this.targetLayer);
     this.markers = el('g');
     this.svg.appendChild(this.markers);
     if (onTap) {
@@ -77,6 +79,26 @@ export class BoardView {
       ring = inner ? [RADII.outerBull, RADII.tripleIn] : [RADII.tripleOut, RADII.doubleIn];
     }
     return sector(ring[0], ring[1], a0, a1);
+  }
+
+  /**
+   * Ziel hervorheben (Around the Clock). number = 1–20 oder 25, hit = 'any' | 'double' | 'triple'.
+   * null entfernt die Hervorhebung.
+   */
+  setTarget(number, hit = 'any') {
+    this.targetLayer.replaceChildren();
+    if (!number) return;
+    let d;
+    if (number === 25) {
+      const r = hit === 'any' ? RADII.outerBull : RADII.bull;
+      d = `M0 ${-r} A${r} ${r} 0 1 1 0 ${r} A${r} ${r} 0 1 1 0 ${-r}Z`;
+    } else {
+      const i = SEGMENTS.indexOf(number);
+      const a0 = i * 18 - 9, a1 = a0 + 18;
+      const ring = hit === 'double' ? [RADII.doubleIn, RADII.doubleOut] : hit === 'triple' ? [RADII.tripleIn, RADII.tripleOut] : [RADII.outerBull, RADII.doubleOut];
+      d = sector(ring[0], ring[1], a0, a1);
+    }
+    this.targetLayer.appendChild(el('path', { d, class: 'b-target' }));
   }
 
   /** @param {{point?:{x,y}, name:string, uncertain?:boolean}[]} darts */

@@ -32,3 +32,18 @@ test('Spieler anlegen, umbenennen, löschen, Statistik', () => {
   ps.remove(b.id);
   assert.equal(ps.list().length, 1);
 });
+
+import { AtcGame } from '../js/atc.js';
+test('Around the Clock im Profil und Verlauf', () => {
+  const ps = new PlayerStore({ load: () => null, save: () => {} });
+  const a = ps.create('Moritz');
+  const g = new AtcGame({ players: ['Moritz'] });
+  for (let n = 1; n <= 20; n++) { g.dart(parseSegment('S' + n)); if (g.state.turn.complete && !g.state.finished) g.next(); }
+  assert.ok(ps.recordMatch(g, [{ profileId: a.id }]));
+  const s = ps.summary(a.id);
+  assert.equal(s.atcMatches, 1);
+  assert.equal(s.atcHitRate, 100);
+  assert.equal(s.atcBestLeg, 20);
+  assert.equal(s.average, 0, 'X01-Schnitt unverändert');
+  assert.equal(ps.history[0].mode, 'atc');
+});
