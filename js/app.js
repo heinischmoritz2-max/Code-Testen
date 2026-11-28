@@ -14,6 +14,7 @@ import { CommitManager } from './commit.js';
 import { BOT_LEVELS, botLevel, botName, botDart, bullThrow } from './bot.js';
 import { BullOff } from './bulloff.js';
 import { PlayerStore } from './players.js';
+import { liveAverages, threeDartAvg, dartsNeeded, fmtAvg, speakAvg } from './average.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -32,6 +33,7 @@ const DEFAULT_SETTINGS = {
   speech: true,
   speechLang: 'de',     // 'de' | 'en' – nur die Ansagen, die Oberfläche bleibt deutsch
   commitDelay: true,    // Korrekturfenster vor dem Werten
+  avgSpeech: 'leg',     // Schnitt ansagen: 'off' | 'leg' | 'turn'
   commitSeconds: 5,
   fillMiss: true,
   sensitivity: 1,
@@ -171,6 +173,7 @@ const master = {
       emit: (type, payload) => {
         this.api.send(type, payload);
         if (type === 'turn_completed') this.logApi(`gewertet: ${payload.bust ? 'Bust' : payload.score}${payload.corrected ? ' (korrigiert)' : ''}`);
+        this.announceAverage(type, payload);
       },
       onCountdown: (st) => this.renderCountdown(st),
       onAdvance: () => this.advanceTurn(),
@@ -214,6 +217,7 @@ const master = {
     $('#btn-new-game').onclick = () => this.openNewGame();
     $('#btn-settings').onclick = () => openSettings();
     $('#btn-players').onclick = () => this.openPlayers();
+    $('#btn-avg-calc').onclick = () => this.openCalc();
     $('#btn-bull-miss').onclick = () => { if (!this.isBotTurn()) this.bullRecord({ point: null, source: 'manual' }); };
     $('#btn-bull-undo').onclick = () => { clearTimeout(this.bullStartTimer); if (this.bull?.undo()) this.afterChange(); };
     $('#btn-bull-again').onclick = () => this.bullRethrow();
@@ -320,7 +324,7 @@ const master = {
         <div class="player ${i === sum.current && !sum.finished ? 'active' : ''} ${sum.winner === i ? 'winner' : ''}">
           <div class="p-name">${escapeHtml(p.name)}${this.mode === 'online' && i === this.myIndex ? ' <small>(du)</small>' : ''}${this.participant(i)?.bot ? ` <span class="bot">🤖 Ø ~${botLevel(this.participant(i).bot).average}</span>` : ''}</div>
           <div class="p-score">${p.score}</div>
-          <div class="p-stats"><span>Legs ${p.legs}</span><span>Ø ${p.average.toFixed(1)}</span><span>First 9 ${this.game.playerStats(i).first9.toFixed(1)}</span><span>Darts ${p.darts}</span></div>
+          <div class="p-stats"><span>Legs ${p.legs}</span><span>Ø ${fmtAvg(p.average)}</span><span>First 9 ${fmtAvg(this.game.playerStats(i).first9)}</span><span>Darts ${p.darts}</span></div>
         </div>`).join('');
     }
 
@@ -373,6 +377,7 @@ const master = {
     this.board.setDarts(darts.map((d) => ({ ...d, uncertain: d.unknown, point: d.point || (d.unknown ? null : centerOf(d.number, d.multiplier)) })), this.selected);
     this.renderBullOff();
     this.renderMatchStats();
+    this.renderAverage(sum);
 
     // Kameras
     const n = [...this.cams.values()].filter((c) => c.calibrated).length;
@@ -1116,6 +1121,72 @@ const master = {
     this.action({ kind: 'total', s: total, d: checkoutDarts });
   },
 
+  // ---------- Schnitt-Rechner ----------
+  renderAverage(sum) {
+    const box = $('#avg-box');
+    const show = this.mode !== 'detect' && this.phase !== 'bulloff' && this.game;
+    box.hidden = !show;
+    if (!show) return;
+    const i = sum.turn.player;
+    const a = liveAverages(this.game, i);
+    $('#avg-name').textContent = sum.players[i]?.name || '';
+    $('#avg-match').textContent = fmtAvg(a.match);
+    const cells = [
+      ['Leg-Schnitt', fmtAvg(a.leg)],
+      ['First 9', fmtAvg(a.first9)],
+      ['Letzte 5 Aufnahmen', fmtAvg(a.last5)],
+      ['Punkte pro Dart', fmtAvg(a.perDart)],
+      ['Darts im Leg / Spiel', `${a.legDarts} / ${a.darts}`],
+      ['Bei diesem Schnitt noch', a.projectedTurns ? `≈ ${a.projectedTurns} Aufnahme${a.projectedTurns === 1 ? '' : 'n'}` : '–'],
+    ];
+    $('#avg-grid').innerHTML = cells.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
+  },
+
+  /** Schnitt ansagen – nach jeder Aufnahme oder am Leg-Ende (Einstellung „Schnitt ansagen“). */
+  announceAverage(type, payload) {
+    const mode = settings.avgSpeech;
+    if (mode === 'off' || this.mode === 'detect' || !this.game) return;
+    const lang = settings.speechLang;
+    if (type === 'turn_completed' && mode === 'turn' && payload.player && !payload.checkout && !payload.corrected) {
+      const a = liveAverages(this.game, payload.player.id);
+      if (a.match != null) this.speaker.phrase('average', payload.player.name, speakAvg(a.match, lang));
+    }
+    if (type === 'leg_completed') {
+      this.game.state.players.forEach((p, i) => {
+        const a = liveAverages(this.game, i);
+        if (a.leg != null) this.speaker.phrase('legAverage', p.name, speakAvg(a.leg, lang));
+      });
+    }
+  },
+
+  openCalc() {
+    const upd = () => {
+      const pts = Number($('#calc-points').value), darts = Number($('#calc-darts').value);
+      const avg = threeDartAvg(pts, darts);
+      $('#calc-avg-result').textContent = avg != null && pts >= 0
+        ? `3-Dart-Schnitt ${fmtAvg(avg)} · ${fmtAvg(pts / darts)} Punkte pro Dart`
+        : 'Bitte Punkte und Darts eingeben';
+      const pts2 = Number($('#calc-points2').value), avg2 = Number($('#calc-avg').value);
+      const need = dartsNeeded(pts2, avg2);
+      $('#calc-darts-result').textContent = need ? `≈ ${need} Darts (${Math.ceil(need / 3)} Aufnahmen)` : 'Bitte Punkte und Schnitt eingeben';
+    };
+    for (const id of ['#calc-points', '#calc-darts', '#calc-points2', '#calc-avg']) $(id).oninput = upd;
+    // Vorbelegung: aktueller Spieler mit seinen Punkten und Darts
+    const i = this.game.state.turn.player;
+    const a = liveAverages(this.game, i);
+    if (a.darts) { $('#calc-points').value = a.points; $('#calc-darts').value = a.darts; }
+    $('#calc-points2').value = this.game.config.startScore;
+    if (a.match) $('#calc-avg').value = a.match.toFixed(1);
+    upd();
+    const g = this.game;
+    $('#calc-table').innerHTML = '<tr><th>Spieler</th><th>Spiel</th><th>Leg</th><th>First 9</th><th>Letzte 5</th><th>Darts</th></tr>'
+      + g.state.players.map((p, k) => {
+        const s = liveAverages(g, k);
+        return `<tr><td>${escapeHtml(p.name)}</td><td>${fmtAvg(s.match)}</td><td>${fmtAvg(s.leg)}</td><td>${fmtAvg(s.first9)}</td><td>${fmtAvg(s.last5)}</td><td>${s.darts}</td></tr>`;
+      }).join('');
+    $('#dlg-calc').showModal();
+  },
+
   // ---------- Neues Spiel ----------
   openNewGame() {
     if (this.mode === 'online') {
@@ -1762,6 +1833,7 @@ function openSettings() {
   f.speech.checked = settings.speech;
   f.speechLang.value = settings.speechLang;
   f.commitDelay.checked = settings.commitDelay;
+  f.avgSpeech.value = settings.avgSpeech;
   f.commitSeconds.value = settings.commitSeconds;
   f.fillMiss.checked = settings.fillMiss;
   f.sensitivity.value = settings.sensitivity;
@@ -1774,6 +1846,7 @@ function openSettings() {
     settings.speech = f.speech.checked;
     settings.speechLang = f.speechLang.value === 'en' ? 'en' : 'de';
     settings.commitDelay = f.commitDelay.checked;
+    settings.avgSpeech = ['off', 'leg', 'turn'].includes(f.avgSpeech.value) ? f.avgSpeech.value : 'leg';
     settings.commitSeconds = Math.min(30, Math.max(1, Math.round(Number(f.commitSeconds.value) || 5)));
     settings.fillMiss = f.fillMiss.checked;
     settings.sensitivity = Number(f.sensitivity.value);

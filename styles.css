@@ -268,3 +268,18 @@ table.measure td:first-child, table.measure th:first-child { text-align: left; w
 .score-panel.bulloff-mode .turn, .score-panel.bulloff-mode .actions, .score-panel.bulloff-mode #checkout,
 .score-panel.bulloff-mode #uncertain-bar, .score-panel.bulloff-mode #commit-bar, .score-panel.bulloff-mode #players { display: none !important; }
 #checkout-darts { margin-top: 10px; align-items: center; }
+
+/* ---------- Schnitt-Rechner ---------- */
+.avg-box { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--panel-2); }
+.avg-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+.avg-head b { color: var(--text); }
+.avg-main { display: flex; align-items: baseline; gap: 10px; margin: 4px 0 8px; }
+.avg-main b { font-size: 40px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--accent); }
+.avg-main small { color: var(--muted); }
+.avg-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.avg-grid div { background: var(--bg); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.avg-grid small { color: var(--muted); font-size: 12px; }
+.avg-grid b { font-size: 18px; font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) { .avg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.calc-result { font-size: 20px; font-weight: 700; padding: 10px 12px; background: var(--bg); border-radius: 10px; color: var(--accent); }
+.score-panel.bulloff-mode #avg-box { display: none !important; }

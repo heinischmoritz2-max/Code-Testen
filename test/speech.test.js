@@ -23,3 +23,8 @@ test('Ansagen beim Ausbullen', () => {
   assert.equal(phrase('en', 'starts', 'Anna'), 'Anna to throw first');
   assert.equal(phrase('de', 'bullDistance', 'Ben', 12), 'Ben: 12 Millimeter');
 });
+
+test('Ansage Schnitt', () => {
+  assert.equal(phrase('de', 'average', 'Anna', '54,3'), 'Anna, Schnitt 54,3');
+  assert.equal(phrase('en', 'legAverage', 'Anna', '62.1'), 'Anna, leg average 62.1');
+});

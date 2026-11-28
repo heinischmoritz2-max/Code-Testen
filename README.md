@@ -31,6 +31,12 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
 * **Eingabe als Summe** (Tastenfeld → *Aufnahme (Summe)*) wie bei üblichen Zähler-Apps, inklusive
   Rückfrage „mit wie vielen Darts?“ beim Checkout; unmögliche Summen (z. B. 179) werden abgelehnt.
 * **Statistik am Spielende** und automatische Übernahme in die Spielerprofile.
+* **Schnitt-Rechner** live während des Spiels (für den Spieler am Wurf): 3-Dart-Schnitt im Spiel und
+  im Leg, First 9, Schnitt der letzten 5 Aufnahmen, Punkte pro Dart, Darts im Leg/Spiel und eine
+  Prognose „bei diesem Schnitt noch ≈ N Aufnahmen“. Die laufende Aufnahme zählt sofort mit, nicht
+  erkannte Darts nicht. Der Knopf **🧮 Rechner** rechnet frei (z. B. „501 in 18 Darts = 83,5“ oder
+  „Wie viele Darts brauche ich bei Schnitt 75?“) und zeigt die Schnitte aller Spieler.
+  Ansage des Schnitts einstellbar: aus, nach jedem Leg (Standard) oder nach jeder Aufnahme.
 
 ### Kamera und Verbindung
 
@@ -141,6 +147,7 @@ immer abwechselnd – Würfe außerhalb des eigenen Zugs werden ignoriert.
 | Punkte ansagen | an | Sprachausgabe für jeden Dart und jede Aufnahme |
 | Sprache der Ansagen | Deutsch | Deutsch oder English – betrifft nur die Ansagen |
 | Korrekturzeit vor dem Werten | an, 5 s | Wartezeit bis zur Wertung; aus = sofort werten |
+| Schnitt ansagen | nach jedem Leg | aus / nach jedem Leg / nach jeder Aufnahme |
 | Beim Ziehen fehlende Darts als 0 werten | an | weniger als 3 erkannte Darts beim Ziehen = Rest daneben |
 
 **Sprache der Oberfläche:** Die Oberfläche ist deutsch. Englisch bleiben bewusst: übliche Dart-Begriffe
@@ -251,6 +258,7 @@ Aufbau:
 | `js/bot.js` | Bot-Gegner (Zielwahl, Streuung, Stärkestufen) |
 | `js/bulloff.js` | Ausbullen: wer beginnt |
 | `js/players.js` | Spielerprofile, Gesamtstatistik, Spielverlauf |
+| `js/average.js` | Schnitt-Rechner (Live-Schnitt, Rechenhilfen) |
 | `js/net.js` | Gerätekopplung und Online-Spiele (WebRTC) |
 | `js/api.js` | Schnittstelle (WebSocket, Webhook, postMessage) |
 | `bridge/` | Bridge-Server und Userscript |

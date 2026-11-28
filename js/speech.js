@@ -17,6 +17,8 @@ export const PHRASES = {
     bullDistance: (name, mm) => `${name}: ${mm} Millimeter`,
     bullMiss: (name) => `${name}: daneben`,
     botTurn: (name) => `${name} wirft`,
+    average: (name, v) => `${name}, Schnitt ${v}`,
+    legAverage: (name, v) => `${name}, Leg-Schnitt ${v}`,
   },
   en: {
     notIdentified: 'Score not identified',
@@ -32,6 +34,8 @@ export const PHRASES = {
     bullDistance: (name, mm) => `${name}: ${mm} millimetres`,
     bullMiss: (name) => `${name}: missed`,
     botTurn: (name) => `${name} to throw`,
+    average: (name, v) => `${name}, average ${v}`,
+    legAverage: (name, v) => `${name}, leg average ${v}`,
   },
 };
 
