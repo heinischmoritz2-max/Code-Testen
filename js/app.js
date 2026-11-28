@@ -957,6 +957,7 @@ const master = {
     const starts = dets.map((d) => (d.motionAt ? d.motionAt - (this.clockOffset.get(d.camId) || 0) : NaN)).filter(Number.isFinite);
     const latencyMs = starts.length ? Date.now() - Math.min(...starts) : NaN;
     const rid = newId();
+    if (res.ignored?.length) this.logApi(`überstimmt: ${res.ignored.map((id) => this.cams.get(id)?.name || id).join(', ')} (Mehrheit der Kameras sieht etwas anderes)`);
     this.camHints.set(rid, { point: res.point, dets: dets.map((d) => ({ camId: d.camId, x: d.tip.x, y: d.tip.y })) });
     if (this.camHints.size > 60) this.camHints.delete(this.camHints.keys().next().value);
     const meta = {
@@ -1354,9 +1355,9 @@ const master = {
     dlg.showModal();
   },
 
-  // ---------- Zwei Kameras: Live-Bild und zusammengeführtes Bild ----------
+  // ---------- Mehrere Kameras: Live-Bilder und zusammengeführtes Bild ----------
   camColor(camId) {
-    const palette = ['#ff9f43', '#a55eea', '#26de81', '#fd79a8'];
+    const palette = ['#ff9f43', '#a55eea', '#26de81', '#fd79a8', '#48dbfb', '#feca57'];
     const ids = [...this.cams.keys()];
     const i = ids.indexOf(camId);
     return palette[(i < 0 ? ids.length : i) % palette.length];
@@ -1390,7 +1391,7 @@ const master = {
         tile = { el, video: el.querySelector('video'), canvas: el.querySelector('canvas'), hint: el.querySelector('.video-hint'), stream: null };
         this.remoteTiles.set(id, tile);
       }
-      tile.el.querySelector('i').style.background = this.camColor(id);
+      tile.el.querySelector('i').style.borderColor = this.camColor(id);
       tile.el.querySelector('b').textContent = c.name || id;
       tile.el.querySelector('small').textContent = c.moved ? 'verschoben – neu kalibrieren' : c.calibrated ? 'kalibriert · erkennt selbst und sendet die Treffer' : 'noch nicht kalibriert';
       if (c.stream !== tile.stream) {
@@ -1840,10 +1841,15 @@ const master = {
     this.hub.on('camera', (camId, info) => {
       const known = this.cams.has(camId);
       const prev = this.cams.get(camId) || {};
-      this.cams.set(camId, { ...prev, name: info.name, calibrated: info.calibrated, local: false, moved: info.calibrated ? !!info.moved : false });
+      // mehrere gleiche Geräte (z. B. zwei iPhones) unterscheidbar machen: „iPhone“, „iPhone 2“ …
+      const base = String(info.name || 'Kamera').slice(0, 30);
+      const taken = new Set([...this.cams].filter(([id]) => id !== camId).map(([, c]) => c.name));
+      let name = prev.name?.startsWith(base) && !taken.has(prev.name) ? prev.name : base;
+      for (let k = 2; taken.has(name); k++) name = `${base} ${k}`;
+      this.cams.set(camId, { ...prev, name, calibrated: info.calibrated, local: false, moved: info.calibrated ? !!info.moved : false });
       this.setRemoteCalib(camId, info.calib);
-      if (!known) toast(`Kamera „${info.name}“ verbunden`);
-      if (!known && this.lostCams.delete(camId)) this.api.send('connection_restored', { component: 'camera', camera: { id: camId, name: info.name } });
+      if (!known) toast(`Kamera „${name}“ verbunden`);
+      if (!known && this.lostCams.delete(camId)) this.api.send('connection_restored', { component: 'camera', camera: { id: camId, name } });
       this.hub.send(camId, { t: 'ping', a: Date.now() });
       this.render();
       this.publishState();

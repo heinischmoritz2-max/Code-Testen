@@ -80,9 +80,15 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
   **Kamera verrutscht** ist.
 * **Messmodus** mit Kennzahlen (Erkennungsrate, Feldgenauigkeit, Spitzenfehler in mm, Fehlalarme,
   Latenz) und JSON-Export – für den Test an der echten Scheibe.
-* **Zwei Kameras kombiniert:** iPad (Hauptgerät) + iPhone (Zusatzkamera) schauen aus zwei Winkeln.
-  Die Treffer werden zusammengeführt – liegen sie auseinander, wird der Schnittpunkt der beiden
-  Dart-Achsen verwendet (verdeckte Spitzen werden so trotzdem gefunden).
+* **Mehrere Kameras kombiniert (2–4, getestet bis 4):** iPad (Hauptgerät) plus beliebig viele
+  Zusatzkameras (iPhone, altes Handy, zweites iPad) schauen aus verschiedenen Winkeln.
+  * Sind sich die Kameras einig, wird gemittelt.
+  * Weicht eine ab (verdeckt, Reflexion, verrutscht), wird sie **nur von einer klaren Mehrheit**
+    überstimmt (2 von 3, 3 von 4) – das steht dann im Protokoll („überstimmt: …“).
+  * Liegen die Spitzen auseinander, zählt der Schnittpunkt der Dart-Achsen (verdeckte Spitzen werden so
+    trotzdem gefunden); unpassende Achsen fallen heraus.
+  * Ist nicht entscheidbar, welche Kamera recht hat (z. B. 2:2), gibt es **keinen Wert**, sondern die Rückfrage.
+  * Eine verschobene Kamera macht den Dart immer unsicher, auch wenn sie überstimmt wurde.
 * **Automatischer Spielerwechsel**, sobald die Darts aus der Scheibe gezogen werden.
 * **X01** (101–1001), Double/Master/Single Out, Double In, mehrere Legs, bis zu 8 Spieler,
   3-Dart-Average, Checkout-Vorschläge, Sprachansage der Punkte.
@@ -131,6 +137,12 @@ hochladen. Es gibt keinen Build-Schritt.
 * iPad und iPhone **seitlich neben** der Scheibe befestigen (Stativ/Halterung), etwa 30–50 cm
   Abstand, leicht schräg auf die Scheibe gerichtet. Am besten etwa 90° zueinander versetzt –
   z. B. iPad unten links, iPhone oben rechts.
+* **Mit 3 oder 4 Kameras** (weitere Geräte über *Zusatzkamera* mit demselben Code koppeln) die
+  Kameras gleichmäßig um die Scheibe verteilen – bei 3 etwa alle 120°, bei 4 etwa alle 90°
+  (z. B. links, rechts, oben, unten) oder zwei seitlich + eine eher frontal. Welche Anordnung an
+  deiner Scheibe am besten ist, zeigt der Messmodus (Erkennungsrate je Anzahl Kameras).
+  Jede Zusatzkamera schickt ein Live-Bild ans iPad – bei 3 Zusatzkameras braucht das iPad etwas
+  mehr Leistung und WLAN.
 * Die ganze Scheibe muss im Bild sein. Die Geräte dürfen sich danach **nicht mehr bewegen**.
 * Gleichmäßiges Licht (z. B. LED-Ring um die Scheibe) verbessert die Erkennung deutlich;
   harte Schatten und wechselndes Tageslicht stören.
@@ -143,7 +155,8 @@ hochladen. Es gibt keinen Build-Schritt.
    exakt auf der echten Scheibe liegen. Eine Lupe hilft beim Feinjustieren.
 3. **iPhone:** Den QR-Code auf dem iPad mit der iPhone-Kamera scannen (oder App öffnen →
    *Zusatzkamera* → Code eintippen). Die Kamera startet automatisch → ebenfalls *Kalibrieren*.
-4. Scheibe leeren, ggf. *Referenz neu* tippen – fertig. Oben rechts zeigt `📷 2/2` beide Kameras an.
+4. Scheibe leeren, ggf. *Referenz neu* tippen – fertig. Oben rechts zeigt z. B. `📷 2/2` (kalibrierte /
+   verbundene Kameras). Weitere Kameras genauso koppeln; gleiche Geräte heißen „iPhone“, „iPhone 2“ …
 
 Die Kalibrierung wird pro Gerät gespeichert. Nur wenn ein Gerät verschoben wurde, muss neu kalibriert werden.
 
@@ -244,7 +257,8 @@ müssen dann denselben Server verwenden.
 
 * **Nicht turniertauglich.** Die Erkennung wurde noch nicht an einer echten Scheibe vermessen.
 * Die Erkennung ist bildbasiert und hängt stark von Licht, Kamerawinkel und Kalibrierung ab.
-  Mit zwei Kameras und gutem Licht ist sie deutlich zuverlässiger als mit einer. Trefferkorrektur
+  Mit mehreren Kameras und gutem Licht ist sie zuverlässiger als mit einer [Annahme – am echten Board
+  noch nicht gemessen; mit 3–4 Kameras nur mit simulierten Videos getestet]. Trefferkorrektur
   ist jederzeit per Tippen möglich.
 * Darts, die sehr dicht an oder hinter einem anderen Dart landen, können verdeckt sein.
 * Bei Online-Spielen gegen Fremde zählt jede Seite selbst – das Live-Video dient der Kontrolle.
@@ -281,6 +295,11 @@ Bridge, Messmodus.
 | Sicherung/Messdaten auf iPhone/iPad (Home-Bildschirm-App) | Teilen-Menü („In Dateien sichern“), sonst Download | Download im Browser getestet; Teilen-Menü braucht ein echtes Gerät |
 | Speicher voll wurde still ignoriert | einmalige Warnung | – |
 | Ohne Kamera musste nach jeder Aufnahme *Weiter* gedrückt werden | automatisch nach dem Korrekturfenster | Browser |
+
+**Mehrere Kameras (28.11.2026):** Die Auswertung nutzte bisher nur die zwei sichersten Kameras. Jetzt
+fließen alle ein (Mehrheit, Ausreißer, robuster Achsenschnitt). Getestet: 11 Unit-Tests für 3–4 Kameras,
+Browser mit 2, 3 und 4 simulierten Kameras (gleiches Ergebnis wie vorher bei 2; bei 4 Kameras wurde eine
+absichtlich um ≈ 9 mm falsch kalibrierte Kamera bei jedem Dart überstimmt). Am echten Board nicht gemessen.
 
 **Noch nicht umgesetzt / offen:**
 

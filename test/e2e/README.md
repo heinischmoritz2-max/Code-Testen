@@ -20,6 +20,15 @@ node test/e2e/cricket-heatmap-sicherung.cjs /tmp/dartcam-e2e   # Cricket gegen B
 node test/e2e/gen-video-normal.cjs /tmp/dartcam-e2e/board-einzeln.y4m einzeln   # Darts einzeln ziehen (kleine Hand)
 node test/e2e/weiter-vor-ziehen.cjs /tmp/dartcam-e2e board-einzeln.y4m           # „Weiter“ vor dem Ziehen → kein Phantom-Dart
 node test/e2e/weiter-vor-ziehen.cjs /tmp/dartcam-e2e                             # dasselbe mit dem normalen Video
+
+# Mehrere Kameras (2–4): braucht einen lokalen Verbindungsserver (PeerJS) auf 127.0.0.1:9000,
+# z. B. node -e "require('peer').PeerServer({port:9000,path:'/',host:'127.0.0.1'})"
+node test/e2e/gen-video-ansicht.cjs /tmp/dartcam-e2e/boardB.y4m '[1.05,0.28,0.12,0.82]' '[[-60,-55],[55,-65],[-60,-45]]'
+node test/e2e/gen-video-ansicht.cjs /tmp/dartcam-e2e/boardC.y4m '[0.95,-0.25,-0.15,0.85]' '[[55,-60],[-50,-70],[60,-40]]'
+node test/e2e/gen-video-ansicht.cjs /tmp/dartcam-e2e/boardD.y4m '[0.85,0,0,1.05]' '[[12,-70],[18,-68],[-14,-66]]'
+node test/e2e/mehrere-kameras.cjs /tmp/dartcam-e2e 3              # iPad + 2 Zusatzkameras
+node test/e2e/mehrere-kameras.cjs /tmp/dartcam-e2e 4              # iPad + 3 Zusatzkameras
+BADCAM=1 node test/e2e/mehrere-kameras.cjs /tmp/dartcam-e2e 4     # eine Kamera falsch kalibriert → wird überstimmt
 ```
 
 Erwartet:

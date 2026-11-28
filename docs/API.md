@@ -93,7 +93,7 @@ oder eigene Online-Plattformen anbinden.
   `"abgeprallt?"`, `"Kamera verschoben"`), wird **kein Wert** gemeldet (`segment: null`) – DartKamm rät nie.
   `candidates` sind nur Vorschläge für die Anzeige, keine Wertung.
 * **Endgültig sind nur `dart_confirmed` und `turn_completed`.** `dart_detected` ist vorläufig (Korrekturzeit).
-* `method`: `single` (1 Kamera), `average` (2 Kameras einig), `intersection` (Schnitt der Dart-Achsen), `best` (Kameras uneinig).
+* `method`: `single` (1 Kamera), `average` (Mehrheit der Kameras einig, gemittelt), `intersection` (Schnitt der Dart-Achsen), `best` (Kameras uneinig → immer `uncertain`). `cams` = Anzahl der Kameras, die in den Wert eingeflossen sind (überstimmte zählen nicht).
 * `correctionStatus`: `none`, `confirmed`, `corrected`.
 * **Cricket** (`config.mode = "cricket"`): In `turn_completed` ist `score` die Zahl der Marks der
   Aufnahme, `remaining` die Punkte des Spielers. In `score_updated` haben Spieler zusätzlich `marks`

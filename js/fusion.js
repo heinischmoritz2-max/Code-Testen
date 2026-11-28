@@ -1,64 +1,146 @@
-// Zusammenführung der Erkennungen mehrerer Kameras (iPad + iPhone) in Brettkoordinaten (mm)
+// Zusammenführung der Erkennungen mehrerer Kameras (iPad, iPhone, weitere Geräte) in Brettkoordinaten (mm)
 // und Bewertung, ob ein Dart sicher genug ist, um ohne Rückfrage gezählt zu werden.
 
 import { scoreAt, wireDistance } from './board.js';
-
-function intersect(p1, p2, p3, p4) {
-  const d1x = p2.x - p1.x, d1y = p2.y - p1.y;
-  const d2x = p4.x - p3.x, d2y = p4.y - p3.y;
-  const den = d1x * d2y - d1y * d2x;
-  const n1 = Math.hypot(d1x, d1y), n2 = Math.hypot(d2x, d2y);
-  if (n1 < 1e-6 || n2 < 1e-6) return null;
-  // nahezu parallele Linien liefern keinen brauchbaren Schnittpunkt
-  if (Math.abs(den) / (n1 * n2) < Math.sin((12 * Math.PI) / 180)) return null;
-  const t = ((p3.x - p1.x) * d2y - (p3.y - p1.y) * d2x) / den;
-  return { x: p1.x + t * d1x, y: p1.y + t * d1y };
-}
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 const DEFAULT_ERR_MM = 3;
 
 /**
- * @param {{camId:string, tip:{x,y}, tail?:{x,y}, confidence:number, errMm?:number, cameraMoved?:boolean}[]} dets
- * @returns {{point:{x,y}, method:string, cams:string[], errMm:number, confidence:number,
+ * Kleinste-Quadrate-Schnittpunkt mehrerer Dart-Achsen (Linien Spitze→Ende in der Scheibenebene).
+ * Minimiert die gewichtete Summe der quadrierten Abstände zu allen Linien.
+ * @returns {{point:{x,y}, residuals:number[]}|null} null bei (nahezu) parallelen Achsen
+ */
+export function intersectAxes(lines) {
+  let a00 = 0, a01 = 0, a11 = 0, b0 = 0, b1 = 0, wsum = 0;
+  const us = lines.map((l) => {
+    const dx = l.tail.x - l.tip.x, dy = l.tail.y - l.tip.y;
+    const n = Math.hypot(dx, dy);
+    return n < 1e-6 ? null : { x: dx / n, y: dy / n };
+  });
+  if (us.some((u) => !u)) return null;
+  lines.forEach((l, i) => {
+    const u = us[i], w = l.w ?? 1;
+    // Projektion senkrecht zur Linie: I − u·uᵀ
+    const m00 = 1 - u.x * u.x, m01 = -u.x * u.y, m11 = 1 - u.y * u.y;
+    a00 += w * m00; a01 += w * m01; a11 += w * m11;
+    b0 += w * (m00 * l.tip.x + m01 * l.tip.y);
+    b1 += w * (m01 * l.tip.x + m11 * l.tip.y);
+    wsum += w;
+  });
+  // kleinster Eigenwert relativ zur Gesamtgewichtung: Maß dafür, wie „gekreuzt“ die Achsen sind.
+  // Zwei gleich gewichtete Achsen unter 12° ergeben (1 − cos 12°)/2.
+  const tr = a00 + a11, det = a00 * a11 - a01 * a01;
+  const lmin = tr / 2 - Math.sqrt(Math.max(0, (tr * tr) / 4 - det));
+  if (lmin / wsum < (1 - Math.cos((12 * Math.PI) / 180)) / 2) return null;
+  const point = { x: (a11 * b0 - a01 * b1) / det, y: (a00 * b1 - a01 * b0) / det };
+  const residuals = lines.map((l, i) => {
+    const u = us[i], px = point.x - l.tip.x, py = point.y - l.tip.y;
+    return Math.abs(px * u.y - py * u.x);
+  });
+  return { point, residuals };
+}
+
+/**
+ * Führt die Erkennungen beliebig vieler Kameras zusammen (getestet mit 1–4).
+ *
+ *  1. Übereinstimmung: Die größte Gruppe von Kameras, deren Spitzen nah beieinander liegen,
+ *     wird gewichtet gemittelt – aber nur, wenn sie die Mehrheit ist (z. B. 2 von 3, 3 von 4).
+ *     Eine einzelne abweichende Kamera (verdeckt, Reflexion) wird dann nicht mitgezählt.
+ *  2. Sonst Schnittpunkt aller Dart-Achsen; Achsen, die nicht passen, fallen heraus, solange
+ *     die übrigen weiterhin die Mehrheit bilden.
+ *  3. Sonst: Kameras uneinig → unsicher (es wird nichts geraten).
+ *
+ * @param {{camId:string, tip:{x,y}, tail?:{x,y}, confidence:number, errMm?:number, cameraMoved?:boolean, tipHidden?:boolean}[]} dets
+ * @returns {{point:{x,y}, method:string, cams:string[], ignored:string[], errMm:number, confidence:number,
  *            uncertain:boolean, reasons:string[]}|null}
  */
 export function fuseDetections(dets) {
   const valid = dets.filter((d) => d && d.tip && Number.isFinite(d.tip.x) && Number.isFinite(d.tip.y));
   if (!valid.length) return null;
-  const cams = valid.map((d) => d.camId);
   const err = (d) => d.errMm ?? DEFAULT_ERR_MM;
-  let res;
+  const majority = (k) => k * 2 > valid.length;
+  let res, used = valid;
   if (valid.length === 1) {
     const d = valid[0];
-    res = { point: { ...d.tip }, method: 'single', cams, errMm: err(d), confidence: d.confidence };
+    res = { point: { ...d.tip }, method: 'single', errMm: err(d), confidence: d.confidence };
   } else {
-    const sorted = [...valid].sort((x, y) => y.confidence - x.confidence);
-    const [a, b] = sorted;
-    const gap = dist(a.tip, b.tip);
-    if (gap <= Math.max(6, err(a) + err(b))) {
-      const wa = a.confidence / err(a) ** 2, wb = b.confidence / err(b) ** 2;
+    const agree = (a, b) => dist(a.tip, b.tip) <= Math.max(6, err(a) + err(b));
+    const weight = (d) => (d.confidence || 0.01) / err(d) ** 2;
+    // größte Gruppe, in der sich alle paarweise einig sind
+    let group = [];
+    for (const seed of valid) {
+      const g = [];
+      for (const d of [...valid].sort((x, y) => dist(x.tip, seed.tip) - dist(y.tip, seed.tip))) {
+        if (g.every((e) => agree(d, e))) g.push(d);
+      }
+      const better = g.length > group.length
+        || (g.length === group.length && g.reduce((s, d) => s + weight(d), 0) > group.reduce((s, d) => s + weight(d), 0));
+      if (better) group = g;
+    }
+    if (group.length >= 2 && majority(group.length)) {
+      used = group;
+      const W = group.reduce((s, d) => s + weight(d), 0);
+      const point = { x: group.reduce((s, d) => s + d.tip.x * weight(d), 0) / W, y: group.reduce((s, d) => s + d.tip.y * weight(d), 0) / W };
+      let spread = 0;
+      for (const a of group) for (const b of group) spread = Math.max(spread, dist(a.tip, b.tip));
       res = {
-        point: { x: (a.tip.x * wa + b.tip.x * wb) / (wa + wb), y: (a.tip.y * wa + b.tip.y * wb) / (wa + wb) },
-        method: 'average', cams,
-        errMm: Math.max(Math.min(err(a), err(b)) * 0.8, gap / 2),
-        confidence: Math.min(1, Math.max(a.confidence, b.confidence) + 0.15),
+        point, method: 'average',
+        errMm: Math.max(Math.min(...group.map(err)) * 0.8, spread / 2),
+        confidence: Math.min(1, Math.max(...group.map((d) => d.confidence)) + 0.15),
       };
     } else {
-      const p = a.tail && b.tail ? intersect(a.tip, a.tail, b.tip, b.tail) : null;
-      if (p && dist(p, a.tip) < 45 && dist(p, b.tip) < 45 && Math.hypot(p.x, p.y) < 200) {
+      // Achsenschnitt, robust: Jedes Achsenpaar schlägt einen Punkt vor; die größte Gruppe von Achsen,
+      // die durch diesen Punkt gehen, gewinnt (Kleinste Quadrate allein würde einen Ausreißer
+      // auf alle Achsen verteilen und so verstecken).
+      const lines = valid.filter((d) => d.tail).map((d) => ({ d, tip: d.tip, tail: d.tail, w: weight(d) }));
+      const tol = (l) => Math.max(6, 2 * err(l.d));
+      const resid = (pt, l) => {
+        const dx = l.tail.x - l.tip.x, dy = l.tail.y - l.tip.y, n = Math.hypot(dx, dy);
+        return Math.abs((pt.x - l.tip.x) * dy - (pt.y - l.tip.y) * dx) / n;
+      };
+      const options = [];
+      for (let i = 0; i < lines.length; i++) {
+        for (let j = i + 1; j < lines.length; j++) {
+          const pair = intersectAxes([lines[i], lines[j]]);
+          if (!pair) continue;
+          const inl = lines.filter((l) => resid(pair.point, l) <= tol(l));
+          const fit = inl.length >= 2 ? intersectAxes(inl) : null;
+          if (!fit || !inl.every((l) => resid(fit.point, l) <= tol(l))) continue;
+          if (!inl.every((l) => dist(fit.point, l.tip) < 45) || Math.hypot(fit.point.x, fit.point.y) >= 200) continue;
+          const tipGap = inl.reduce((s2, l) => s2 + dist(fit.point, l.tip), 0) / inl.length;
+          if (!options.some((o) => o.inl.length === inl.length && o.inl.every((l) => inl.includes(l)))) options.push({ inl, hit: fit, tipGap });
+        }
+      }
+      options.sort((x, y) => y.inl.length - x.inl.length || x.tipGap - y.tipGap);
+      let hit = null, lineSet = [];
+      const top = options[0];
+      if (top && majority(top.inl.length)) {
+        // gleich große Gruppe mit anderem Feld → nicht entscheidbar → kein Wert
+        const field = scoreAt(top.hit.point.x, top.hit.point.y).name;
+        const rival = options.some((o) => o !== top && o.inl.length === top.inl.length && scoreAt(o.hit.point.x, o.hit.point.y).name !== field);
+        if (!rival) { hit = top.hit; lineSet = top.inl; }
+      }
+      const p = hit?.point;
+      if (p) {
+        used = lineSet.map((l) => l.d);
         res = {
-          point: p, method: 'intersection', cams,
-          errMm: Math.max(err(a), err(b)) * 1.5,
-          confidence: Math.min(a.confidence, b.confidence),
+          point: p, method: 'intersection',
+          errMm: Math.max(...used.map(err)) * 1.5 + Math.max(...hit.residuals) / 2,
+          confidence: Math.min(...used.map((d) => d.confidence)),
         };
       } else {
-        res = { point: { ...a.tip }, method: 'best', cams, errMm: err(a) + gap / 2, confidence: a.confidence * 0.5, disagreeMm: gap };
+        const a = [...valid].sort((x, y) => y.confidence - x.confidence)[0];
+        const gap = Math.max(...valid.filter((d) => d !== a).map((d) => dist(a.tip, d.tip)));
+        used = [a];
+        res = { point: { ...a.tip }, method: 'best', errMm: err(a) + gap / 2, confidence: a.confidence * 0.5, disagreeMm: gap };
       }
     }
   }
-  const { uncertain, reasons } = assess(res, valid);
+  res.cams = used.map((d) => d.camId);
+  res.ignored = valid.filter((d) => !used.includes(d)).map((d) => d.camId);
+  const { uncertain, reasons } = assess(res, res.method === 'best' ? valid : used, valid);
   return { ...res, errMm: +res.errMm.toFixed(2), uncertain, reasons, candidates: uncertain ? candidates(res, valid) : [] };
 }
 
@@ -72,7 +154,7 @@ export const MIN_CONFIDENCE = 0.4;
  * Entscheidet, ob ein Dart ohne Rückfrage gezählt werden darf.
  * uncertain = true → der Dart wird NICHT gewertet, sondern als „nicht erkannt“ eingetragen.
  */
-export function assess(res, dets = []) {
+export function assess(res, dets = [], all = dets) {
   const reasons = [];
   const margin = wireDistance(res.point.x, res.point.y);
   if (margin < res.errMm * WIRE_SAFETY_FACTOR + WIRE_SAFETY_MM) reasons.push('nahe am Draht');
@@ -82,8 +164,9 @@ export function assess(res, dets = []) {
     const names = new Set(dets.map((d) => scoreAt(d.tip.x, d.tip.y).name));
     if (names.size > 1) reasons.push('Kameras sehen verschiedene Felder');
   }
-  if (dets.some((d) => d.cameraMoved)) reasons.push('Kamera verschoben');
-  // Spitze in keiner Kamera sicher sichtbar → kein Wert (mit 2 Kameras reicht eine sichtbare)
+  // eine verschobene Kamera macht immer unsicher – auch wenn sie überstimmt wurde
+  if (all.some((d) => d.cameraMoved)) reasons.push('Kamera verschoben');
+  // Spitze in keiner der gewerteten Kameras sicher sichtbar → kein Wert (eine sichtbare genügt)
   if (dets.length && dets.every((d) => d.tipHidden)) reasons.push('Spitze verdeckt');
   return { uncertain: reasons.length > 0, reasons, margin };
 }
