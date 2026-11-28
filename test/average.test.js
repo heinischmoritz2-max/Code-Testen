@@ -41,6 +41,7 @@ test('Live-Schnitt: Spiel, Leg, laufende Aufnahme, letzte 5, First 9, Prognose',
 
 test('Sprachausgabe ohne ,0', () => {
   assert.equal(speakAvg(100), '100');
-  assert.equal(speakAvg(54.25), '54,3');
+  assert.equal(speakAvg(54.25), '54 Punkt 3');
+  assert.equal(speakAvg(54.25, 'en'), '54.3');
   assert.equal(speakAvg(60, 'en'), '60');
 });

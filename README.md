@@ -37,7 +37,7 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
   erkannte Darts nicht. Der Knopf **🧮 Rechner** rechnet frei (z. B. „501 in 18 Darts = 83.5“ oder
   „Wie viele Darts brauche ich bei Schnitt 75?“) und zeigt die Schnitte aller Spieler.
   Ansage des Schnitts einstellbar: aus, nach jedem Leg (Standard) oder nach jeder Aufnahme.
-  Alle Schnitte werden mit einer Nachkommastelle und Punkt angezeigt (z. B. 60.6).
+  Alle Schnitte werden mit einer Nachkommastelle und Punkt angezeigt (z. B. 60.6) und auch so angesagt („60 Punkt 6“).
 
 ### Kamera und Verbindung
 
