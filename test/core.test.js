@@ -104,3 +104,34 @@ test('Average zählt laufende Aufnahme mit', () => {
   g.dart(parseSegment('S0') || parseSegment('Miss'));
   assert.equal(g.average(0), 90);
 });
+
+test('Unsichere Darts: markieren, bestätigen, korrigieren; Spiel-ID bleibt', () => {
+  const g = new X01Game({ players: ['A', 'B'] });
+  const id = g.config.id;
+  assert.ok(id);
+  g.dart(parseSegment('T20'), { uncertain: true, reasons: ['nahe am Draht'], source: 'camera' });
+  g.dart(parseSegment('S5'), { uncertain: true, source: 'camera' });
+  assert.deepEqual(g.uncertainDarts(), [0, 1]);
+  g.confirm(0);
+  assert.deepEqual(g.uncertainDarts(), [1]);
+  assert.ok(g.state.turn.darts[0].confirmed);
+  g.correct(1, parseSegment('S1'));
+  assert.deepEqual(g.uncertainDarts(), []);
+  assert.ok(g.state.turn.darts[1].corrected);
+  assert.equal(g.dartAction(1).orig.n, 5);
+  assert.equal(g.state.players[0].score, 501 - 61);
+  assert.equal(X01Game.fromJSON(JSON.parse(JSON.stringify(g))).config.id, id);
+});
+
+import { wireDistance } from '../js/board.js';
+test('Unsicherheit: Draht-Nähe und Kamera-Uneinigkeit', () => {
+  const a = { camId: 'a', tip: { x: 0, y: -103 }, tail: { x: 0, y: -60 }, confidence: 0.8, errMm: 1 };
+  assert.equal(fuseDetections([a]).uncertain, false, 'Mitte T20 ist sicher');
+  const nearWire = { ...a, tip: { x: 0, y: -107.5 } };
+  const r = fuseDetections([nearWire]);
+  assert.equal(r.uncertain, true);
+  assert.ok(r.reasons.includes('nahe am Draht'));
+  const far = { camId: 'b', tip: { x: 60, y: 40 }, tail: { x: 61, y: 40.5 }, confidence: 0.5, errMm: 1 };
+  assert.ok(fuseDetections([a, far]).reasons.includes('Kameras uneinig'));
+  assert.ok(wireDistance(0, -103) > 3.9);
+});

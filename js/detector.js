@@ -43,6 +43,64 @@ export function boxBlur(src, w, h, out = new Uint8Array(w * h)) {
   return out;
 }
 
+/**
+ * Robuste Helligkeitsverschiebung zwischen zwei Bildern: Median von (a - b) über die Maske.
+ * Gleicht automatische Belichtungsänderungen der iOS-Kamera aus (Dart/Hand betreffen nur
+ * wenige Pixel, der Median wird von der unveränderten Scheibe bestimmt).
+ */
+export function medianOffset(a, b, mask, step = 3) {
+  const hist = new Uint32Array(511);
+  let n = 0;
+  for (let i = 0; i < a.length; i += step) {
+    if (mask && !mask[i]) continue;
+    hist[a[i] - b[i] + 255]++;
+    n++;
+  }
+  if (!n) return 0;
+  let acc = 0;
+  for (let k = 0; k < 511; k++) {
+    acc += hist[k];
+    if (acc * 2 >= n) return k - 255;
+  }
+  return 0;
+}
+
+/**
+ * Sucht die Verschiebung (dx, dy) des aktuellen Bildes gegenüber einem Referenzbild.
+ * Dient zur Erkennung einer verrutschten Kamera. Bewertet nur Pixel mit Struktur (Kanten),
+ * weil gleichförmige Flächen keine Verschiebung verraten.
+ * @returns {{dx:number, dy:number, score:number, zeroScore:number}}
+ */
+export function findShift(cur, ref, w, h, mask, maxShift = 6) {
+  const pts = [];
+  for (let y = maxShift + 1; y < h - maxShift - 1; y += 2) {
+    for (let x = maxShift + 1; x < w - maxShift - 1; x += 2) {
+      const i = y * w + x;
+      if (mask && !mask[i]) continue;
+      const g = Math.abs(ref[i + 1] - ref[i - 1]) + Math.abs(ref[i + w] - ref[i - w]);
+      if (g > 40) pts.push(i);
+    }
+  }
+  if (pts.length < 50) return { dx: 0, dy: 0, score: 0, zeroScore: 0, reliable: false };
+  const off = medianOffset(cur, ref, mask);
+  const cost = (dx, dy) => {
+    let s = 0;
+    const d = dy * w + dx;
+    for (const i of pts) s += Math.abs(cur[i + d] - ref[i] - off);
+    return s / pts.length;
+  };
+  let best = { dx: 0, dy: 0, score: cost(0, 0) };
+  const zeroScore = best.score;
+  for (let dy = -maxShift; dy <= maxShift; dy++) {
+    for (let dx = -maxShift; dx <= maxShift; dx++) {
+      if (!dx && !dy) continue;
+      const c = cost(dx, dy);
+      if (c < best.score) best = { dx, dy, score: c };
+    }
+  }
+  return { ...best, zeroScore, reliable: true };
+}
+
 export class DartDetector {
   /**
    * @param {number} width  Breite der (verkleinerten) Analysebilder
@@ -53,6 +111,7 @@ export class DartDetector {
     this.w = width;
     this.h = height;
     this.opt = { ...DEFAULT_OPTIONS, ...options };
+    this.calibRef = null;
     this.setMask(mask);
     this.reset();
   }
@@ -69,6 +128,11 @@ export class DartDetector {
     this.opt = { ...this.opt, ...options };
   }
 
+  /** Bild der leeren Scheibe zum Zeitpunkt der Kalibrierung (für die Bewegungserkennung). */
+  setCalibrationReference(gray) {
+    this.calibRef = gray ? gray.slice() : null;
+  }
+
   get minPixels() { return Math.max(12, Math.round(this.area * this.opt.minDartFraction)); }
   get maxPixels() { return Math.round(this.area * this.opt.maxDartFraction); }
 
@@ -82,12 +146,13 @@ export class DartDetector {
     this.dartsSinceEmpty = 0;
   }
 
-  countDiff(a, b) {
+  /** Anzahl veränderter Pixel, Helligkeitsverschiebung bereits ausgeglichen. */
+  countDiff(a, b, off = medianOffset(a, b, this.mask)) {
     const t = this.opt.pixelThreshold;
     const m = this.mask;
     let c = 0;
     for (let i = 0; i < a.length; i++) {
-      if (m[i] && Math.abs(a[i] - b[i]) > t) c++;
+      if (m[i] && Math.abs(a[i] - b[i] - off) > t) c++;
     }
     return c;
   }
@@ -101,7 +166,8 @@ export class DartDetector {
       this.ref = gray.slice();
       this.empty = gray.slice();
       this.prev = gray.slice();
-      return { type: 'ready' };
+      const moved = this.checkMovement(gray);
+      return moved || { type: 'ready' };
     }
     const motion = this.countDiff(gray, this.prev);
     this.prev.set(gray);
@@ -118,43 +184,63 @@ export class DartDetector {
     return this.evaluate(gray);
   }
 
+  /** Vergleicht die leere Scheibe mit dem Kalibrierbild; meldet eine verrutschte Kamera. */
+  checkMovement(gray) {
+    if (!this.calibRef) return null;
+    const s = findShift(gray, this.calibRef, this.w, this.h, this.mask);
+    const dist = Math.hypot(s.dx, s.dy);
+    if (s.reliable && dist >= 2 && s.score < s.zeroScore * 0.8) {
+      return { type: 'moved', shift: { x: s.dx / this.w, y: s.dy / this.h }, pixels: dist };
+    }
+    return null;
+  }
+
   evaluate(gray) {
     const t = this.opt.pixelThreshold;
     const { w, h, mask } = this;
+    const offRef = medianOffset(gray, this.ref, mask);
+    const offEmpty = medianOffset(gray, this.empty, mask);
     const changed = new Uint8Array(w * h);
+    const revertedMap = new Uint8Array(w * h);
     let count = 0;
     let reverted = 0;
     for (let i = 0; i < gray.length; i++) {
       if (!mask[i]) continue;
-      if (Math.abs(gray[i] - this.ref[i]) > t) {
+      if (Math.abs(gray[i] - this.ref[i] - offRef) > t) {
         changed[i] = 1;
         count++;
-        if (Math.abs(gray[i] - this.empty[i]) <= t) reverted++;
+        if (Math.abs(gray[i] - this.empty[i] - offEmpty) <= t) { reverted++; revertedMap[i] = 1; }
       }
     }
     if (count < this.minPixels) return null;
 
-    const emptyDiff = this.countDiff(gray, this.empty);
+    const emptyDiff = this.countDiff(gray, this.empty, offEmpty);
     if (this.dartsSinceEmpty > 0 && emptyDiff < this.minPixels) {
       this.ref.set(gray);
       this.empty.set(gray);
       this.dartsSinceEmpty = 0;
-      return { type: 'takeout' };
+      return this.checkMovement(gray) || { type: 'takeout' };
     }
 
     if (count > this.maxPixels) {
       this.ref.set(gray);
       if (this.dartsSinceEmpty === 0) {
         this.empty.set(gray);
-        return { type: 'reset', reason: 'Große Bildänderung (Licht oder Verdeckung) – neue Referenz' };
+        return this.checkMovement(gray) || { type: 'reset', reason: 'Große Bildänderung (Licht oder Verdeckung) – neue Referenz' };
       }
-      return { type: 'removal' };
+      return { type: 'removal', at: null };
     }
 
     if (this.dartsSinceEmpty > 0 && reverted / count > 0.55) {
-      // Ein Dart wurde entfernt (das Bild nähert sich der leeren Scheibe an)
+      // Ein Dart ist verschwunden (Bild nähert sich der leeren Scheibe an): gezogen oder abgeprallt
       this.ref.set(gray);
-      return { type: 'removal' };
+      const blob = analyzeBlob(revertedMap, w, h, this.opt.minComponent);
+      this.dartsSinceEmpty = Math.max(0, this.dartsSinceEmpty - 1);
+      return {
+        type: 'removal',
+        at: blob ? { x: blob.tip.x / w, y: blob.tip.y / h } : null,
+        tail: blob ? { x: blob.tail.x / w, y: blob.tail.y / h } : null,
+      };
     }
 
     const blob = analyzeBlob(changed, w, h, this.opt.minComponent);
@@ -167,8 +253,63 @@ export class DartDetector {
       tail: { x: blob.tail.x / w, y: blob.tail.y / h },
       pixels: blob.pixels,
       confidence: blob.confidence,
+      elongation: blob.elongation,
     };
   }
+}
+
+/**
+ * Zweite Stufe der Spitzenlokalisierung in voller Kameraauflösung.
+ * Vergleicht nur einen Ausschnitt um die grob gefundene Spitze (Vorher/Nachher) und sucht entlang
+ * der Dart-Achse den äußersten veränderten Punkt in Richtung Spitze.
+ *
+ * @param {Uint8Array} ref  Graustufenbild vor dem Wurf (volle Auflösung)
+ * @param {Uint8Array} cur  Graustufenbild nach dem Wurf
+ * @param {number} W Breite, @param {number} H Höhe
+ * @param {{x,y}} tip  grobe Spitze in Pixeln (volle Auflösung)
+ * @param {{x,y}} tail grobes Dart-Ende in Pixeln
+ * @returns {{tip:{x,y}, spread:number, pixels:number}|null}
+ */
+export function refineTip(ref, cur, W, H, tip, tail, threshold = 22) {
+  let ux = tip.x - tail.x, uy = tip.y - tail.y;
+  const len = Math.hypot(ux, uy);
+  if (len < 4) return null;
+  ux /= len; uy /= len;
+  const R = Math.max(16, Math.round(len * 0.35));
+  const x0 = Math.max(1, Math.floor(tip.x - R)), x1 = Math.min(W - 2, Math.ceil(tip.x + R));
+  const y0 = Math.max(1, Math.floor(tip.y - R)), y1 = Math.min(H - 2, Math.ceil(tip.y + R));
+  if (x1 <= x0 || y1 <= y0) return null;
+  // lokale Helligkeitsverschiebung im Ausschnitt
+  const hist = new Uint32Array(511);
+  let n = 0;
+  for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x += 2) { const i = y * W + x; hist[cur[i] - ref[i] + 255]++; n++; }
+  let off = 0;
+  for (let k = 0, acc = 0; k < 511; k++) { acc += hist[k]; if (acc * 2 >= n) { off = k - 255; break; } }
+
+  const corridor = Math.max(4, len * 0.06);
+  const ts = [], xs = [], ys = [];
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const i = y * W + x;
+      // 3x3-Mittel gegen Rauschen
+      let dc = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const j = i + dy * W + dx; dc += cur[j] - ref[j] - off; }
+      if (Math.abs(dc / 9) <= threshold) continue;
+      const rx = x - tail.x, ry = y - tail.y;
+      const t = rx * ux + ry * uy;
+      const p = -rx * uy + ry * ux;
+      if (Math.abs(p) > corridor || t < len * 0.6) continue;
+      ts.push(t); xs.push(x); ys.push(y);
+    }
+  }
+  if (ts.length < 4) return null;
+  const order = ts.map((_, i) => i).sort((a, b) => ts[b] - ts[a]);
+  const k = Math.max(3, Math.round(order.length * 0.02));
+  let sx = 0, sy = 0, st = 0, st2 = 0;
+  for (let j = 0; j < k; j++) { const i = order[j]; sx += xs[i]; sy += ys[i]; st += ts[i]; st2 += ts[i] * ts[i]; }
+  const mt = st / k;
+  const spread = Math.sqrt(Math.max(0, st2 / k - mt * mt));
+  return { tip: { x: sx / k + 0.5, y: sy / k + 0.5 }, spread, pixels: ts.length };
 }
 
 /**

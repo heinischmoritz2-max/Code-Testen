@@ -92,7 +92,7 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 
 /* ---------- Hauptgerät ---------- */
 .master { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 14px; padding: 14px; max-width: 1400px; margin: 0 auto; }
-@media (max-width: 860px) { .master { grid-template-columns: 1fr; } }
+@media (max-width: 860px) { .master { grid-template-columns: minmax(0, 1fr); } }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
 .mode-row { display: flex; align-items: center; gap: 10px; }
 .mode-row .muted { flex: 1; }
@@ -202,3 +202,26 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
   opacity: 0; transition: all .25s; pointer-events: none; z-index: 100; max-width: 90vw; text-align: center;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- Unsicherheit, Messung ---------- */
+.dart-box { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; line-height: 1.1; }
+.dart-box sup { color: var(--warn); font-size: 18px; }
+.dart-box em { font-style: normal; font-size: 11px; font-weight: 500; color: var(--muted); }
+.dart-box.uncertain { border-color: var(--warn); border-style: solid; background: rgba(241, 196, 15, 0.08); }
+.uncertain-bar { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(241, 196, 15, 0.12); border: 1px solid var(--warn); color: var(--text); }
+.uncertain-bar .row { margin: 8px 0 0; }
+.chip.warn { background: rgba(231, 76, 60, 0.2); color: var(--danger); }
+.dot.bad { background: var(--danger); }
+.b-hit.unc circle { fill: var(--warn); }
+.b-seg { fill: rgba(0, 209, 255, 0.35); stroke: #00d1ff; stroke-width: 1.5; pointer-events: none; }
+.b-seg.unc { fill: rgba(241, 196, 15, 0.35); stroke: var(--warn); }
+.table-wrap { overflow-x: auto; }
+table.measure { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.measure th, table.measure td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+table.measure td:first-child, table.measure th:first-child { text-align: left; white-space: normal; }
+@media (max-width: 480px) {
+  .tab { padding: 10px 4px; font-size: 14px; }
+  .actions .btn { padding: 10px 6px; }
+  .master { padding: 10px; gap: 10px; }
+  .panel { padding: 12px; }
+}

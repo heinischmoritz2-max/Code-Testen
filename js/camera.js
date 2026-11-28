@@ -1,18 +1,35 @@
 // Kamera-Zugriff (iPad/iPhone über Safari), Vorverarbeitung und Dart-Erkennung pro Gerät.
+//
+// Zweistufige Spitzensuche:
+//   1. grob in 320 px Breite (schnell, jedes Bild)
+//   2. fein in voller Kameraauflösung, nur im Ausschnitt um die Spitze und nur bei einem neuen Dart
 
-import { DartDetector, toGray, boxBlur } from './detector.js';
+import { DartDetector, toGray, boxBlur, refineTip } from './detector.js';
 import { computeHomography, applyHomography, invertHomography } from './homography.js';
 import { CALIBRATION_TARGETS } from './board.js';
 
 const ANALYSIS_WIDTH = 320;
-const MASK_RADIUS_MM = 240; // Auswertebereich um die Scheibe (Flights ragen über den Rand hinaus)
+const FULL_MAX_WIDTH = 1920;   // Obergrenze für die Feinstufe (Speicher/Leistung)
+const MASK_RADIUS_MM = 240;    // Auswertebereich um die Scheibe (Flights ragen über den Rand hinaus)
+
+export function encodeGray(arr) {
+  let s = '';
+  for (let i = 0; i < arr.length; i += 8192) s += String.fromCharCode.apply(null, arr.subarray(i, i + 8192));
+  return btoa(s);
+}
+export function decodeGray(b64) {
+  const s = atob(b64);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
 
 export class CameraNode {
   /**
    * @param {object} o
    * @param {string} o.camId eindeutige Kamera-ID
    * @param {HTMLVideoElement} o.video
-   * @param {(ev:object)=>void} o.onEvent erhält {type:'dart', camId, tip, tail, confidence} in mm u. a.
+   * @param {(ev:object)=>void} o.onEvent erhält u. a. {type:'dart', camId, tip, tail, confidence, errMm} (mm)
    */
   constructor({ camId, video, onEvent }) {
     this.camId = camId;
@@ -25,11 +42,18 @@ export class CameraNode {
     this.detector = null;
     this.canvas = document.createElement('canvas');
     this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
+    this.fullCanvas = document.createElement('canvas');
+    this.fullCtx = this.fullCanvas.getContext('2d', { willReadFrequently: true });
+    this.fullRef = null;
     this.running = false;
     this.paused = false;
     this.fps = 0;
     this.sensitivity = 1;
     this.lastDart = null;
+    this.moved = false;
+    this.lastMotionAt = 0;
+    this.pendingCalibRef = null; // gespeichertes Kalibrierbild (base64) oder true = beim nächsten Bild aufnehmen
+    this.exposureLocked = false;
   }
 
   static async listCameras() {
@@ -44,8 +68,8 @@ export class CameraNode {
     }
     this.stop();
     const video = deviceId
-      ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
-      : { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } };
+      ? { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+      : { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } };
     this.stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
     this.video.srcObject = this.stream;
     this.video.setAttribute('playsinline', '');
@@ -67,6 +91,26 @@ export class CameraNode {
     this.stream = null;
   }
 
+  /**
+   * Versucht Belichtung, Weißabgleich und Fokus zu sperren (nach dem Einrichten, bei leerer Scheibe).
+   * Safari auf iOS unterstützt das je nach Version nicht – dann bleibt nur der Helligkeitsausgleich.
+   * @returns {Promise<string[]>} Liste der gesperrten Einstellungen
+   */
+  async lockCameraSettings() {
+    const track = this.stream?.getVideoTracks()[0];
+    const caps = track?.getCapabilities?.() || {};
+    const locked = [];
+    for (const key of ['exposureMode', 'whiteBalanceMode', 'focusMode']) {
+      const modes = caps[key];
+      if (!Array.isArray(modes)) continue;
+      const mode = modes.includes('manual') ? 'manual' : modes.includes('none') ? 'none' : null;
+      if (!mode) continue;
+      try { await track.applyConstraints({ advanced: [{ [key]: mode }] }); locked.push(key); } catch { /* nicht unterstützt */ }
+    }
+    this.exposureLocked = locked.includes('exposureMode');
+    return locked;
+  }
+
   setupAnalysis() {
     const vw = this.video.videoWidth || 1280;
     const vh = this.video.videoHeight || 720;
@@ -74,8 +118,13 @@ export class CameraNode {
     this.ah = Math.round((ANALYSIS_WIDTH * vh) / vw);
     this.canvas.width = this.aw;
     this.canvas.height = this.ah;
+    this.fw = Math.min(vw, FULL_MAX_WIDTH);
+    this.fh = Math.round((this.fw * vh) / vw);
+    this.fullCanvas.width = this.fw;
+    this.fullCanvas.height = this.fh;
     this.gray = new Uint8Array(this.aw * this.ah);
     this.blur = new Uint8Array(this.aw * this.ah);
+    this.fullRef = null;
     this.detector = new DartDetector(this.aw, this.ah, this.buildMask(), this.detectorOptions());
   }
 
@@ -90,19 +139,40 @@ export class CameraNode {
     this.detector?.setOptions(this.detectorOptions());
   }
 
-  /** @param {{x:number,y:number}[]|null} points normierte Bildpunkte für 20, 6, 3, 11 */
-  setCalibration(points) {
+  /**
+   * @param {{x:number,y:number}[]|null} points normierte Bildpunkte für 20, 6, 3, 11
+   * @param {{w:number,h:number,data:string}|null} refImage gespeichertes Bild der leeren Scheibe
+   *        aus der Kalibrierung; fehlt es, wird das nächste ruhige Bild aufgenommen.
+   */
+  setCalibration(points, refImage = null) {
     this.calibration = points;
+    this.moved = false;
     if (points) {
       this.H = computeHomography(points, CALIBRATION_TARGETS);
       this.Hinv = invertHomography(this.H);
     } else {
       this.H = this.Hinv = null;
     }
+    this.pendingCalibRef = points ? (refImage || true) : null;
     if (this.detector) {
       this.detector.setMask(this.buildMask());
+      this.applyCalibRef();
       this.detector.reset();
     }
+  }
+
+  applyCalibRef() {
+    const r = this.pendingCalibRef;
+    if (r && r !== true) {
+      if (r.w === this.aw && r.h === this.ah) {
+        this.detector.setCalibrationReference(decodeGray(r.data));
+        this.pendingCalibRef = null;
+      } else {
+        this.pendingCalibRef = true; // andere Auflösung → neu aufnehmen
+      }
+    }
+    if (!this.pendingCalibRef) return;
+    this.detector.setCalibrationReference(null);
   }
 
   buildMask() {
@@ -119,11 +189,20 @@ export class CameraNode {
 
   resetReference() {
     this.detector?.reset();
+    this.fullRef = null;
   }
 
   /** Projiziert Brettkoordinaten (mm) ins normierte Kamerabild – für Overlays. */
   boardToImage(p) {
     return this.Hinv ? applyHomography(this.Hinv, p) : null;
+  }
+
+  /** Millimeter pro Pixel (volle Auflösung) an einem normierten Bildpunkt. */
+  mmPerPixel(p) {
+    const a = applyHomography(this.H, p);
+    const bx = applyHomography(this.H, { x: p.x + 1 / this.fw, y: p.y });
+    const by = applyHomography(this.H, { x: p.x, y: p.y + 1 / this.fh });
+    return (Math.hypot(bx.x - a.x, bx.y - a.y) + Math.hypot(by.x - a.x, by.y - a.y)) / 2;
   }
 
   /** Standbild als Canvas in voller Auflösung (für die Kalibrierung). */
@@ -133,6 +212,12 @@ export class CameraNode {
     c.height = this.video.videoHeight;
     c.getContext('2d').drawImage(this.video, 0, 0);
     return c;
+  }
+
+  grabFull() {
+    this.fullCtx.drawImage(this.video, 0, 0, this.fw, this.fh);
+    const data = this.fullCtx.getImageData(0, 0, this.fw, this.fh).data;
+    return toGray(data, this.fw, this.fh);
   }
 
   loop() {
@@ -158,19 +243,68 @@ export class CameraNode {
   }
 
   handle(ev) {
-    if (ev.type === 'dart') {
-      if (!this.H) {
-        this.onEvent({ type: 'uncalibrated', camId: this.camId });
-        return;
-      }
-      const tip = applyHomography(this.H, ev.tip);
-      const tail = applyHomography(this.H, ev.tail);
-      this.lastDart = { img: ev.tip, imgTail: ev.tail };
-      this.onEvent({
-        type: 'dart', camId: this.camId, tip, tail, confidence: ev.confidence, pixels: ev.pixels, imgTip: ev.tip,
-      });
+    const now = Date.now();
+    if (ev.type === 'motion') { this.lastMotionAt = now; this.onEvent({ type: 'motion', camId: this.camId, at: now }); return; }
+
+    // Bei jedem neuen Ruhezustand übernimmt der Detektor eine neue Referenz – die Feinstufe auch.
+    const prevFull = this.fullRef;
+    const full = this.grabFull();
+    this.fullRef = full;
+
+    if ((ev.type === 'ready' || ev.type === 'takeout' || ev.type === 'reset') && this.pendingCalibRef === true && this.H) {
+      // erstes ruhiges Bild nach der Kalibrierung = Referenz für die Bewegungserkennung
+      this.detector.setCalibrationReference(this.blur);
+      this.pendingCalibRef = null;
+      this.onEvent({ type: 'calibRef', camId: this.camId, image: { w: this.aw, h: this.ah, data: encodeGray(this.blur) } });
+    }
+
+    if (ev.type === 'moved') {
+      this.moved = true;
+      this.onEvent({ type: 'moved', camId: this.camId, pixels: ev.pixels });
       return;
     }
-    this.onEvent({ ...ev, camId: this.camId });
+
+    if (ev.type === 'removal') {
+      const at = ev.at && this.H ? applyHomography(this.H, ev.at) : null;
+      this.onEvent({ type: 'removal', camId: this.camId, at });
+      return;
+    }
+
+    if (ev.type !== 'dart') { this.onEvent({ ...ev, camId: this.camId }); return; }
+    if (!this.H) { this.onEvent({ type: 'uncalibrated', camId: this.camId }); return; }
+
+    // Feinstufe
+    let tipN = ev.tip;
+    let refined = false;
+    let pxErr = this.fw / this.aw; // Unsicherheit der Grobstufe ≈ 1 Analysepixel
+    if (prevFull && prevFull.length === full.length) {
+      const r = refineTip(prevFull, full, this.fw, this.fh,
+        { x: ev.tip.x * this.fw, y: ev.tip.y * this.fh }, { x: ev.tail.x * this.fw, y: ev.tail.y * this.fh });
+      if (r && Math.hypot(r.tip.x / this.fw - ev.tip.x, r.tip.y / this.fh - ev.tip.y) < 0.05) {
+        tipN = { x: r.tip.x / this.fw, y: r.tip.y / this.fh };
+        refined = true;
+        pxErr = Math.max(1, 0.5 + r.spread);
+      }
+    }
+    const tip = applyHomography(this.H, tipN);
+    const tail = applyHomography(this.H, ev.tail);
+    const mmPx = this.mmPerPixel(tipN);
+    this.lastDart = { img: tipN, imgTail: ev.tail };
+    this.onEvent({
+      type: 'dart',
+      camId: this.camId,
+      tip,
+      tail,
+      confidence: ev.confidence,
+      elongation: ev.elongation,
+      pixels: ev.pixels,
+      refined,
+      errMm: +(pxErr * mmPx).toFixed(2),
+      mmPerPx: +mmPx.toFixed(3),
+      cameraMoved: this.moved,
+      motionAt: this.lastMotionAt,
+      detectedAt: now,
+      imgTip: tipN,
+    });
   }
 }

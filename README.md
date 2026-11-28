@@ -7,10 +7,25 @@ Mit offener **Schnittstelle**, um andere Dart-Apps, Overlays oder eigene Program
 DartCam ist eine Web-App (PWA): keine Installation aus dem App Store nötig, sie läuft in Safari
 und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet werden.
 
+📄 **Analyse & Planung:** [Machbarkeit, Integrationen, Architektur, Risiken, MVP](docs/MACHBARKEIT.md) ·
+[Testplan für die echte Scheibe](docs/TESTPLAN.md) · [Schnittstelle](docs/API.md)
+
+> **Stand:** Alle Tests liefen bisher mit synthetischen Kamerabildern. Die Genauigkeit an einer
+> echten Scheibe ist **noch nicht gemessen** – dafür gibt es den Messmodus (Tab *Messung*).
+
 ## Funktionen
 
-* **Kamera-Erkennung** auf jedem Gerät: erkennt neue Darts per Bildvergleich, findet die Spitze
-  und rechnet sie über eine Kalibrierung (Homographie) auf die Scheibe um.
+* **Kamera-Erkennung** auf jedem Gerät: erkennt neue Darts per Vorher/Nachher-Vergleich, findet die
+  **Spitze** (nicht Barrel oder Flight) und rechnet sie über eine Kalibrierung (Homographie) auf die Scheibe um.
+  Zweistufig: grob in kleiner Auflösung, dann fein in voller Kameraauflösung um die Spitze.
+* **Rückfrage statt Raten:** Jeder Dart bekommt Sicherheit und Messunsicherheit (± mm). Liegt die Spitze
+  näher am Draht als die Messunsicherheit, sind die Kameras uneinig oder ist der Dart herausgefallen,
+  fragt die App nach (*Passt* / *Korrigieren* / *Abgeprallt*). Unsichere Darts werden nicht automatisch
+  weitergegeben, und beim Ziehen geht es erst weiter, wenn geklärt ist.
+* **Robust gegen Belichtungsänderungen** der iOS-Kamera (Helligkeitsausgleich) und Warnung, wenn eine
+  **Kamera verrutscht** ist.
+* **Messmodus** mit Kennzahlen (Erkennungsrate, Feldgenauigkeit, Spitzenfehler in mm, Fehlalarme,
+  Latenz) und JSON-Export – für den Test an der echten Scheibe.
 * **Zwei Kameras kombiniert:** iPad (Hauptgerät) + iPhone (Zusatzkamera) schauen aus zwei Winkeln.
   Die Treffer werden zusammengeführt – liegen sie auseinander, wird der Schnittpunkt der beiden
   Dart-Achsen verwendet (verdeckte Spitzen werden so trotzdem gefunden).
@@ -23,9 +38,11 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
   * *Schnellspiel gegen Fremde:* Lobby mit automatischer Gegnersuche (gleicher Spielmodus).
   * Live-Videobild der eigenen Scheibe für den Gegner, Chat, synchroner Spielstand.
   * Verbindung direkt zwischen den Geräten (WebRTC/PeerJS), kein eigener Server nötig.
-* **Schnittstelle** für andere Apps: WebSocket, Webhook, postMessage, dazu eine **Bridge**
-  (REST, Server-Sent Events, Userscript für Web-Dart-Apps). Modus *Nur Erkennung* leitet
-  Würfe nur weiter, wenn eine andere App das Spiel führt. → [API-Dokumentation](docs/API.md)
+* **Schnittstelle** für eigene Programme: WebSocket, Webhook, postMessage, dazu eine **Bridge**
+  (REST, Server-Sent Events). Ereignisse mit eindeutiger ID (keine Doppelzählung), Nachsenden nach
+  Verbindungsabbruch. Modus *Nur Erkennung* leitet Würfe nur weiter. → [API-Dokumentation](docs/API.md)
+* **DartCounter / Darts Scorer 180:** Für beide wurde **keine offizielle Schnittstelle** gefunden;
+  DartCam überträgt dorthin nichts (Begründung und Quellen in [MACHBARKEIT.md](docs/MACHBARKEIT.md)).
 
 ## 1. App bereitstellen (HTTPS ist Pflicht)
 
@@ -106,10 +123,10 @@ In DartCam unter *Schnittstelle → WebSocket-URL* die Adresse der Bridge eintra
 Andere Programme bekommen die Würfe dann über `ws://<pc>:8787/ws?role=client`,
 `http://<pc>:8787/api/events` (SSE) oder `GET /api/state` – Details in der [API-Dokumentation](docs/API.md).
 
-Für **Web-Dart-Apps** im Browser gibt es das Userscript `http://<pc>:8787/userscript.user.js`
-(Tampermonkey/Violentmonkey). Es trägt jede erkannte Aufnahme automatisch in das Score-Feld der
-Seite ein – so kann man auf Online-Plattformen, die eine Score-Eingabe haben, mit Kameraerkennung spielen.
-Das Eingabefeld (`INPUT_SELECTOR`) muss einmalig für die jeweilige Seite angepasst werden.
+Für **eigene Web-Seiten** gibt es das Userscript `http://<pc>:8787/userscript.user.js`
+(Tampermonkey/Violentmonkey). Es trägt jede bestätigte Aufnahme in ein Score-Eingabefeld ein.
+**Nur auf Seiten verwenden, deren Nutzungsbedingungen automatisierte Eingaben erlauben** – es ist
+keine offizielle Integration irgendeiner Dart-App.
 
 ### Bridge mit HTTPS
 
@@ -140,6 +157,7 @@ müssen dann denselben Server verwenden.
 
 ## Hinweise & Grenzen
 
+* **Nicht turniertauglich.** Die Erkennung wurde noch nicht an einer echten Scheibe vermessen.
 * Die Erkennung ist bildbasiert und hängt stark von Licht, Kamerawinkel und Kalibrierung ab.
   Mit zwei Kameras und gutem Licht ist sie deutlich zuverlässiger als mit einer. Trefferkorrektur
   ist jederzeit per Tippen möglich.
@@ -148,6 +166,27 @@ müssen dann denselben Server verwenden.
 * Das Schnellspiel nutzt eine einfache Lobby mit 10 Plätzen pro Spielmodus.
 * Die Kamera-Erkennung läuft komplett auf dem Gerät; es werden keine Bilder hochgeladen
   (außer dem Live-Video direkt an den Online-Gegner).
+
+## Stand der Umsetzung
+
+**Fertig und automatisch getestet** (mit synthetischen Bildern bzw. im Browser mit simuliertem Kamerabild):
+Erkennung inkl. Feinstufe, Helligkeitsausgleich, Abpraller- und Bewegungserkennung, Unsicherheits-
+bewertung und Rückfrage, Fusion zweier Kameras, X01-Spiel, Online privat/Schnellspiel mit Video und
+Chat, Gerätekopplung iPhone↔iPad mit Uhrabgleich, Schnittstelle v2 mit Deduplizierung und Nachsenden,
+Bridge, Messmodus.
+
+**Noch nicht umgesetzt / offen:**
+
+| Thema | Status |
+|---|---|
+| Messung an echter Scheibe | **offen – nur vor Ort möglich** ([Testplan](docs/TESTPLAN.md)) |
+| Automatische Scheibenerkennung (ohne 4 Punkte setzen) | nicht umgesetzt – Kalibrierung ist manuell |
+| Belichtung sperren in Safari/iOS | Knopf vorhanden; ob iOS es erlaubt, ist nicht verifiziert |
+| Cricket, Around the Clock, 901, Sets, First-9, Checkout-%, 180er-Statistik, Spielhistorie | nicht umgesetzt (Phase 4 – erst nach bestandener Genauigkeitsmessung) |
+| Spielerkonten, Ranglisten, unveränderliches Ereignisprotokoll (Hash-Kette) | nicht umgesetzt |
+| Lernen aus Korrekturen | nur Datensammlung (Messexport); kein Training |
+| Native iOS-App (Swift) | nicht begonnen; Entscheidung nach der Messung, braucht Mac + Xcode |
+| DartCounter-/Darts-Scorer-180-Adapter | bewusst nicht gebaut – keine offizielle Schnittstelle |
 
 ## Entwicklung
 
@@ -163,8 +202,9 @@ Aufbau:
 | `js/detector.js` | Dart-Erkennung (Differenzbild, Blob-Analyse, Spitze, Herausziehen) |
 | `js/camera.js` | Kamera, Vorverarbeitung, Umrechnung Bild → Scheibe |
 | `js/calibration.js` | Kalibrier-Dialog |
-| `js/fusion.js` | Zusammenführen mehrerer Kameras |
-| `js/game.js` | X01-Logik, Statistik, Checkout-Wege |
+| `js/fusion.js` | Zusammenführen mehrerer Kameras, Bewertung „sicher/unsicher“ |
+| `js/game.js` | X01-Logik, Statistik, Checkout-Wege, unsichere/bestätigte Darts |
+| `js/measure.js` | Messmodus: Protokoll und Kennzahlen |
 | `js/net.js` | Gerätekopplung und Online-Spiele (WebRTC) |
 | `js/api.js` | Schnittstelle (WebSocket, Webhook, postMessage) |
 | `bridge/` | Bridge-Server und Userscript |

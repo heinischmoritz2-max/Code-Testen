@@ -12,6 +12,11 @@
 //
 // Anpassen: @match auf die gewünschte Seite einschränken und INPUT_SELECTOR auf das
 // Score-Eingabefeld der jeweiligen Web-App setzen (Rechtsklick → Untersuchen).
+//
+// WICHTIG: Nur auf eigenen Seiten oder auf Seiten verwenden, deren Nutzungsbedingungen
+// automatisierte Eingaben erlauben. Dies ist KEINE offizielle Integration irgendeiner Dart-App.
+// Für DartCounter und Darts Scorer 180 wurde keine offizielle Schnittstelle gefunden
+// (siehe docs/MACHBARKEIT.md) – dort bitte nicht verwenden.
 
 (function () {
   'use strict';
@@ -56,8 +61,9 @@
     ws.onmessage = (e) => {
       let msg;
       try { msg = JSON.parse(e.data); } catch { return; }
-      if (MODE === 'turn' && msg.type === 'turn' && !msg.payload.corrected) enter(msg.payload.bust ? 0 : msg.payload.score);
-      if (MODE === 'dart' && msg.type === 'dart') enter(msg.payload.segment.name);
+      // Nur bestätigte Werte eintragen (unsichere Darts werden erst nach Prüfung bestätigt)
+      if (MODE === 'turn' && msg.type === 'turn_completed' && !msg.payload.corrected) enter(msg.payload.bust ? 0 : msg.payload.score);
+      if (MODE === 'dart' && msg.type === 'dart_confirmed') enter(msg.payload.segment.name);
     };
   }
   connect();

@@ -28,6 +28,17 @@ const APP_ROOT = path.resolve(here, '..');
 
 let lastState = null;
 const throws = [];
+// Idempotenz: bereits verarbeitete eventIds (z. B. nach Wiederverbindung nachgesendet) werden verworfen
+const seenIds = new Set();
+const seenOrder = [];
+function alreadySeen(id) {
+  if (!id) return false;
+  if (seenIds.has(id)) return true;
+  seenIds.add(id);
+  seenOrder.push(id);
+  if (seenOrder.length > 5000) seenIds.delete(seenOrder.shift());
+  return false;
+}
 const sseClients = new Set();
 
 function authorized(url, headers = {}) {
@@ -43,12 +54,17 @@ function log(...a) { console.log(new Date().toISOString().slice(11, 19), ...a); 
 // ---------------------------------------------------------------------------
 function handleEvent(msg, from) {
   if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
-  if (msg.type === 'state') lastState = msg.payload;
-  if (msg.type === 'dart' || msg.type === 'opponentDart') {
-    throws.push({ ts: msg.ts, ...msg.payload, opponent: msg.type === 'opponentDart' });
+  if (alreadySeen(msg.eventId)) return;
+  if (msg.type === 'score_updated' || msg.type === 'state') lastState = msg.payload;
+  if (msg.type === 'dart_confirmed') {
+    throws.push({ ts: msg.ts, eventId: msg.eventId, matchId: msg.matchId, ...msg.payload });
     if (throws.length > 200) throws.shift();
   }
-  if (msg.type !== 'state') log('Ereignis', msg.type, msg.payload?.segment?.name ?? msg.payload?.score ?? '');
+  if (msg.type === 'dart_corrected') {
+    const t = [...throws].reverse().find((x) => x.matchId === msg.matchId && x.dartNumber === msg.payload.dartNumber && x.player?.id === msg.payload.player?.id);
+    if (t) Object.assign(t, msg.payload);
+  }
+  if (msg.type !== 'score_updated') log('Ereignis', msg.type, msg.payload?.segment?.name ?? msg.payload?.score ?? '');
   const json = JSON.stringify(msg);
   for (const c of wss.clients) {
     if (c !== from && c.role === 'client' && c.readyState === 1) c.send(json);
@@ -133,7 +149,7 @@ async function onRequest(req, res) {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'Access-Control-Allow-Origin': '*',
     });
-    res.write(`event: state\ndata: ${JSON.stringify({ type: 'state', payload: lastState })}\n\n`);
+    res.write(`event: score_updated\ndata: ${JSON.stringify({ type: 'score_updated', payload: lastState })}\n\n`);
     sseClients.add(res);
     const ping = setInterval(() => res.write(': ping\n\n'), 25000);
     req.on('close', () => { clearInterval(ping); sseClients.delete(res); });
@@ -173,7 +189,7 @@ server.on('upgrade', (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => {
     ws.role = url.searchParams.get('role') === 'scorer' ? 'scorer' : 'client';
     log(`${ws.role === 'scorer' ? 'DartCam' : 'Client'} verbunden (${req.socket.remoteAddress})`);
-    if (ws.role === 'client' && lastState) ws.send(JSON.stringify({ dartcam: true, v: 1, type: 'state', ts: new Date().toISOString(), payload: lastState }));
+    if (ws.role === 'client' && lastState) ws.send(JSON.stringify({ dartcam: true, v: 2, type: 'score_updated', ts: new Date().toISOString(), payload: lastState }));
     ws.on('message', (raw) => {
       let msg;
       try { msg = JSON.parse(raw.toString()); } catch { return; }

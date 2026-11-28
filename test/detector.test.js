@@ -64,3 +64,83 @@ test('ignoriert Rauschen ohne Dart', () => {
     assert.ok(!ev.some((e) => e.type === 'dart'));
   }
 });
+
+import { refineTip, findShift } from '../js/detector.js';
+
+const shiftImg = (img, dx, dy) => {
+  const out = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const sx = Math.min(W - 1, Math.max(0, x - dx)), sy = Math.min(H - 1, Math.max(0, y - dy));
+    out[y * W + x] = img[sy * W + sx];
+  }
+  return out;
+};
+const brighten = (img, d) => img.map((v) => Math.max(0, Math.min(255, v + d)));
+
+test('Belichtungssprung der Kamera erzeugt keinen Dart, Dart trotz Sprung erkannt', () => {
+  const det = new DartDetector(W, H);
+  const empty = background(5);
+  feed(det, empty);
+  // iOS-Autobelichtung: ganzes Bild +35 heller, kein Dart
+  const bright = brighten(empty, 35);
+  const ev1 = [...feed(det, brighten(empty, 15), 1), ...feed(det, bright)];
+  assert.ok(!ev1.some((e) => e.type === 'dart'), JSON.stringify(ev1));
+  // Dart + gleichzeitiger Helligkeitssprung zurück
+  const withDart = empty.slice();
+  drawDart(withDart, { x: 60, y: 70 }, { x: 30, y: 40 });
+  feed(det, brighten(withDart, -20), 1);
+  const ev2 = feed(det, brighten(withDart, -8)).filter((e) => e.type === 'dart');
+  assert.equal(ev2.length, 1);
+  assert.ok(Math.hypot(ev2[0].tip.x * W - 60, ev2[0].tip.y * H - 70) < 3);
+});
+
+test('Abpraller: verschwundener Dart meldet seinen Ort', () => {
+  const det = new DartDetector(W, H);
+  const empty = background(7);
+  feed(det, empty);
+  const d1 = empty.slice(); drawDart(d1, { x: 50, y: 40 }, { x: 20, y: 15 });
+  const d2 = d1.slice(); drawDart(d2, { x: 110, y: 80 }, { x: 140, y: 100 });
+  feed(det, brighten(d1, 60), 1); feed(det, d1);
+  feed(det, brighten(d2, 60), 1); feed(det, d2);
+  // zweiter Dart fällt heraus
+  feed(det, brighten(d1, 60), 1);
+  const ev = feed(det, d1).find((e) => e.type === 'removal');
+  assert.ok(ev && ev.at, 'removal mit Ort');
+  const dx = ev.at.x * W, dy = ev.at.y * H;
+  assert.ok(Math.hypot(dx - 125, dy - 90) < 25, `Ort ${dx.toFixed(0)},${dy.toFixed(0)}`);
+});
+
+test('Kamerabewegung wird nach dem Ziehen erkannt', () => {
+  const det = new DartDetector(W, H);
+  const empty = background(9);
+  det.setCalibrationReference(empty);
+  assert.equal(feed(det, empty)[0].type, 'ready', 'unbewegt → kein Alarm');
+  const s = findShift(shiftImg(empty, 3, -2), empty, W, H, null);
+  assert.deepEqual([s.dx, s.dy], [3, -2]);
+  const det2 = new DartDetector(W, H);
+  det2.setCalibrationReference(empty);
+  const ev = feed(det2, shiftImg(empty, 3, 0))[0];
+  assert.equal(ev.type, 'moved');
+});
+
+test('Spitze in voller Auflösung genauer als grobe Stufe', () => {
+  const FW = 640, FH = 480;
+  const ref = new Uint8Array(FW * FH);
+  for (let i = 0; i < ref.length; i++) ref[i] = 120 + ((i * 7919) % 9) - 4;
+  const cur = ref.slice();
+  const tip = { x: 300.4, y: 250.7 }, tail = { x: 380, y: 140 };
+  const len = Math.hypot(tail.x - tip.x, tail.y - tip.y);
+  const ux = (tail.x - tip.x) / len, uy = (tail.y - tip.y) / len;
+  for (let t = 0; t <= len; t += 0.25) {
+    const wdt = t < len * 0.2 ? 1.0 : t < len * 0.7 ? 3 : 12;
+    for (let s = -wdt; s <= wdt; s += 0.25) {
+      const x = Math.round(tip.x + ux * t - uy * s), y = Math.round(tip.y + uy * t + ux * s);
+      cur[y * FW + x] = 230;
+    }
+  }
+  // grobe Schätzung mit 6 px Fehler
+  const coarse = { x: tip.x + ux * 6 + 2, y: tip.y + uy * 6 - 1 };
+  const r = refineTip(ref, cur, FW, FH, coarse, tail);
+  const err = Math.hypot(r.tip.x - tip.x, r.tip.y - tip.y);
+  assert.ok(err < 1.5, `Fehler ${err.toFixed(2)} px`);
+});

@@ -60,12 +60,35 @@ export class BoardView {
     return { x: p.x, y: p.y };
   }
 
-  /** @param {{point?:{x,y}, name:string}[]} darts */
+  /** Fläche des getroffenen Feldes als SVG-Pfad (für die Hervorhebung). */
+  segmentPath(d) {
+    if (!d.number || !d.multiplier) return null;
+    if (d.number === 25) {
+      return d.multiplier === 2
+        ? `M0 ${-RADII.bull} A${RADII.bull} ${RADII.bull} 0 1 1 0 ${RADII.bull} A${RADII.bull} ${RADII.bull} 0 1 1 0 ${-RADII.bull}Z`
+        : sector(RADII.bull, RADII.outerBull, 0, 179.99) + sector(RADII.bull, RADII.outerBull, 180, 359.99);
+    }
+    const i = SEGMENTS.indexOf(d.number);
+    const a0 = i * 18 - 9, a1 = a0 + 18;
+    // Bei Singles den Ring nehmen, in dem der Punkt liegt (innen/außen)
+    let ring = d.multiplier === 3 ? [RADII.tripleIn, RADII.tripleOut] : d.multiplier === 2 ? [RADII.doubleIn, RADII.doubleOut] : null;
+    if (!ring) {
+      const inner = d.point && scoreAt(d.point.x, d.point.y).ring === 'singleInner';
+      ring = inner ? [RADII.outerBull, RADII.tripleIn] : [RADII.tripleOut, RADII.doubleIn];
+    }
+    return sector(ring[0], ring[1], a0, a1);
+  }
+
+  /** @param {{point?:{x,y}, name:string, uncertain?:boolean}[]} darts */
   setDarts(darts, selected = -1) {
     this.markers.replaceChildren();
+    darts.forEach((d) => {
+      const path = this.segmentPath(d);
+      if (path) this.markers.appendChild(el('path', { d: path, class: 'b-seg' + (d.uncertain ? ' unc' : '') }));
+    });
     darts.forEach((d, i) => {
       if (!d.point) return;
-      const g = el('g', { class: 'b-hit' + (i === selected ? ' sel' : '') });
+      const g = el('g', { class: 'b-hit' + (i === selected ? ' sel' : '') + (d.uncertain ? ' unc' : '') });
       g.appendChild(el('circle', { cx: d.point.x, cy: d.point.y, r: 6 }));
       const t = el('text', { x: d.point.x, y: d.point.y - 10 });
       t.textContent = i + 1;

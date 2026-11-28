@@ -88,3 +88,22 @@ export function centerOf(number, multiplier) {
   const r = multiplier === 3 ? 103 : multiplier === 2 ? 166 : 135;
   return { x: Math.sin(ang) * r, y: -Math.cos(ang) * r };
 }
+
+const RING_RADII = [RADII.bull, RADII.outerBull, RADII.tripleIn, RADII.tripleOut, RADII.doubleIn, RADII.doubleOut];
+
+/**
+ * Abstand (mm) eines Punktes zum nächsten Draht (Ring oder Segmentgrenze).
+ * Liegt die Spitze näher am Draht als die Messunsicherheit, ist das Feld nicht sicher bestimmbar.
+ */
+export function wireDistance(x, y) {
+  const r = Math.hypot(x, y);
+  let d = Infinity;
+  for (const R of RING_RADII) d = Math.min(d, Math.abs(r - R));
+  if (r > RADII.outerBull && r < RADII.doubleOut + 10) {
+    const a = angleOf(x, y);
+    const toEdge = Math.abs((((a + 9) % 18) + 18) % 18 - 9); // Grad bis zur Mitte … Rand
+    const deg = 9 - toEdge;                                 // Grad bis zur nächsten Grenzlinie
+    d = Math.min(d, r * Math.sin((deg * Math.PI) / 180));
+  }
+  return d;
+}

@@ -19,6 +19,8 @@ export class X01Game {
   constructor(config = {}, actions = []) {
     this.config = { ...DEFAULT_CONFIG, ...config };
     this.config.players = [...this.config.players];
+    // eindeutige Spiel-ID (für Ereignisse/Integrationen); bleibt bei Replay und Online-Sync erhalten
+    if (!this.config.id) this.config.id = newId();
     this.actions = [];
     this.replay(actions);
   }
@@ -38,6 +40,12 @@ export class X01Game {
     const action = { type: 'dart', n: segment.number, m: segment.multiplier };
     if (meta.point) action.p = { x: +meta.point.x.toFixed(1), y: +meta.point.y.toFixed(1) };
     if (meta.source) action.src = meta.source;
+    if (meta.uncertain) { action.u = 1; if (meta.reasons?.length) action.why = meta.reasons.slice(0, 4); }
+    if (meta.rid) action.rid = meta.rid;
+    if (Number.isFinite(meta.confidence)) action.c = +meta.confidence.toFixed(2);
+    if (Number.isFinite(meta.errMm)) action.e = +meta.errMm.toFixed(1);
+    if (meta.method) action.mt = meta.method;
+    if (meta.cams?.length) action.k = meta.cams.length;
     if (!this.canThrow()) return false;
     this.actions.push(action);
     this.applyAction(action);
@@ -61,18 +69,53 @@ export class X01Game {
   }
 
   /** Korrigiert den i-ten Dart (0–2) der aktuellen Aufnahme. */
-  correct(index, segment) {
+  correct(index, segment, point) {
     const turn = this.state.turn;
     const actionIdx = turn.actionIndices[index];
     if (actionIdx === undefined) {
       // Dart fehlte → nachtragen, falls noch Platz in der Aufnahme
-      if (index === turn.darts.length) return this.dart(segment, { source: 'correction' });
+      if (index === turn.darts.length) return this.dart(segment, { source: 'correction', point });
       return false;
     }
     const old = this.actions[actionIdx];
-    this.actions[actionIdx] = { ...old, n: segment.number, m: segment.multiplier, src: 'correction' };
+    const { u, why, ...rest } = old;
+    const { p, ...noPoint } = rest;
+    // Ein angetippter Punkt ersetzt den erkannten; ohne Punkt wird die Feldmitte angezeigt
+    const np = point ? { x: +point.x.toFixed(1), y: +point.y.toFixed(1) } : undefined;
+    this.actions[actionIdx] = { ...noPoint, ...(np ? { p: np } : {}), n: segment.number, m: segment.multiplier, corr: 1, orig: old.orig || { n: old.n, m: old.m, p } };
     this.replay(this.actions);
     return true;
+  }
+
+  /** Bestätigt einen als unsicher markierten Dart der aktuellen Aufnahme. */
+  confirm(index) {
+    const actionIdx = this.state.turn.actionIndices[index];
+    if (actionIdx === undefined || !this.actions[actionIdx].u) return false;
+    const { u, why, ...rest } = this.actions[actionIdx];
+    this.actions[actionIdx] = { ...rest, ok: 1 };
+    this.replay(this.actions);
+    return true;
+  }
+
+  /** Markiert einen Dart nachträglich als unsicher (z. B. möglicher Abpraller). */
+  flag(index, reason) {
+    const actionIdx = this.state.turn.actionIndices[index];
+    if (actionIdx === undefined) return false;
+    const a = this.actions[actionIdx];
+    this.actions[actionIdx] = { ...a, u: 1, why: [...new Set([...(a.why || []), reason])].slice(0, 4) };
+    delete this.actions[actionIdx].ok;
+    this.replay(this.actions);
+    return true;
+  }
+
+  /** Indizes der unsicheren Darts in der laufenden Aufnahme. */
+  uncertainDarts() {
+    return this.state.turn.darts.map((d, i) => (d.uncertain ? i : -1)).filter((i) => i >= 0);
+  }
+
+  /** Aktion zum i-ten Dart der laufenden Aufnahme (für Protokoll/Ereignisse). */
+  dartAction(index) {
+    return this.actions[this.state.turn.actionIndices[index]];
   }
 
   canThrow() {
@@ -147,7 +190,10 @@ export class X01Game {
     const turn = s.turn;
     const p = s.players[s.current];
     const d = seg(a.n, a.m);
-    turn.darts.push({ ...d, point: a.p, source: a.src });
+    turn.darts.push({
+      ...d, point: a.p, source: a.src, uncertain: !!a.u, reasons: a.why, corrected: !!a.corr, confirmed: !!a.ok,
+      rid: a.rid, confidence: a.c, errMm: a.e, method: a.mt, cams: a.k,
+    });
     turn.actionIndices.push(this.actions.length - 1);
     p.darts++;
     p.legDarts++;
@@ -233,6 +279,7 @@ export class X01Game {
     const s = this.state;
     return {
       config: this.config,
+      matchId: this.config.id,
       legNo: s.legNo,
       current: s.current,
       finished: s.finished,
@@ -243,7 +290,12 @@ export class X01Game {
       })),
       turn: {
         player: s.turn.player,
-        darts: s.turn.darts.map((d) => ({ name: d.name, score: d.score, number: d.number, multiplier: d.multiplier })),
+        darts: s.turn.darts.map((d) => ({
+          name: d.name, score: d.score, number: d.number, multiplier: d.multiplier,
+          uncertain: d.uncertain, reasons: d.reasons, corrected: d.corrected, confirmed: d.confirmed,
+          confidence: d.confidence, errMm: d.errMm, method: d.method, cams: d.cams, source: d.source,
+          point: d.point || null,
+        })),
         bust: s.turn.bust,
         checkout: s.turn.checkout,
         complete: s.turn.complete,
@@ -252,6 +304,11 @@ export class X01Game {
       checkout: this.checkoutHint(),
     };
   }
+}
+
+export function newId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 }
 
 // ---------- Checkout-Berechnung ----------

@@ -1,4 +1,7 @@
-// Zusammenführung der Erkennungen mehrerer Kameras (iPad + iPhone) in Brettkoordinaten (mm).
+// Zusammenführung der Erkennungen mehrerer Kameras (iPad + iPhone) in Brettkoordinaten (mm)
+// und Bewertung, ob ein Dart sicher genug ist, um ohne Rückfrage gezählt zu werden.
+
+import { scoreAt, wireDistance } from './board.js';
 
 function intersect(p1, p2, p3, p4) {
   const d1x = p2.x - p1.x, d1y = p2.y - p1.y;
@@ -14,33 +17,64 @@ function intersect(p1, p2, p3, p4) {
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
+const DEFAULT_ERR_MM = 3;
+
 /**
- * @param {{camId:string, tip:{x,y}, tail?:{x,y}, confidence:number}[]} dets
- * @returns {{point:{x:number,y:number}, method:string, cams:string[]}|null}
+ * @param {{camId:string, tip:{x,y}, tail?:{x,y}, confidence:number, errMm?:number, cameraMoved?:boolean}[]} dets
+ * @returns {{point:{x,y}, method:string, cams:string[], errMm:number, confidence:number,
+ *            uncertain:boolean, reasons:string[]}|null}
  */
 export function fuseDetections(dets) {
   const valid = dets.filter((d) => d && d.tip && Number.isFinite(d.tip.x) && Number.isFinite(d.tip.y));
   if (!valid.length) return null;
   const cams = valid.map((d) => d.camId);
-  if (valid.length === 1) return { point: { ...valid[0].tip }, method: 'single', cams };
-
-  const sorted = [...valid].sort((a, b) => b.confidence - a.confidence);
-  const [a, b] = sorted;
-  if (dist(a.tip, b.tip) <= 12) {
-    const wa = a.confidence, wb = b.confidence;
-    return {
-      point: { x: (a.tip.x * wa + b.tip.x * wb) / (wa + wb), y: (a.tip.y * wa + b.tip.y * wb) / (wa + wb) },
-      method: 'average',
-      cams,
-    };
-  }
-  if (a.tail && b.tail) {
-    const p = intersect(a.tip, a.tail, b.tip, b.tail);
-    if (p && dist(p, a.tip) < 45 && dist(p, b.tip) < 45 && Math.hypot(p.x, p.y) < 200) {
-      return { point: p, method: 'intersection', cams };
+  const err = (d) => d.errMm ?? DEFAULT_ERR_MM;
+  let res;
+  if (valid.length === 1) {
+    const d = valid[0];
+    res = { point: { ...d.tip }, method: 'single', cams, errMm: err(d), confidence: d.confidence };
+  } else {
+    const sorted = [...valid].sort((x, y) => y.confidence - x.confidence);
+    const [a, b] = sorted;
+    const gap = dist(a.tip, b.tip);
+    if (gap <= Math.max(6, err(a) + err(b))) {
+      const wa = a.confidence / err(a) ** 2, wb = b.confidence / err(b) ** 2;
+      res = {
+        point: { x: (a.tip.x * wa + b.tip.x * wb) / (wa + wb), y: (a.tip.y * wa + b.tip.y * wb) / (wa + wb) },
+        method: 'average', cams,
+        errMm: Math.max(Math.min(err(a), err(b)) * 0.8, gap / 2),
+        confidence: Math.min(1, Math.max(a.confidence, b.confidence) + 0.15),
+      };
+    } else {
+      const p = a.tail && b.tail ? intersect(a.tip, a.tail, b.tip, b.tail) : null;
+      if (p && dist(p, a.tip) < 45 && dist(p, b.tip) < 45 && Math.hypot(p.x, p.y) < 200) {
+        res = {
+          point: p, method: 'intersection', cams,
+          errMm: Math.max(err(a), err(b)) * 1.5,
+          confidence: Math.min(a.confidence, b.confidence),
+        };
+      } else {
+        res = { point: { ...a.tip }, method: 'best', cams, errMm: err(a) + gap / 2, confidence: a.confidence * 0.5, disagreeMm: gap };
+      }
     }
   }
-  return { point: { ...a.tip }, method: 'best', cams };
+  const { uncertain, reasons } = assess(res, valid);
+  return { ...res, errMm: +res.errMm.toFixed(2), uncertain, reasons };
+}
+
+/** Entscheidet, ob ein Dart ohne Rückfrage gezählt werden darf. */
+export function assess(res, dets = []) {
+  const reasons = [];
+  const margin = wireDistance(res.point.x, res.point.y);
+  if (margin < res.errMm + 0.5) reasons.push('nahe am Draht');
+  if (res.confidence < 0.3) reasons.push('Dartform unklar');
+  if (res.method === 'best') reasons.push('Kameras uneinig');
+  if (dets.length > 1 && res.method !== 'best') {
+    const names = new Set(dets.map((d) => scoreAt(d.tip.x, d.tip.y).name));
+    if (names.size > 1 && margin < res.errMm * 2 + 1) reasons.push('Kameras sehen verschiedene Felder');
+  }
+  if (dets.some((d) => d.cameraMoved)) reasons.push('Kamera verschoben');
+  return { uncertain: reasons.length > 0, reasons, margin };
 }
 
 /**

@@ -1,7 +1,8 @@
 // DartCam – App-Steuerung (Hauptgerät, Zusatzkamera, Online, Schnittstelle)
 
 import { scoreAt, seg, parseSegment, centerOf } from './board.js';
-import { X01Game } from './game.js';
+import { X01Game, newId } from './game.js';
+import { MeasureLog } from './measure.js';
 import { BoardView } from './boardview.js';
 import { CameraNode } from './camera.js';
 import { calibrate } from './calibration.js';
@@ -38,6 +39,12 @@ let deviceId = store.get('deviceId', null);
 if (!deviceId) { deviceId = Math.random().toString(36).slice(2, 10); store.set('deviceId', deviceId); }
 
 const calibKey = (camDeviceId) => `calib.${camDeviceId || 'default'}`;
+/** Kalibrierung laden: {points, ref?}. Ältere Versionen speicherten nur das Punkte-Array. */
+function loadCalib(key) {
+  const v = store.get(key, null);
+  if (!v) return null;
+  return Array.isArray(v) ? { points: v } : v;
+}
 
 // ---------------------------------------------------------------------------
 // Hilfen
@@ -149,9 +156,13 @@ const master = {
     this.fusion = new FusionCollector({
       windowMs: 900,
       expectedCams: () => [...this.cams.values()].filter((c) => c.calibrated).length || 1,
-      onResult: (res) => this.onFusedDart(res),
+      onResult: (res, dets) => this.onFusedDart(res, dets),
     });
+    this.clockOffset = new Map(); // camId → Uhrdifferenz (Kamera minus iPad) in ms
+    this.lostCams = new Set();
+    this.measure = new MeasureLog({ load: () => store.get('measure', null), save: (d) => store.set('measure', d) });
     this.api = new ExternalApi({
+      getMatchId: () => (this.mode === 'detect' ? this.detectMatchId : this.game?.config.id) || null,
       onCommand: (cmd, via) => this.onApiCommand(cmd, via),
       onStatus: (s) => { $('#api-status').textContent = s; const c = $('#chip-api'); c.hidden = s === 'aus'; c.classList.toggle('ok', s === 'verbunden'); },
     });
@@ -185,6 +196,25 @@ const master = {
         $$('.tab-body').forEach((x) => x.classList.toggle('active', x.dataset.tab === t.dataset.tab));
       };
     });
+    $('#btn-unc-ok').onclick = () => this.resolveUncertain('ok');
+    $('#btn-unc-bounce').onclick = () => this.resolveUncertain('bounce');
+    $('#btn-unc-fix').onclick = () => this.resolveUncertain('fix');
+    $('#measure-active').onchange = (e) => {
+      this.measure.setActive(e.target.checked, $('#measure-label').value.trim());
+      toast(e.target.checked ? 'Messmodus an – jeder Dart wird protokolliert' : 'Messmodus aus');
+      this.renderMeasure();
+    };
+    $('#measure-label').value = this.measure.label;
+    $('#measure-label').onchange = (e) => this.measure.setActive(this.measure.active, e.target.value.trim());
+    $('#btn-measure-export').onclick = () => this.exportMeasure();
+    $('#btn-measure-clear').onclick = () => {
+      if (confirm('Alle Messdaten auf diesem Gerät löschen?')) { this.measure.clear(); this.renderMeasure(); toast('Messdaten gelöscht'); }
+    };
+    $('#btn-lock-cam').onclick = async () => {
+      if (!this.localCam?.running) return toast('Zuerst die Kamera starten');
+      const locked = await this.localCam.lockCameraSettings();
+      toast(locked.length ? `Gesperrt: ${locked.map((k) => ({ exposureMode: 'Belichtung', whiteBalanceMode: 'Weißabgleich', focusMode: 'Fokus' }[k])).join(', ')}` : 'Dieser Browser erlaubt kein Sperren – Helligkeitsausgleich ist aktiv', 4000);
+    };
     $('#btn-local-cam').onclick = () => this.toggleLocalCam();
     $('#btn-local-calib').onclick = () => this.calibrateLocal();
     $('#btn-reref').onclick = () => this.resetCameras(true);
@@ -251,38 +281,62 @@ const master = {
     const darts = sum.turn.darts;
     $$('#turn-darts .dart-box').forEach((b, i) => {
       const d = darts[i];
-      b.textContent = d ? d.name : '–';
+      b.innerHTML = d
+        ? `${escapeHtml(d.name)}${d.uncertain ? '<sup>?</sup>' : ''}${Number.isFinite(d.confidence) ? `<em>${Math.round(d.confidence * 100)} %</em>` : d.corrected ? '<em>korrigiert</em>' : ''}`
+        : '–';
       b.classList.toggle('filled', !!d);
+      b.classList.toggle('uncertain', !!d?.uncertain);
       b.classList.toggle('selected', this.selected === i);
     });
     $('#turn-total').textContent = sum.turn.score;
+
+    // Rückfrage bei unsicheren Darts
+    const ui = darts.findIndex((d) => d.uncertain);
+    const bar = $('#uncertain-bar');
+    if (ui >= 0 && this.canEditTurn()) {
+      const d = darts[ui];
+      bar.hidden = false;
+      bar.dataset.index = ui;
+      $('#uncertain-text').textContent = `Dart ${ui + 1} unsicher: ${d.name} – ${(d.reasons || []).join(', ') || 'geringe Sicherheit'}${Number.isFinite(d.errMm) ? ` (±${d.errMm} mm)` : ''}`;
+    } else {
+      bar.hidden = true;
+    }
+
+    const movedCams = [...this.cams.values()].filter((c) => c.moved);
     let msg = '';
-    if (sum.finished) msg = `🏆 ${escapeHtml(sum.players[sum.winner].name)} gewinnt das Spiel!`;
-    else if (sum.legOver) msg = `🎯 Leg an ${escapeHtml(sum.players[sum.current].name)} – „Weiter“ für das nächste Leg`;
-    else if (sum.turn.bust) msg = '💥 Überworfen (Bust) – Darts ziehen';
-    else if (sum.turn.complete) msg = 'Darts ziehen …';
-    else if (this.mode === 'online' && sum.current !== this.myIndex) msg = `${escapeHtml(sum.players[sum.current]?.name || 'Gegner')} ist am Wurf`;
+    if (movedCams.length) msg = `⚠️ Kamera verschoben (${movedCams.map((c) => escapeHtml(c.name)).join(', ')}) – bitte neu kalibrieren. `;
+    if (sum.finished) msg += `🏆 ${escapeHtml(sum.players[sum.winner].name)} gewinnt das Spiel!`;
+    else if (sum.legOver) msg += `🎯 Leg an ${escapeHtml(sum.players[sum.current].name)} – „Weiter“ für das nächste Leg`;
+    else if (ui >= 0 && sum.turn.complete) msg += 'Bitte den unsicheren Dart prüfen, dann Darts ziehen';
+    else if (sum.turn.bust) msg += '💥 Überworfen (Bust) – Darts ziehen';
+    else if (sum.turn.complete) msg += 'Darts ziehen …';
+    else if (this.mode === 'online' && sum.current !== this.myIndex) msg += `${escapeHtml(sum.players[sum.current]?.name || 'Gegner')} ist am Wurf`;
     $('#message').innerHTML = msg;
     $('#checkout').textContent = sum.checkout ? `Checkout: ${sum.checkout.join(' · ')}` : '';
 
-    const fullDarts = this.mode === 'detect' ? this.detectTurn : (this.game?.state.turn.darts || []);
-    this.board.setDarts(fullDarts.map((d) => ({ ...d, point: d.point || centerOf(d.number, d.multiplier) })), this.selected);
+    this.board.setDarts(darts.map((d) => ({ ...d, point: d.point || centerOf(d.number, d.multiplier) })), this.selected);
 
     // Kameras
     const n = [...this.cams.values()].filter((c) => c.calibrated).length;
     $('#chip-cams').textContent = `📷 ${n}/${this.cams.size}`;
-    $('#chip-cams').classList.toggle('ok', n > 0);
+    $('#chip-cams').classList.toggle('ok', n > 0 && !movedCams.length);
+    $('#chip-cams').classList.toggle('warn', movedCams.length > 0);
     $('#cam-list').innerHTML = [...this.cams.entries()].map(([id, c]) => `
-      <li><span class="dot ${c.calibrated ? 'ok' : 'warn'}"></span>${escapeHtml(c.name || id)}
-      <small class="muted">${c.local ? 'dieses Gerät' : 'gekoppelt'} · ${c.calibrated ? 'kalibriert' : 'nicht kalibriert'}${c.fps ? ` · ${c.fps} fps` : ''}</small></li>`).join('')
+      <li><span class="dot ${c.moved ? 'bad' : c.calibrated ? 'ok' : 'warn'}"></span>${escapeHtml(c.name || id)}
+      <small class="muted">${c.local ? 'dieses Gerät' : 'gekoppelt'} · ${c.moved ? 'verschoben – neu kalibrieren' : c.calibrated ? 'kalibriert' : 'nicht kalibriert'}${c.fps ? ` · ${c.fps} fps` : ''}</small></li>`).join('')
       || '<li class="muted small">Noch keine Kamera aktiv.</li>';
+    this.renderMeasure();
+  },
+
+  canEditTurn() {
+    return this.mode !== 'online' || this.game.state.turn.player === this.myIndex;
   },
 
   summary() {
     if (this.mode === 'detect') {
       return {
-        config: settings.game, players: [], current: 0, legNo: 1, finished: false, legOver: false, winner: null, checkout: null,
-        turn: { darts: this.detectTurn, score: this.detectTurn.reduce((a, d) => a + d.score, 0), complete: this.detectTurn.length >= 3, bust: false },
+        config: settings.game, matchId: this.detectMatchId, players: [], current: 0, legNo: 1, finished: false, legOver: false, winner: null, checkout: null,
+        turn: { player: 0, darts: this.detectTurn, score: this.detectTurn.reduce((a, d) => a + d.score, 0), complete: this.detectTurn.length >= 3, bust: false },
       };
     }
     return this.game.summary();
@@ -290,8 +344,7 @@ const master = {
 
   publishState() {
     const s = this.summary();
-    const state = { mode: this.mode, ...s };
-    this.api.send('state', state);
+    this.api.send('score_updated', { mode: this.mode, ...s });
     this.hub?.broadcast({ t: 'state', state: { mode: this.mode, players: s.players, current: s.current, turn: s.turn, checkout: s.checkout, finished: s.finished } });
   },
 
@@ -303,9 +356,13 @@ const master = {
 
   // ---------- Spiel ----------
   newLocalGame(cfg) {
-    this.game = new X01Game(cfg);
+    const { id, ...rest } = cfg; // jedes neue Spiel bekommt eine neue ID
+    this.game = new X01Game(rest);
     this.selected = -1;
     this.detectTurn = [];
+    this.detectMatchId = newId();
+    this.prevTurnCount = 0;
+    this.api?.send('game_started', { config: this.game.config });
   },
 
   openNewGame() {
@@ -341,7 +398,6 @@ const master = {
       }
       saveSettings();
       this.resetCameras(false);
-      this.api.send('game', { config: cfg });
       this.afterChange();
     };
     dlg.showModal();
@@ -353,7 +409,7 @@ const master = {
 
   manualDart(segment, point) {
     if (this.selected >= 0) {
-      this.action({ kind: 'correct', index: this.selected, n: segment.number, m: segment.multiplier });
+      this.action({ kind: 'correct', index: this.selected, n: segment.number, m: segment.multiplier, p: point });
       this.selected = -1;
       this.render();
       return;
@@ -368,12 +424,28 @@ const master = {
     return this.mode !== 'online' || this.game.state.current === this.myIndex;
   },
 
+  /** Laufen gerade kalibrierte Kameras? (für den Messmodus: manueller Dart = nicht erkannt) */
+  activeCamCount() {
+    return [...this.cams.values()].filter((c) => c.calibrated).length;
+  },
+
   /** Zentrale Stelle für jeden neuen Dart (Kamera, manuell, API). */
   addDart(segment, meta = {}) {
     if (this.mode === 'detect') {
-      if (this.detectTurn.length >= 3) { if (meta.source === 'camera') return toast('Aufnahme voll – bitte Darts ziehen'); this.detectTurn = []; this.detectSent = false; }
-      this.detectTurn.push({ ...segment, point: meta.point });
-      this.emitDart(segment, meta, { dartIndex: this.detectTurn.length - 1 });
+      if (this.detectTurn.length >= 3) {
+        if (meta.source === 'camera') return toast('Aufnahme voll – bitte Darts ziehen');
+        if (this.detectTurn.some((d) => d.uncertain)) return toast('Bitte zuerst den unsicheren Dart prüfen');
+        this.detectFinishTurn(); this.detectTurn = []; this.detectSent = false;
+      }
+      const d = {
+        ...segment, point: meta.point, source: meta.source || 'manual', rid: meta.rid || newId(),
+        uncertain: !!meta.uncertain, reasons: meta.reasons, confidence: meta.confidence, errMm: meta.errMm,
+        method: meta.method, cams: meta.cams?.length,
+      };
+      const before = this.detectTurn.slice();
+      this.detectTurn.push(d);
+      this.measureDart(d, meta);
+      this.emitDartEvents(before, this.detectTurn, null);
       if (this.detectTurn.length === 3) this.detectFinishTurn();
       this.afterChange();
       return;
@@ -383,58 +455,89 @@ const master = {
       if (meta.source === 'camera') toast('Aufnahme beendet – bitte Darts ziehen');
       return;
     }
-    this.action({ kind: 'dart', n: segment.number, m: segment.multiplier, p: meta.point, src: meta.source, meta });
+    this.action({
+      kind: 'dart', n: segment.number, m: segment.multiplier, p: meta.point, src: meta.source,
+      u: meta.uncertain ? 1 : 0, why: meta.reasons, rid: meta.rid || newId(),
+      c: meta.confidence, e: meta.errMm, mt: meta.method, k: meta.cams?.length, meta,
+    });
   },
 
-  /** Nur-Erkennung: Aufnahme an die Schnittstelle melden (einmal pro Aufnahme). */
+  /** Messmodus: neuer Dart (erkannt oder von Hand nachgetragen). */
+  measureDart(d, meta) {
+    if (!this.measure.active) return;
+    if (meta.source === 'camera') {
+      this.measure.detection(d.rid, { segment: d, point: d.point, cams: meta.cams, method: meta.method, refined: meta.refined, confidence: meta.confidence, errMm: meta.errMm, uncertain: meta.uncertain, reasons: meta.reasons, latencyMs: meta.latencyMs });
+    } else if (meta.source === 'manual' && this.activeCamCount() > 0) {
+      this.measure.missed(d.rid, d, d.point, this.activeCamCount());
+    }
+  },
+
+  /** Nur-Erkennung: Aufnahme an die Schnittstelle melden (einmal pro Aufnahme, nur ohne offene Rückfragen). */
   detectFinishTurn(corrected = false) {
     if (!this.detectTurn.length || this.detectSent) return;
+    if (this.detectTurn.some((d) => d.uncertain)) return;
     this.detectSent = true;
     const total = this.detectTurn.reduce((a, d) => a + d.score, 0);
-    this.api.send('turn', { score: total, bust: false, darts: this.detectTurn.map((d) => d.name), corrected });
+    this.api.send('turn_completed', { player: null, score: total, bust: false, darts: this.detectTurn.map((d) => d.name), corrected });
     this.logApi(`turn ${total}${corrected ? ' (korrigiert)' : ''}`);
     if (!corrected) speak(total);
   },
 
-  emitDart(segment, meta, extra = {}) {
-    const payload = {
-      segment: { name: segment.name, number: segment.number, multiplier: segment.multiplier, score: segment.score },
-      point: meta.point ? { x: +meta.point.x.toFixed(1), y: +meta.point.y.toFixed(1) } : null,
-      source: meta.source || 'manual',
-      cams: meta.cams || [],
-      method: meta.method || null,
+  /**
+   * Erzeugt die Dart-Ereignisse aus dem Vergleich zweier Stände derselben Aufnahme.
+   * So entstehen für lokale Spiele, Gastgeber und Gast (Online) dieselben Ereignisse.
+   */
+  emitDartEvents(beforeDarts, afterDarts, player) {
+    const payload = (d, i, extra = {}) => ({
+      dartNumber: i + 1,
+      player,
+      segment: { name: d.name, number: d.number, multiplier: d.multiplier, score: d.score },
+      coordinates: d.point ? { x: +d.point.x.toFixed(1), y: +d.point.y.toFixed(1) } : null,
+      confidence: Number.isFinite(d.confidence) ? d.confidence : null,
+      errMm: Number.isFinite(d.errMm) ? d.errMm : null,
+      uncertain: !!d.uncertain,
+      reasons: d.reasons || [],
+      source: d.source || 'manual',
+      method: d.method || null,
+      cams: d.cams || 0,
+      correctionStatus: d.corrected ? 'corrected' : d.confirmed ? 'confirmed' : 'none',
       ...extra,
-    };
-    this.api.send('dart', payload);
-    this.logApi(`dart ${segment.name}${meta.source ? ` (${meta.source})` : ''}`);
+    });
+    afterDarts.forEach((d, i) => {
+      const b = beforeDarts[i];
+      if (!b) {
+        this.api.send('dart_detected', payload(d, i));
+        if (!d.uncertain) this.api.send('dart_confirmed', payload(d, i, { confirmation: 'automatisch' }));
+        this.logApi(`dart ${d.name}${d.uncertain ? ' (unsicher)' : ''}${d.source ? ` (${d.source})` : ''}`);
+      } else if (b.name !== d.name) {
+        this.api.send('dart_corrected', payload(d, i, { previous: b.name }));
+        this.logApi(`korrigiert ${b.name} → ${d.name}`);
+      } else if (b.uncertain && !d.uncertain) {
+        this.api.send('dart_confirmed', payload(d, i, { confirmation: 'spieler' }));
+      }
+    });
+    for (let i = afterDarts.length; i < beforeDarts.length; i++) {
+      this.api.send('dart_removed', payload(beforeDarts[i], i));
+    }
   },
 
   /**
    * Führt eine Spielaktion aus. Im Online-Spiel als Gast wird sie an den Host geschickt.
-   * @param {{kind:'dart'|'next'|'undo'|'correct', n?, m?, p?, index?}} a
+   * @param {{kind:'dart'|'next'|'undo'|'correct'|'confirm'|'flag', n?, m?, p?, index?}} a
    */
   action(a, from = 'me') {
-    if (this.mode === 'detect') {
-      if (a.kind === 'undo' && this.detectTurn.length) {
-        this.detectTurn.pop();
-        this.detectSent = false;
-        this.api.send('undo', { darts: this.detectTurn.map((d) => d.name) });
-      }
-      if (a.kind === 'next') { this.detectFinishTurn(); this.detectTurn = []; this.detectSent = false; this.resetCameras(false); }
-      if (a.kind === 'correct' && this.detectTurn[a.index]) {
-        const old = this.detectTurn[a.index];
-        this.detectTurn[a.index] = { ...seg(a.n, a.m), point: old.point };
-        this.api.send('correction', { index: a.index, segment: this.detectTurn[a.index].name });
-        if (this.detectSent) { this.detectSent = false; this.detectFinishTurn(true); }
-      }
-      this.afterChange();
-      return;
+    if (from === 'me' && this.mode !== 'detect') this.measureAction(a);
+    if (this.mode === 'detect') return this.detectAction(a);
+
+    if (a.kind === 'next' && from === 'me' && this.canEditTurn()) {
+      // „Weiter“ trotz offener Rückfrage = Spieler übernimmt die angezeigten Werte
+      for (const i of this.game.uncertainDarts()) this.action({ kind: 'confirm', index: i });
     }
+
     if (this.mode === 'online' && this.online?.role === 'guest' && from === 'me') {
-      if (!this.isMyTurn()) return toast('Der Gegner ist am Wurf');
+      if (!this.isMyTurn() && !(a.kind === 'next' && this.game.state.legOver)) return toast('Der Gegner ist am Wurf');
       const { meta, ...wire } = a;
       this.online.send({ t: 'action', a: wire });
-      if (a.kind === 'dart') this.emitDart(seg(a.n, a.m), { ...meta, point: a.p });
       return;
     }
     // Rechte prüfen (Online-Host)
@@ -447,45 +550,112 @@ const master = {
     const g = this.game;
     let ok = false;
     if (a.kind === 'dart') {
-      const s = seg(a.n, a.m);
-      ok = g.dart(s, { point: a.p, source: a.src });
-      if (ok && (from === 'me' || this.mode !== 'online')) this.emitDart(s, { ...(a.meta || {}), point: a.p, source: a.src }, { player: before.current, playerName: before.players[before.current].name, dartIndex: before.turn.darts.length, remaining: g.state.players[before.current].score });
+      ok = g.dart(seg(a.n, a.m), {
+        point: a.p, source: a.src, uncertain: !!a.u, reasons: a.why, rid: a.rid,
+        confidence: a.c, errMm: a.e, method: a.mt, cams: a.k ? Array(a.k).fill(0) : undefined,
+      });
     } else if (a.kind === 'next') {
-      if (!g.state.turn.darts.length && !g.state.legOver && from === 'me' && this.mode !== 'online') {
-        // leere Aufnahme überspringen ist erlaubt (z. B. alle drei daneben)
-      }
       ok = g.next();
     } else if (a.kind === 'undo') {
       if (this.mode === 'online' && !g.state.turn.darts.length) { toast('Nur Darts der laufenden Aufnahme können zurückgenommen werden'); return; }
       ok = g.undo();
     } else if (a.kind === 'correct') {
-      ok = g.correct(a.index, seg(a.n, a.m));
-      if (ok) this.api.send('correction', { index: a.index, segment: seg(a.n, a.m).name });
+      ok = g.correct(a.index, seg(a.n, a.m), a.p);
+    } else if (a.kind === 'confirm') {
+      ok = g.confirm(a.index);
+    } else if (a.kind === 'flag') {
+      ok = g.flag(a.index, String(a.reason || 'unsicher').slice(0, 40));
     }
     if (!ok) return;
     this.afterGameChange(before);
     if (this.mode === 'online') this.online.send({ t: 'game', game: g.toJSON(), by: from === 'remote' ? 'guest' : 'host' });
   },
 
+  /** Messprotokoll für eigene Aktionen (vor der Ausführung, solange der alte Stand bekannt ist). */
+  measureAction(a) {
+    if (!this.measure.active || !this.game) return;
+    const g = this.game;
+    const turn = g.state.turn;
+    if (a.kind === 'dart' && g.canThrow() && this.isMyTurn()) {
+      this.measureDart({ ...seg(a.n, a.m), rid: a.rid, point: a.p }, { ...(a.meta || {}), source: a.src });
+    } else if (a.kind === 'correct') {
+      const rid = g.dartAction(a.index)?.rid;
+      if (rid && a.bounce) this.measure.bounced(rid);
+      else if (rid) this.measure.correction(rid, seg(a.n, a.m), a.p);
+      else if (a.index === turn.darts.length && this.activeCamCount()) this.measure.missed(newId(), seg(a.n, a.m), a.p, this.activeCamCount());
+    } else if (a.kind === 'confirm') {
+      const rid = g.dartAction(a.index)?.rid;
+      if (rid) this.measure.confirm(rid);
+    } else if (a.kind === 'undo') {
+      const last = g.actions.at(-1);
+      if (last?.type === 'dart' && last.rid && last.src === 'camera') this.measure.deleted(last.rid);
+    }
+  },
+
+  detectAction(a) {
+    const t = this.detectTurn;
+    const before = t.map((d) => ({ ...d }));
+    if (a.kind === 'undo' && t.length) {
+      const d = t.pop();
+      if (d.source === 'camera') this.measure.deleted(d.rid);
+      this.detectSent = false;
+    }
+    if (a.kind === 'next') {
+      t.forEach((d) => { if (d.uncertain) { d.uncertain = false; d.confirmed = true; this.measure.confirm(d.rid); } });
+      this.emitDartEvents(before, t, null);
+      this.detectFinishTurn();
+      this.detectTurn = []; this.detectSent = false; this.resetCameras(false);
+      this.afterChange();
+      return;
+    }
+    if (a.kind === 'correct') {
+      const old = t[a.index];
+      if (old) {
+        if (a.bounce) this.measure.bounced(old.rid); else this.measure.correction(old.rid, seg(a.n, a.m), a.p);
+        t[a.index] = { ...old, ...seg(a.n, a.m), uncertain: false, corrected: true };
+      } else if (a.index === t.length && t.length < 3) {
+        const s = seg(a.n, a.m);
+        if (this.activeCamCount()) this.measure.missed(newId(), s, a.p, this.activeCamCount());
+        t.push({ ...s, point: a.p, source: 'manual', rid: newId() });
+      }
+    }
+    if (a.kind === 'confirm' && t[a.index]?.uncertain) {
+      t[a.index] = { ...t[a.index], uncertain: false, confirmed: true };
+      this.measure.confirm(t[a.index].rid);
+    }
+    if (a.kind === 'flag' && t[a.index]) {
+      t[a.index] = { ...t[a.index], uncertain: true, confirmed: false, reasons: [...new Set([...(t[a.index].reasons || []), a.reason])] };
+    }
+    this.emitDartEvents(before, t, null);
+    if (this.detectSent && a.kind === 'correct') { this.detectSent = false; this.detectFinishTurn(true); }
+    else if (t.length === 3) this.detectFinishTurn();
+    this.afterChange();
+  },
+
   /** Ansagen und Schnittstellen-Ereignisse aus dem Vergleich vorher/nachher. */
   afterGameChange(before) {
     const after = this.game.summary();
     const turns = this.game.state.turns;
+    const playerInfo = (i) => (after.players[i] ? { id: i, name: after.players[i].name } : null);
+    const sameTurn = before.current === after.current && before.legNo === after.legNo && before.turn.player === after.turn.player
+      && !(before.turn.complete && !after.turn.complete && after.turn.darts.length === 0 && before.turn.darts.length > 0);
+    if (sameTurn) this.emitDartEvents(before.turn.darts, after.turn.darts, playerInfo(after.turn.player));
+    if (after.turn.bust && !before.turn.bust) this.api.send('bust_detected', { player: playerInfo(after.turn.player), score: after.players[after.turn.player].score });
     if (turns.length > (this.prevTurnCount ?? turns.length)) {
-      const t = turns[turns.length - 1];
-      const p = after.players[t.player];
-      this.api.send('turn', { player: t.player, playerName: p.name, score: t.score, bust: t.bust, checkout: t.checkout, darts: t.darts, remaining: p.score });
-      this.logApi(`turn ${p.name}: ${t.bust ? 'Bust' : t.score}`);
+      for (const t of turns.slice(this.prevTurnCount)) {
+        const p = after.players[t.player];
+        this.api.send('turn_completed', { player: playerInfo(t.player), score: t.score, bust: t.bust, checkout: t.checkout, darts: t.darts, remaining: p.score, leg: t.leg });
+        this.logApi(`Aufnahme ${p.name}: ${t.bust ? 'Bust' : t.score}`);
+      }
     }
     this.prevTurnCount = turns.length;
     const tb = before.turn, ta = after.turn;
-    const sameTurn = before.current === after.current && before.legNo === after.legNo;
     if (ta.checkout && !tb.checkout) {
-      speak('Game shot!');
-      this.api.send('leg', { winner: after.current, playerName: after.players[after.current].name, legNo: after.legNo });
-      if (after.finished) this.api.send('match', { winner: after.winner, playerName: after.players[after.winner].name });
+      speak('Leg gewonnen!');
+      this.api.send('leg_completed', { winner: playerInfo(after.current), legNo: after.legNo, legs: after.players.map((p) => p.legs) });
+      if (after.finished) this.api.send('match_completed', { winner: playerInfo(after.winner), players: after.players });
     } else if (ta.bust && !tb.bust) speak('Überworfen');
-    else if (sameTurn && ta.complete && !tb.complete) speak(ta.score === 0 ? 'No score' : ta.score);
+    else if (sameTurn && ta.complete && !tb.complete && !ta.darts.some((d) => d.uncertain)) speak(ta.score === 0 ? 'Keine Punkte' : ta.score);
     if (!sameTurn) { this.selected = -1; this.resetCameras(false); }
     this.afterChange();
   },
@@ -498,18 +668,59 @@ const master = {
   // ---------- Kamera-Ereignisse ----------
   onCameraEvent(ev) {
     const cam = this.cams.get(ev.camId);
-    if (ev.type === 'dart') {
-      this.fusion.add(ev);
-      return;
+    switch (ev.type) {
+      case 'dart': this.fusion.add(ev); break;
+      case 'takeout': this.onTakeout(); break;
+      case 'removal': this.onRemoval(ev); break;
+      case 'moved':
+        if (cam && !cam.moved) {
+          cam.moved = true;
+          toast(`${cam.name}: Kamera wurde bewegt – bitte neu kalibrieren`, 5000);
+          speak('Kamera bewegt. Bitte neu kalibrieren.');
+          this.api.send('camera_moved', { camera: { id: ev.camId, name: cam.name }, pixels: ev.pixels });
+          this.render();
+        }
+        break;
+      case 'calibRef':
+        if (cam?.local) {
+          const key = calibKey($('#local-cam-select').value || 'local');
+          const rec = loadCalib(key);
+          if (rec) store.set(key, { ...rec, ref: ev.image });
+        }
+        break;
+      case 'uncalibrated': toast(`${cam?.name || 'Kamera'}: bitte zuerst kalibrieren`); break;
+      case 'reset': this.logApi(`${cam?.name || ev.camId}: ${ev.reason}`); break;
+      default: break;
     }
-    if (ev.type === 'takeout') return this.onTakeout();
-    if (ev.type === 'uncalibrated') toast(`${cam?.name || 'Kamera'}: bitte zuerst kalibrieren`);
-    if (ev.type === 'reset') this.logApi(`${cam?.name || ev.camId}: ${ev.reason}`);
   },
 
-  onFusedDart(res) {
+  onFusedDart(res, dets) {
     const s = scoreAt(res.point.x, res.point.y);
-    this.addDart(s, { point: res.point, source: 'camera', cams: res.cams, method: res.method });
+    // Latenz: erste Bewegung vor dem Wurf (Kamerauhr → iPad-Uhr umgerechnet) bis jetzt
+    const starts = dets.map((d) => (d.motionAt ? d.motionAt - (this.clockOffset.get(d.camId) || 0) : NaN)).filter(Number.isFinite);
+    const latencyMs = starts.length ? Date.now() - Math.min(...starts) : NaN;
+    this.addDart(s, {
+      point: res.point, source: 'camera', cams: res.cams, method: res.method, rid: newId(),
+      uncertain: res.uncertain, reasons: res.reasons, confidence: res.confidence, errMm: res.errMm,
+      refined: dets.some((d) => d.refined), latencyMs,
+    });
+  },
+
+  /** Ein Dart ist verschwunden, bevor gezogen wurde → möglicher Abpraller. */
+  onRemoval(ev) {
+    if (!ev.at) return;
+    const s = this.summary();
+    if (s.turn.complete || s.legOver || !this.canEditTurn()) return;
+    const darts = this.mode === 'detect' ? this.detectTurn : this.game.state.turn.darts;
+    let best = -1, bd = 30;
+    darts.forEach((d, i) => {
+      if (!d.point || d.source !== 'camera') return;
+      const dist = Math.hypot(d.point.x - ev.at.x, d.point.y - ev.at.y);
+      if (dist < bd) { bd = dist; best = i; }
+    });
+    if (best < 0) return;
+    this.action({ kind: 'flag', index: best, reason: 'abgeprallt?' });
+    toast(`Dart ${best + 1} ist herausgefallen? Bitte prüfen`, 4000);
   },
 
   onTakeout() {
@@ -517,14 +728,58 @@ const master = {
     if (now - this.lastTakeout < 2500) return;
     this.lastTakeout = now;
     this.fusion.flush();
-    this.api.send('takeout', {});
-    this.logApi('takeout');
+    this.api.send('takeout_detected', {});
+    this.logApi('Darts gezogen');
+    const s = this.summary();
+    if (s.turn.darts.some((d) => d.uncertain)) {
+      // nie automatisch weiter, solange ein Dart unsicher ist
+      this.resetCameras(false);
+      toast('Erst den unsicheren Dart prüfen – dann „Weiter“', 4000);
+      return;
+    }
     if (this.mode === 'detect') { this.action({ kind: 'next' }); return; }
     const st = this.game.state;
     if (!this.isMyTurn() && !st.legOver) return;
     if (!st.turn.darts.length && !st.legOver) return; // nichts geworfen
     if (!st.turn.complete && !st.legOver && !settings.fillMiss) { this.resetCameras(false); return; }
     this.action({ kind: 'next' });
+  },
+
+  resolveUncertain(kind) {
+    const i = Number($('#uncertain-bar').dataset.index);
+    if (!Number.isInteger(i)) return;
+    if (kind === 'ok') this.action({ kind: 'confirm', index: i });
+    if (kind === 'bounce') this.action({ kind: 'correct', index: i, n: 0, m: 0, bounce: true });
+    if (kind === 'fix') {
+      this.selected = i;
+      this.render();
+      toast(`Dart ${i + 1}: Tippe auf die richtige Stelle der Scheibe oder „Eingabe“`);
+    }
+  },
+
+  // ---------- Messmodus ----------
+  renderMeasure() {
+    const m = this.measure;
+    $('#measure-active').checked = m.active;
+    const st = m.stats();
+    const rows = [
+      ['Darts gesamt', 'darts', ''], ['Erkennungsrate', 'erkennungsrate', ' %'], ['Feldgenauigkeit (sicher gewertet)', 'feldgenauigkeitSicher', ' %'],
+      ['Falsch, obwohl sicher', 'falschSicher', ''], ['Rückfragen (unsicher)', 'unsicherQuote', ' %'], ['… davon doch richtig', 'unsicherAberRichtig', ' %'],
+      ['Fehlalarme', 'fehlalarme', ''], ['Abpraller', 'abpraller', ''], ['Median Spitzenfehler', 'medianSpitzenfehlerMm', ' mm'], ['Median Latenz', 'medianLatenzMs', ' ms'],
+    ];
+    const cols = Object.keys(st);
+    $('#measure-table').innerHTML = `<tr><th></th>${cols.map((c) => `<th>${c}</th>`).join('')}</tr>`
+      + rows.map(([label, key, unit]) => `<tr><td>${label}</td>${cols.map((c) => `<td>${st[c][key] ?? '–'}${st[c][key] != null ? unit : ''}</td>`).join('')}</tr>`).join('');
+  },
+
+  exportMeasure() {
+    const blob = new Blob([this.measure.exportJSON()], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `dartcam-messung-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   },
 
   resetCameras(manual) {
@@ -562,9 +817,9 @@ const master = {
       const sel = $('#local-cam-select').value;
       const stream = await this.localCam.start(sel || undefined);
       this.localCam.setSensitivity(settings.sensitivity);
-      const calib = store.get(calibKey(sel || 'local'), null);
-      this.localCam.setCalibration(calib);
-      this.cams.set(this.localCam.camId, { name: 'Diese Kamera', calibrated: !!calib, local: true });
+      const calib = loadCalib(calibKey(sel || 'local'));
+      this.localCam.setCalibration(calib?.points || null, calib?.ref || null);
+      this.cams.set(this.localCam.camId, { name: 'Diese Kamera', calibrated: !!calib, local: true, moved: false });
       $('#btn-local-cam').textContent = 'Kamera stoppen';
       $('#btn-local-calib').disabled = false;
       $('#local-hint').hidden = true;
@@ -589,9 +844,9 @@ const master = {
     const sel = $('#local-cam-select').value || 'local';
     const pts = await calibrate(cam.snapshot(), cam.calibration);
     if (!pts) return;
-    store.set(calibKey(sel), pts);
+    store.set(calibKey(sel), { points: pts }); // Bild der leeren Scheibe folgt mit dem nächsten ruhigen Bild
     cam.setCalibration(pts);
-    this.cams.get(cam.camId).calibrated = true;
+    Object.assign(this.cams.get(cam.camId), { calibrated: true, moved: false });
     toast('Kalibrierung gespeichert');
     this.render();
   },
@@ -607,20 +862,37 @@ const master = {
     });
     this.hub.on('camera', (camId, info) => {
       const known = this.cams.has(camId);
-      this.cams.set(camId, { ...(this.cams.get(camId) || {}), name: info.name, calibrated: info.calibrated, local: false });
+      const prev = this.cams.get(camId) || {};
+      this.cams.set(camId, { ...prev, name: info.name, calibrated: info.calibrated, local: false, moved: info.calibrated ? !!info.moved : false });
       if (!known) toast(`Kamera „${info.name}“ verbunden`);
+      if (!known && this.lostCams.delete(camId)) this.api.send('connection_restored', { component: 'camera', camera: { id: camId, name: info.name } });
+      this.hub.send(camId, { t: 'ping', a: Date.now() });
       this.render();
       this.publishState();
     });
     this.hub.on('cameraLeft', (camId) => {
       const c = this.cams.get(camId);
       this.cams.delete(camId);
+      this.lostCams.add(camId);
+      this.api.send('connection_lost', { component: 'camera', camera: { id: camId, name: c?.name || camId } });
       toast(`Kamera „${c?.name || camId}“ getrennt`);
       this.render();
     });
     this.hub.on('message', (camId, msg) => {
       if (msg.t === 'det') this.onCameraEvent({ ...msg.ev, camId });
-      else if (msg.t === 'status') { const c = this.cams.get(camId); if (c) { c.fps = msg.fps; c.calibrated = msg.calibrated; } }
+      else if (msg.t === 'status') { const c = this.cams.get(camId); if (c) { c.fps = msg.fps; c.calibrated = msg.calibrated; c.moved = !!msg.moved; } }
+      else if (msg.t === 'pong' && Number.isFinite(msg.a) && Number.isFinite(msg.b)) {
+        // Uhrabgleich wie bei NTP: Kamerauhr − iPad-Uhr, Mittelwert über die letzten Messungen
+        const now = Date.now();
+        const rtt = now - msg.a;
+        if (rtt < 1000) {
+          const off = msg.b - (msg.a + rtt / 2);
+          const hist = (this.offsetHist ||= new Map()).get(camId) || [];
+          hist.push(off); if (hist.length > 8) hist.shift();
+          this.offsetHist.set(camId, hist);
+          this.clockOffset.set(camId, hist.reduce((x, y) => x + y, 0) / hist.length);
+        }
+      }
       else if (msg.t === 'cmd') {
         if (msg.cmd === 'next') this.action({ kind: 'next' });
         if (msg.cmd === 'undo') this.action({ kind: 'undo' });
@@ -632,7 +904,7 @@ const master = {
       $('#pair-code').textContent = 'offline';
       this.logApi(`Kopplung nicht möglich: ${e.message || e.type}`);
     }
-    setInterval(() => this.render(), 4000);
+    setInterval(() => { this.render(); this.hub.broadcast({ t: 'ping', a: Date.now() }); }, 4000);
   },
 
   // ---------- Online ----------
@@ -650,7 +922,7 @@ const master = {
     om.on('status', (s) => { $('#online-status').textContent = s; });
     om.on('connected', ({ role, remoteName }) => this.onOnlineConnected(role, remoteName));
     om.on('message', (msg) => this.onOnlineMessage(msg));
-    om.on('closed', (reason) => { toast(reason, 4000); $('#online-status').textContent = reason; this.mode = settings.detectOnly ? 'detect' : 'local'; this.render(); $('#chip-online').hidden = true; });
+    om.on('closed', (reason) => { this.api.send('connection_lost', { component: 'online', reason }); toast(reason, 4000); $('#online-status').textContent = reason; this.mode = settings.detectOnly ? 'detect' : 'local'; this.render(); $('#chip-online').hidden = true; });
     om.on('remoteStream', (stream) => { const v = $('#remote-video'); v.srcObject = stream; v.play().catch(() => {}); });
     if (this.localCam?.stream) om.setLocalStream(this.localCam.stream);
     try {
@@ -677,25 +949,15 @@ const master = {
       this.prevTurnCount = 0;
       this.online.send({ t: 'game', game: this.game.toJSON() });
     }
-    this.api.send('online', { status: 'connected', role, opponent: remoteName });
+    this.api.send('online_status', { status: 'connected', role, opponent: remoteName });
     this.afterChange();
   },
 
   onOnlineMessage(msg) {
     if (msg.t === 'chat') return this.addChat(this.online.remoteName, String(msg.text).slice(0, 120));
     if (msg.t === 'action' && this.online.role === 'host') {
-      const a = msg.a || {};
-      if (!['dart', 'next', 'undo', 'correct'].includes(a.kind)) return;
-      if (a.kind === 'dart' || a.kind === 'correct') {
-        if (!(a.n === 25 && (a.m === 1 || a.m === 2)) && !(a.n >= 0 && a.n <= 20 && a.m >= 0 && a.m <= 3)) return;
-      }
-      const before = this.game.summary();
-      this.action({ kind: a.kind, n: a.n, m: a.m, index: a.index, p: a.p, src: 'remote' }, 'remote');
-      const after = this.game.summary();
-      if (a.kind === 'dart' && after.turn.darts.length > before.turn.darts.length) {
-        const d = after.turn.darts.at(-1);
-        this.api.send('opponentDart', { segment: d, playerName: after.players[before.current].name });
-      }
+      const a = sanitizeRemoteAction(msg.a);
+      if (a) this.action(a, 'remote');
       return;
     }
     if (msg.t === 'game' && this.online.role === 'guest') {
@@ -718,7 +980,7 @@ const master = {
     if (this.online) {
       this.online.close();
       this.online = null;
-      if (!silent) this.api.send('online', { status: 'left' });
+      if (!silent) this.api.send('online_status', { status: 'left' });
     }
     $('#online-idle').hidden = false;
     $('#online-active').hidden = true;
@@ -743,6 +1005,7 @@ const master = {
         break;
       }
       case 'next': this.action({ kind: 'next' }); break;
+      case 'confirm': if (Number.isInteger(cmd.index)) this.action({ kind: 'confirm', index: cmd.index }); break;
       case 'undo': this.action({ kind: 'undo' }); break;
       case 'correct': {
         const s = parseSegment(cmd.segment);
@@ -793,11 +1056,16 @@ const camView = {
     $('#btn-cam-reref').onclick = () => { this.cam.resetReference(); toast('Neue Referenz'); };
     $('#btn-cam-next').onclick = () => this.link?.send({ t: 'cmd', cmd: 'next' });
     $('#btn-cam-undo').onclick = () => this.link?.send({ t: 'cmd', cmd: 'undo' });
+    $('#btn-cam-lock').onclick = async () => {
+      if (!this.cam.running) return toast('Zuerst die Kamera starten');
+      const locked = await this.cam.lockCameraSettings();
+      toast(locked.length ? 'Kamera-Einstellungen gesperrt' : 'Dieser Browser erlaubt kein Sperren – Helligkeitsausgleich ist aktiv', 4000);
+    };
     $('#cam-sens').oninput = (e) => { const v = Number(e.target.value); this.cam.setSensitivity(v); store.set('camSens', v); };
     $('#cam-select').onchange = (e) => { store.set('camDeviceSel', e.target.value); if (this.cam.running) this.startCam(); };
     const loop = () => { if (this.cam.running) drawOverlay($('#cam-overlay'), $('#cam-video'), this.cam); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
-    setInterval(() => this.link?.send({ t: 'status', fps: this.cam.fps, calibrated: !!this.cam.H }), 3000);
+    setInterval(() => this.link?.send({ t: 'status', fps: this.cam.fps, calibrated: !!this.cam.H, moved: this.cam.moved }), 3000);
     if (joinParam) this.connect();
   },
 
@@ -810,6 +1078,7 @@ const camView = {
     this.link.on('status', (text, ok) => { $('#cam-conn').textContent = text; $('#cam-conn').classList.toggle('ok', ok); });
     this.link.on('message', (msg) => {
       if (msg.t === 'cmd' && msg.cmd === 'reset') this.cam.resetReference();
+      if (msg.t === 'ping') this.link.send({ t: 'pong', a: msg.a, b: Date.now() }); // Uhrabgleich
       if (msg.t === 'state') this.renderState(msg.state);
     });
     try { await this.link.connect(code); } catch (e) { toast(e.message || 'Verbindung fehlgeschlagen'); }
@@ -833,8 +1102,8 @@ const camView = {
       const sel = $('#cam-select').value;
       await this.cam.start(sel || undefined);
       this.cam.setSensitivity(Number($('#cam-sens').value));
-      const calib = store.get(calibKey('cam-' + (sel || 'default')), null);
-      this.cam.setCalibration(calib);
+      const calib = loadCalib(calibKey('cam-' + (sel || 'default')));
+      this.cam.setCalibration(calib?.points || null, calib?.ref || null);
       $('#btn-cam-start').textContent = 'Kamera stoppen';
       $('#btn-cam-calib').disabled = false;
       $('#cam-hint').hidden = true;
@@ -850,9 +1119,9 @@ const camView = {
   async calibrate() {
     const pts = await calibrate(this.cam.snapshot(), this.cam.calibration);
     if (!pts) return;
-    store.set(calibKey('cam-' + ($('#cam-select').value || 'default')), pts);
+    store.set(calibKey('cam-' + ($('#cam-select').value || 'default')), { points: pts });
     this.cam.setCalibration(pts);
-    this.link?.updateInfo({ calibrated: true });
+    this.link?.updateInfo({ calibrated: true, moved: false });
     toast('Kalibrierung gespeichert');
   },
 
@@ -865,6 +1134,13 @@ const camView = {
       setTimeout(() => { if (this.cam.running) $('#cam-hint').hidden = true; }, 1500);
     } else if (ev.type === 'uncalibrated') {
       toast('Bitte zuerst kalibrieren');
+    } else if (ev.type === 'calibRef') {
+      const key = calibKey('cam-' + ($('#cam-select').value || 'default'));
+      const rec = loadCalib(key);
+      if (rec) store.set(key, { ...rec, ref: ev.image });
+    } else if (ev.type === 'moved') {
+      toast('Kamera wurde bewegt – bitte neu kalibrieren', 5000);
+      this.link?.send({ t: 'det', ev: { type: 'moved', pixels: ev.pixels } });
     } else if (['takeout', 'reset', 'removal'].includes(ev.type)) {
       const { camId, ...rest } = ev;
       this.link?.send({ t: 'det', ev: rest });
@@ -901,7 +1177,7 @@ const keypad = {
     if (!this.built) {
       const keys = $('#keys');
       for (let n = 1; n <= 20; n++) keys.appendChild(Object.assign(document.createElement('button'), { type: 'button', textContent: n, value: n }));
-      for (const [label, val] of [['25', '25'], ['Bull', 'B'], ['Miss', '0']]) {
+      for (const [label, val] of [['25', '25'], ['Bull', 'B'], ['Daneben', '0']]) {
         keys.appendChild(Object.assign(document.createElement('button'), { type: 'button', textContent: label, value: val, className: 'wide' }));
       }
       keys.onclick = (e) => {
@@ -966,6 +1242,33 @@ function deviceLabel() {
   if (/iPad|Macintosh/.test(ua) && 'ontouchend' in document) return 'iPad';
   if (/Android/.test(ua)) return 'Android';
   return 'Kamera';
+}
+
+/** Prüft Aktionen des Online-Gegners, bevor der Gastgeber sie anwendet. */
+function sanitizeRemoteAction(a) {
+  if (!a || typeof a !== 'object') return null;
+  if (!['dart', 'next', 'undo', 'correct', 'confirm', 'flag'].includes(a.kind)) return null;
+  const out = { kind: a.kind };
+  if (a.kind === 'dart' || a.kind === 'correct') {
+    const validSeg = (a.n === 25 && (a.m === 1 || a.m === 2)) || (a.n === 0 && a.m === 0) || (Number.isInteger(a.n) && a.n >= 1 && a.n <= 20 && [1, 2, 3].includes(a.m));
+    if (!validSeg) return null;
+    out.n = a.n; out.m = a.m;
+  }
+  if (['correct', 'confirm', 'flag'].includes(a.kind)) {
+    if (!Number.isInteger(a.index) || a.index < 0 || a.index > 2) return null;
+    out.index = a.index;
+  }
+  if (a.p && Number.isFinite(a.p.x) && Number.isFinite(a.p.y)) out.p = { x: +a.p.x, y: +a.p.y };
+  if (a.kind === 'dart') {
+    out.src = a.src === 'camera' ? 'camera' : 'manual';
+    out.u = a.u ? 1 : 0;
+    if (Array.isArray(a.why)) out.why = a.why.slice(0, 4).map((x) => String(x).slice(0, 40));
+    if (typeof a.rid === 'string') out.rid = a.rid.slice(0, 64);
+    for (const k of ['c', 'e', 'k']) if (Number.isFinite(a[k])) out[k] = a[k];
+    if (typeof a.mt === 'string') out.mt = a.mt.slice(0, 20);
+  }
+  if (a.kind === 'flag') out.reason = String(a.reason || 'unsicher').slice(0, 40);
+  return out;
 }
 
 function escapeHtml(s) {

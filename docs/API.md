@@ -1,8 +1,13 @@
-# DartCam-Schnittstelle (Protokoll v1)
+# DartCam-Schnittstelle (Protokoll v2)
 
 DartCam meldet jeden erkannten Dart live an andere Programme und nimmt Befehle entgegen.
 Damit lässt sich DartCam z. B. an eigene Scoreboards, Stream-Overlays, Smart-Home-Lichter
-oder an Web-Dart-Apps anbinden.
+oder eigene Online-Plattformen anbinden.
+
+> **Keine Integration in DartCounter oder Darts Scorer 180:** Für beide Apps wurde keine
+> offizielle Schnittstelle gefunden (Details, Quellen und Datum: [MACHBARKEIT.md](MACHBARKEIT.md)).
+> Das Protokoll ist so gebaut, dass später ein eigener Adapter ergänzt werden kann, falls ein
+> Anbieter eine Schnittstelle freigibt – der Spielkern bleibt davon unberührt.
 
 ## Transportwege
 
@@ -17,55 +22,93 @@ oder an Web-Dart-Apps anbinden.
 > Die Bridge kann dafür mit Zertifikat gestartet werden (`TLS_CERT`/`TLS_KEY`, siehe README) oder
 > per Tunnel (z. B. Cloudflare Tunnel) erreichbar gemacht werden. Webhooks müssen ebenfalls `https://` sein.
 
-## Nachrichtenformat (Ereignisse)
+## Nachrichtenformat
 
 ```json
 {
   "dartcam": true,
-  "v": 1,
+  "v": 2,
+  "eventId": "6f1c2f0e-1b9a-4c51-9a7e-1d2d6b1c9a10",
   "seq": 42,
-  "type": "dart",
+  "type": "dart_detected",
   "ts": "2026-11-28T19:35:40.123Z",
   "device": "k3j9x2ab",
+  "matchId": "0b0c1f6e-…",
   "payload": { }
 }
 ```
+
+| Feld | Bedeutung |
+|---|---|
+| `eventId` | weltweit eindeutig (UUID). **Empfänger müssen bereits gesehene IDs verwerfen** – nach einem Verbindungsabbruch sendet DartCam alle zwischengespeicherten Ereignisse erneut (bis zu 500). |
+| `seq` | pro Gerät fortlaufend; Lücken zeigen verlorene Ereignisse, Sortierung bei verspäteter Zustellung |
+| `ts` | Zeitstempel des sendenden Geräts (ISO 8601) |
+| `matchId` | eindeutige ID des laufenden Spiels (bei Online-Spielen auf beiden Geräten gleich) |
 
 ### Ereignistypen
 
 | `type` | Wann | `payload` |
 |---|---|---|
 | `hello` | Verbindung aufgebaut | `{ app, protocol }` |
-| `dart` | ein eigener Dart wurde erkannt oder eingetragen | `{ segment:{name,number,multiplier,score}, point:{x,y}\|null, source:"camera"\|"manual"\|"api", cams:[…], method, player, playerName, dartIndex, remaining }` |
-| `opponentDart` | Dart des Online-Gegners (nur beim Gastgeber) | `{ segment, playerName }` |
-| `turn` | Aufnahme abgeschlossen | `{ score, bust, darts:["T20","T20","S1"], player, playerName, checkout, remaining, corrected }` |
-| `takeout` | Darts wurden aus der Scheibe gezogen | `{}` |
-| `correction` | ein Dart wurde korrigiert | `{ index, segment }` |
-| `undo` | letzter Dart zurückgenommen (Modus *Nur Erkennung*) | `{ darts }` |
-| `leg` | Leg gewonnen | `{ winner, playerName, legNo }` |
-| `match` | Spiel gewonnen | `{ winner, playerName }` |
-| `game` | neues Spiel gestartet | `{ config }` |
-| `online` | Online-Status geändert | `{ status:"connected"\|"left", role, opponent }` |
-| `state` | nach jeder Änderung: kompletter Spielstand | siehe unten |
+| `game_started` | neues Spiel | `{ config }` |
+| `dart_detected` | ein Dart wurde erkannt oder eingetragen – **auch unsichere** | Dart-Objekt (s. u.) |
+| `dart_confirmed` | Wert steht fest: sofort bei sicheren Darts (`confirmation: "automatisch"`), bei unsicheren erst nach Bestätigung durch den Spieler (`"spieler"`) | Dart-Objekt |
+| `dart_corrected` | Spieler hat einen Dart korrigiert | Dart-Objekt + `previous` |
+| `dart_removed` | Dart zurückgenommen | Dart-Objekt |
+| `turn_completed` | Aufnahme abgeschlossen (nur ohne offene Rückfragen) | `{ player, score, bust, checkout, darts:["T20","T20","S1"], remaining, leg }` |
+| `bust_detected` | überworfen | `{ player, score }` |
+| `score_updated` | nach jeder Änderung: kompletter Spielstand | siehe unten |
+| `leg_completed` | Leg gewonnen | `{ winner, legNo, legs }` |
+| `set_completed` | *(reserviert – Sets sind noch nicht umgesetzt)* | – |
+| `match_completed` | Spiel gewonnen | `{ winner, players }` |
+| `takeout_detected` | Darts wurden gezogen | `{}` |
+| `camera_moved` | eine Kamera wurde bewegt → Kalibrierung prüfen | `{ camera, pixels }` |
+| `connection_lost` / `connection_restored` | Kamera, Online-Gegner oder Schnittstelle getrennt/wieder da | `{ component: "camera"\|"online"\|"api", camera?, reason? }` |
+| `online_status` | Online-Spiel verbunden/verlassen | `{ status, role, opponent }` |
 
-`point` sind Brettkoordinaten in Millimetern (Mittelpunkt = 0/0, x nach rechts, y nach unten, 20 oben).
-`segment.name` ist `S1`–`S20`, `D1`–`D20`, `T1`–`T20`, `25`, `Bull` oder `Miss`.
+**Dart-Objekt:**
 
-### `state`
+```json
+{
+  "dartNumber": 2,
+  "player": { "id": 0, "name": "Anna" },
+  "segment": { "name": "T20", "number": 20, "multiplier": 3, "score": 60 },
+  "coordinates": { "x": 0.2, "y": -102.9 },
+  "confidence": 0.92,
+  "errMm": 0.9,
+  "uncertain": false,
+  "reasons": [],
+  "source": "camera",
+  "method": "average",
+  "cams": 2,
+  "correctionStatus": "none"
+}
+```
+
+* `coordinates`: Millimeter auf der Scheibe (Mittelpunkt 0/0, x nach rechts, y nach unten, 20 oben).
+* `confidence`: 0–1, Formqualität der Erkennung. `errMm`: geschätzte Messunsicherheit der Spitze.
+* `uncertain`/`reasons`: z. B. `"nahe am Draht"`, `"Kameras uneinig"`, `"abgeprallt?"`, `"Kamera verschoben"`.
+  **Unsichere Darts sollten nicht weiterverarbeitet werden, bevor `dart_confirmed` oder `dart_corrected` kommt.**
+* `method`: `single` (1 Kamera), `average` (2 Kameras einig), `intersection` (Schnitt der Dart-Achsen), `best` (Kameras uneinig).
+* `correctionStatus`: `none`, `confirmed`, `corrected`.
+* Bei Online-Spielen kommen auch die Darts des Gegners (mit dessen `player`).
+
+### `score_updated`
 
 ```json
 {
   "mode": "local",
+  "matchId": "0b0c1f6e-…",
   "config": { "startScore": 501, "outMode": "double", "inMode": "single", "legsToWin": 1, "players": ["Anna","Ben"] },
   "legNo": 1, "current": 0, "finished": false, "legOver": false, "winner": null,
   "players": [ { "name": "Anna", "score": 321, "legs": 0, "average": 60.0, "darts": 9, "best": 180 } ],
-  "turn": { "player": 0, "darts": [ { "name": "T20", "score": 60, "number": 20, "multiplier": 3 } ], "bust": false, "checkout": false, "complete": false, "score": 60 },
+  "turn": { "player": 0, "darts": [ /* Dart-Objekte */ ], "bust": false, "checkout": false, "complete": false, "score": 60 },
   "checkout": ["T20","T11","D12"]
 }
 ```
 
 `mode` ist `local`, `online` oder `detect` (*Nur Erkennung*: DartCam führt kein eigenes Spiel,
-sondern leitet nur Würfe weiter – ideal, wenn eine andere App das Spiel verwaltet).
+sondern leitet nur Würfe weiter).
 
 ## Befehle (an DartCam)
 
@@ -76,6 +119,7 @@ Per WebSocket als JSON-Nachricht, per Bridge als `POST /api/command`:
 { "cmd": "dart", "number": 20, "multiplier": 3 }
 { "cmd": "next" }
 { "cmd": "undo" }
+{ "cmd": "confirm", "index": 0 }
 { "cmd": "correct", "index": 1, "segment": "D16" }
 { "cmd": "newGame", "config": { "startScore": 301, "outMode": "double", "players": ["Anna","Ben"] } }
 { "cmd": "setMode", "mode": "detect" }
@@ -103,7 +147,7 @@ curl -X POST http://localhost:8787/api/command -d '{"cmd":"dart","segment":"T19"
 const ws = new WebSocket('ws://localhost:8787/ws?role=client');
 ws.onmessage = (e) => {
   const msg = JSON.parse(e.data);
-  if (msg.type === 'turn') console.log(`${msg.payload.playerName}: ${msg.payload.score}`);
+  if (msg.type === 'turn_completed') console.log(`${msg.payload.player?.name}: ${msg.payload.score}`);
 };
 ws.onopen = () => ws.send(JSON.stringify({ cmd: 'getState' }));
 ```
@@ -115,18 +159,19 @@ import json, websocket  # pip install websocket-client
 ws = websocket.create_connection("ws://localhost:8787/ws?role=client")
 while True:
     msg = json.loads(ws.recv())
-    if msg["type"] == "dart":
+    if msg["type"] == "dart_confirmed":
         print(msg["payload"]["segment"]["name"])
 ```
 
 ## Andere Dart-Apps anbinden
 
-* **Web-Dart-Apps (im Browser am PC/Mac):** Das [Userscript](../bridge/userscript.user.js)
-  (für Tampermonkey/Violentmonkey) empfängt die Ereignisse von der Bridge und tippt nach jeder
-  Aufnahme die Punktzahl in das Score-Eingabefeld der Seite und bestätigt mit Enter.
-  So lassen sich Online-Spiele auf Web-Plattformen mit Kamera-Erkennung spielen.
-  `INPUT_SELECTOR` und `@match` müssen an die jeweilige Seite angepasst werden.
-* **Eigene Apps / Overlays:** WebSocket, SSE oder Webhook wie oben.
-* **Native Apps aus dem App Store** (z. B. reine iOS-Dart-Zähler) bieten in der Regel keine offene
-  Schnittstelle; dort kann DartCam die Punkte nicht automatisch eintragen. Für Online-Spiele kann
-  stattdessen der eingebaute Online-Modus von DartCam genutzt werden.
+* **Eigene Apps / Overlays / Skripte:** WebSocket, SSE oder Webhook wie oben. Empfänger sollten
+  `eventId` deduplizieren und nur `dart_confirmed`, `dart_corrected` und `turn_completed` als
+  endgültig behandeln.
+* **Web-Seiten mit Score-Eingabefeld:** Das [Userscript](../bridge/userscript.user.js)
+  (Tampermonkey/Violentmonkey) trägt bestätigte Aufnahmen in ein Eingabefeld ein. **Nur für eigene
+  Seiten oder Seiten, deren Nutzungsbedingungen automatisierte Eingaben erlauben** – es ist keine
+  offizielle Integration einer Dart-App.
+* **DartCounter, Darts Scorer 180 und andere native Apps:** Keine offizielle Schnittstelle gefunden
+  (Stand 28.11.2026). DartCam überträgt dorthin nichts. Für Online-Spiele den eingebauten
+  Online-Modus nutzen.
