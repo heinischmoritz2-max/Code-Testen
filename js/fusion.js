@@ -59,22 +59,48 @@ export function fuseDetections(dets) {
     }
   }
   const { uncertain, reasons } = assess(res, valid);
-  return { ...res, errMm: +res.errMm.toFixed(2), uncertain, reasons };
+  return { ...res, errMm: +res.errMm.toFixed(2), uncertain, reasons, candidates: uncertain ? candidates(res, valid) : [] };
 }
 
-/** Entscheidet, ob ein Dart ohne Rückfrage gezählt werden darf. */
+// Sicherheitsfaktor: Der Abstand zum Draht muss mindestens das Doppelte der geschätzten
+// Messunsicherheit plus 1 mm betragen. Lieber einmal zu oft nachfragen als falsch werten.
+export const WIRE_SAFETY_FACTOR = 2;
+export const WIRE_SAFETY_MM = 1;
+export const MIN_CONFIDENCE = 0.4;
+
+/**
+ * Entscheidet, ob ein Dart ohne Rückfrage gezählt werden darf.
+ * uncertain = true → der Dart wird NICHT gewertet, sondern als „nicht erkannt“ eingetragen.
+ */
 export function assess(res, dets = []) {
   const reasons = [];
   const margin = wireDistance(res.point.x, res.point.y);
-  if (margin < res.errMm + 0.5) reasons.push('nahe am Draht');
-  if (res.confidence < 0.3) reasons.push('Dartform unklar');
+  if (margin < res.errMm * WIRE_SAFETY_FACTOR + WIRE_SAFETY_MM) reasons.push('nahe am Draht');
+  if (res.confidence < MIN_CONFIDENCE) reasons.push('Dartform unklar');
   if (res.method === 'best') reasons.push('Kameras uneinig');
   if (dets.length > 1 && res.method !== 'best') {
     const names = new Set(dets.map((d) => scoreAt(d.tip.x, d.tip.y).name));
-    if (names.size > 1 && margin < res.errMm * 2 + 1) reasons.push('Kameras sehen verschiedene Felder');
+    if (names.size > 1) reasons.push('Kameras sehen verschiedene Felder');
   }
   if (dets.some((d) => d.cameraMoved)) reasons.push('Kamera verschoben');
   return { uncertain: reasons.length > 0, reasons, margin };
+}
+
+/**
+ * Mögliche Felder für einen unsicheren Dart (zur Auswahl durch den Spieler – nie automatisch).
+ * Wahrscheinlichstes Feld zuerst.
+ */
+export function candidates(res, dets = []) {
+  const count = new Map();
+  const add = (name, w) => count.set(name, (count.get(name) || 0) + w);
+  add(scoreAt(res.point.x, res.point.y).name, 3);
+  const r = res.errMm * WIRE_SAFETY_FACTOR + WIRE_SAFETY_MM;
+  for (let k = 0; k < 16; k++) {
+    const a = (k * Math.PI) / 8;
+    add(scoreAt(res.point.x + Math.cos(a) * r, res.point.y + Math.sin(a) * r).name, 1);
+  }
+  for (const d of dets) add(scoreAt(d.tip.x, d.tip.y).name, 2);
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n).slice(0, 4);
 }
 
 /**

@@ -14,6 +14,10 @@ node test/e2e/normal.cjs /tmp/dartcam-e2e
 node test/e2e/schwierig.cjs /tmp/dartcam-e2e
 ```
 
-Erwartet: `normal` → Aufnahme `T20,D12,25=109`, alle Darts sicher; `schwierig` → Rückfrage
-„nahe am Draht“, Abpraller markiert, nach „Passt“/„Abgeprallt“ Aufnahme `S20,Miss=20`.
+Erwartet:
+* `normal` → T20 und 25 sicher; D12 liegt 2,8 mm vom Draht und wird **nicht** gewertet („Punkte nicht
+  erkannt“, Auswahl D12/S12). Nach Auswahl von D12 läuft die Korrekturzeit (5 s), dann wird
+  `T20,D12,25=109` gewertet. Optional 3. Argument `'{"speechLang":"en","commitDelay":false}'`.
+* `schwierig` → beide Darts am Draht nicht gewertet, Ziehen blockiert, nach Auswahl
+  Aufnahme `S20,Miss=20`, Warnung „Kamera bewegt“.
 Benötigt Playwright mit Chromium.

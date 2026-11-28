@@ -20,7 +20,10 @@ gebaut werden muss (siehe [MACHBARKEIT.md](MACHBARKEIT.md), Aufgabe 3).
   Scheibe in der App tippen. Daraus wird der Spitzenfehler in mm berechnet.
 * **Nicht erkannter Dart:** von Hand nachtragen (auf die Scheibe tippen). Zählt als „nicht erkannt“.
 * **Dart erkannt, obwohl keiner geworfen wurde:** *Rückgängig*. Zählt als Fehlalarm.
-* **Rückfrage (gelb):** ehrlich beantworten – *Passt*, *Korrigieren* oder *Abgeprallt (0)*.
+* **„Punkte nicht erkannt“ (gelb):** das richtige Feld auswählen bzw. eintragen, *Daneben / abgeprallt (0)*
+  wenn der Dart herausgefallen ist. Die Kennzahl „Vermutung wäre richtig gewesen“ zeigt, ob die
+  Sicherheitsschwelle zu vorsichtig ist.
+* Für die Messung ist es praktisch, die **Korrekturzeit** in den Einstellungen anzulassen.
 * Darts, die die Scheibe verfehlen, nicht nachtragen.
 
 ## Messreihen

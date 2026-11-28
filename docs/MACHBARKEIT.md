@@ -312,5 +312,13 @@ Begonnen wurde mit dem höchsten Risiko: **Genauigkeit der Spitze und ehrlicher 
 | Uhrabgleich iPhone↔iPad (für Latenzmessung) | Ping/Pong in `js/app.js` | indirekt (Latenz im Messmodus) |
 | Messmodus mit Kennzahlen und Export | `js/measure.js` | Unit-Test |
 
+**Nachtrag – Grundsatz „nichts raten“ (Anforderung des Nutzers):** Unsichere Darts werden nicht mehr
+vorläufig mit dem wahrscheinlichsten Wert gezählt, sondern bekommen **keinen Wert** („Punkte nicht
+erkannt“). Die Sicherheitsschwelle wurde verschärft: Abstand zum Draht ≥ 2 × Messunsicherheit + 1 mm,
+Formsicherheit ≥ 0,4, beide Kameras müssen dasselbe Feld sehen. Gewertet wird erst nach einer
+Korrekturzeit (Standard 5 s). „100 % sicher“ kann ein Kamerasystem physikalisch nicht garantieren –
+die Schwelle macht Fehlwertungen aber deutlich unwahrscheinlicher, zum Preis von mehr Rückfragen.
+Wie oft das am echten Board vorkommt, zeigt der Messmodus („Nicht erkannt (Rückfrage)“).
+
 **Ergebnisse aus synthetischen Tests sagen nichts über echte Scheiben aus.** Der nächste Schritt ist
 die Messung nach [TESTPLAN.md](TESTPLAN.md) – mit 1 Kamera, dann mit 2 Kameras.

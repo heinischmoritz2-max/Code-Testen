@@ -52,9 +52,37 @@ export class X01Game {
     return true;
   }
 
+  /**
+   * Ein Dart steckt, aber das System ist sich nicht sicher, welches Feld es ist.
+   * Er belegt einen Platz in der Aufnahme, zählt aber KEINE Punkte, bis der Spieler ihn einträgt.
+   * @param {{guesses?:string[], reasons?:string[], point?:{x,y}, rid?:string, source?:string}} meta
+   */
+  unknownDart(meta = {}) {
+    if (!this.canThrow()) return false;
+    const action = { type: 'dart', unk: 1 };
+    if (meta.point) action.p = { x: +meta.point.x.toFixed(1), y: +meta.point.y.toFixed(1) };
+    if (meta.source) action.src = meta.source;
+    if (meta.reasons?.length) action.why = meta.reasons.slice(0, 4);
+    if (meta.guesses?.length) action.g = meta.guesses.slice(0, 4);
+    if (meta.rid) action.rid = meta.rid;
+    if (Number.isFinite(meta.confidence)) action.c = +meta.confidence.toFixed(2);
+    if (Number.isFinite(meta.errMm)) action.e = +meta.errMm.toFixed(1);
+    if (meta.cams?.length) action.k = meta.cams.length;
+    this.actions.push(action);
+    this.applyAction(action);
+    return true;
+  }
+
+  /** Indizes der nicht erkannten Darts in der laufenden Aufnahme. */
+  unknownDarts() {
+    return this.state.turn.darts.map((d, i) => (d.unknown ? i : -1)).filter((i) => i >= 0);
+  }
+
   /** Aufnahme beenden (fehlende Darts zählen als 0) bzw. nächstes Leg beginnen. */
   next() {
     if (this.state.finished) return false;
+    // Nie mit einem offenen, nicht erkannten Dart weitermachen – sonst würde „irgendwas“ gewertet
+    if (!this.state.legOver && this.unknownDarts().length) return false;
     const a = { type: 'next' };
     this.actions.push(a);
     this.applyAction(a);
@@ -78,11 +106,11 @@ export class X01Game {
       return false;
     }
     const old = this.actions[actionIdx];
-    const { u, why, ...rest } = old;
+    const { u, why, unk, g, ...rest } = old;
     const { p, ...noPoint } = rest;
     // Ein angetippter Punkt ersetzt den erkannten; ohne Punkt wird die Feldmitte angezeigt
     const np = point ? { x: +point.x.toFixed(1), y: +point.y.toFixed(1) } : undefined;
-    this.actions[actionIdx] = { ...noPoint, ...(np ? { p: np } : {}), n: segment.number, m: segment.multiplier, corr: 1, orig: old.orig || { n: old.n, m: old.m, p } };
+    this.actions[actionIdx] = { ...noPoint, ...(np ? { p: np } : {}), n: segment.number, m: segment.multiplier, corr: 1, orig: old.orig || (unk ? { unknown: true, guesses: g, p } : { n: old.n, m: old.m, p }) };
     this.replay(this.actions);
     return true;
   }
@@ -97,13 +125,17 @@ export class X01Game {
     return true;
   }
 
-  /** Markiert einen Dart nachträglich als unsicher (z. B. möglicher Abpraller). */
+  /**
+   * Nimmt einem Dart nachträglich seinen Wert, weil er nicht mehr sicher ist
+   * (z. B. möglicher Abpraller). Der bisherige Wert bleibt nur als Vorschlag erhalten.
+   */
   flag(index, reason) {
     const actionIdx = this.state.turn.actionIndices[index];
     if (actionIdx === undefined) return false;
     const a = this.actions[actionIdx];
-    this.actions[actionIdx] = { ...a, u: 1, why: [...new Set([...(a.why || []), reason])].slice(0, 4) };
-    delete this.actions[actionIdx].ok;
+    const { ok, u, n, m, ...rest } = a;
+    const guesses = a.unk ? a.g || [] : [segmentName(n, m)];
+    this.actions[actionIdx] = { ...rest, unk: 1, g: [...new Set([...guesses, 'Miss'])].slice(0, 4), why: [...new Set([...(a.why || []), reason])].slice(0, 4) };
     this.replay(this.actions);
     return true;
   }
@@ -161,7 +193,9 @@ export class X01Game {
   startTurn() {
     const s = this.state;
     const p = s.players[s.current];
+    s.turnSeq = (s.turnSeq || 0) + 1;
     s.turn = {
+      seq: s.turnSeq, // fortlaufende Nummer der Aufnahme (stabil bei Replay) – Schlüssel für die Wertung
       player: s.current,
       startScore: p.score,
       darts: [],
@@ -189,6 +223,18 @@ export class X01Game {
     const cfg = this.config;
     const turn = s.turn;
     const p = s.players[s.current];
+    if (a.unk) {
+      turn.darts.push({
+        number: 0, multiplier: 0, score: 0, name: '?', ring: 'unknown', unknown: true,
+        point: a.p, source: a.src, reasons: a.why, guesses: a.g, rid: a.rid, confidence: a.c, errMm: a.e, cams: a.k,
+      });
+      turn.actionIndices.push(this.actions.length - 1);
+      turn.pending = true;
+      p.darts++;
+      p.legDarts++;
+      if (turn.darts.length >= 3) turn.complete = true;
+      return;
+    }
     const d = seg(a.n, a.m);
     turn.darts.push({
       ...d, point: a.p, source: a.src, uncertain: !!a.u, reasons: a.why, corrected: !!a.corr, confirmed: !!a.ok,
@@ -197,6 +243,14 @@ export class X01Game {
     turn.actionIndices.push(this.actions.length - 1);
     p.darts++;
     p.legDarts++;
+
+    // Nach einem nicht erkannten Dart kann weder Bust noch Checkout sicher bestimmt werden:
+    // Wertung zurückstellen, bis der unbekannte Dart eingetragen ist (dann rechnet das Replay neu).
+    if (turn.pending) {
+      turn.darts[turn.darts.length - 1].deferred = true;
+      if (turn.darts.length >= 3) turn.complete = true;
+      return;
+    }
 
     if (!p.opened) {
       if (d.multiplier === 2) p.opened = true;
@@ -269,7 +323,7 @@ export class X01Game {
   /** Aktueller Restwert inkl. noch nicht abgeschlossener Aufnahme. */
   checkoutHint() {
     const s = this.state;
-    if (s.finished || s.legOver || s.turn.complete) return null;
+    if (s.finished || s.legOver || s.turn.complete || s.turn.pending) return null;
     const p = this.currentPlayer;
     if (!p.opened) return null;
     return checkoutRoute(p.score, 3 - s.turn.darts.length, this.config.outMode);
@@ -294,11 +348,14 @@ export class X01Game {
           name: d.name, score: d.score, number: d.number, multiplier: d.multiplier,
           uncertain: d.uncertain, reasons: d.reasons, corrected: d.corrected, confirmed: d.confirmed,
           confidence: d.confidence, errMm: d.errMm, method: d.method, cams: d.cams, source: d.source,
-          point: d.point || null,
+          point: d.point || null, unknown: !!d.unknown, guesses: d.guesses, rid: d.rid, deferred: !!d.deferred,
         })),
         bust: s.turn.bust,
         checkout: s.turn.checkout,
         complete: s.turn.complete,
+        unknown: s.turn.darts.filter((d) => d.unknown).length,
+        legNo: s.legNo,
+        seq: s.turn.seq,
         score: s.turn.bust ? 0 : s.turn.startScore - s.players[s.turn.player].score,
       },
       checkout: this.checkoutHint(),

@@ -1,0 +1,78 @@
+// Sprachansagen auf Deutsch oder Englisch. Nur Ausgabe – hat keinen Einfluss auf die Wertung.
+
+export const LANGS = { de: 'de-DE', en: 'en-GB' };
+
+export const PHRASES = {
+  de: {
+    notIdentified: 'Punkte nicht erkannt',
+    noScore: 'Keine Punkte',
+    bust: 'Überworfen',
+    gameShot: 'Leg gewonnen',
+    matchShot: 'Spiel gewonnen',
+    enterDart: 'Bitte Dart eingeben',
+    cameraMoved: 'Kamera bewegt. Bitte neu kalibrieren.',
+    connected: (name) => `Verbunden mit ${name}`,
+  },
+  en: {
+    notIdentified: 'Score not identified',
+    noScore: 'No score',
+    bust: 'Bust',
+    gameShot: 'Game shot',
+    matchShot: 'Game shot, and the match',
+    enterDart: 'Please enter the dart',
+    cameraMoved: 'Camera moved. Please recalibrate.',
+    connected: (name) => `Connected to ${name}`,
+  },
+};
+
+export function phrase(lang, key, ...args) {
+  const p = (PHRASES[lang] || PHRASES.de)[key];
+  return typeof p === 'function' ? p(...args) : p;
+}
+
+/** Ansage für einen einzelnen Dart, z. B. „Triple 20“ / „Doppel 16“ / „Bull“. */
+export function dartPhrase(lang, d) {
+  const en = lang === 'en';
+  if (!d || d.unknown) return phrase(lang, 'notIdentified');
+  if (!d.score) return en ? 'Miss' : 'Daneben';
+  if (d.number === 25) return d.multiplier === 2 ? (en ? 'Bullseye' : 'Bull') : '25';
+  if (d.multiplier === 3) return `Triple ${d.number}`;
+  if (d.multiplier === 2) return `${en ? 'Double' : 'Doppel'} ${d.number}`;
+  return String(d.number);
+}
+
+/** Ansage für eine abgeschlossene Aufnahme. */
+export function turnPhrase(lang, turn, finished = false) {
+  if (turn.checkout) return phrase(lang, finished ? 'matchShot' : 'gameShot');
+  if (turn.bust) return phrase(lang, 'bust');
+  return turn.score ? String(turn.score) : phrase(lang, 'noScore');
+}
+
+export class Speaker {
+  constructor(getSettings) {
+    this.getSettings = getSettings;
+  }
+
+  get available() { return typeof window !== 'undefined' && 'speechSynthesis' in window; }
+
+  say(text) {
+    const s = this.getSettings();
+    if (!s.speech || !this.available || !text) return;
+    try {
+      // Rückstau vermeiden: höchstens zwei Ansagen in der Warteschlange
+      if (speechSynthesis.pending && speechSynthesis.speaking) speechSynthesis.cancel();
+      const lang = LANGS[s.speechLang] || LANGS.de;
+      const u = new SpeechSynthesisUtterance(String(text));
+      u.lang = lang;
+      const voice = speechSynthesis.getVoices().find((v) => v.lang === lang)
+        || speechSynthesis.getVoices().find((v) => v.lang?.startsWith(lang.slice(0, 2)));
+      if (voice) u.voice = voice;
+      u.rate = 1.05;
+      speechSynthesis.speak(u);
+    } catch { /* Sprachausgabe nicht verfügbar */ }
+  }
+
+  phrase(key, ...args) { this.say(phrase(this.getSettings().speechLang, key, ...args)); }
+  dart(d) { this.say(dartPhrase(this.getSettings().speechLang, d)); }
+  turn(t, finished) { this.say(turnPhrase(this.getSettings().speechLang, t, finished)); }
+}

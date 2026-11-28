@@ -9,6 +9,8 @@ import { calibrate } from './calibration.js';
 import { FusionCollector } from './fusion.js';
 import { DeviceHub, CameraLink, OnlineMatch } from './net.js';
 import { ExternalApi } from './api.js';
+import { Speaker } from './speech.js';
+import { CommitManager } from './commit.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -25,6 +27,9 @@ const store = {
 
 const DEFAULT_SETTINGS = {
   speech: true,
+  speechLang: 'de',     // 'de' | 'en' – nur die Ansagen, die Oberfläche bleibt deutsch
+  commitDelay: true,    // Korrekturfenster vor dem Werten
+  commitSeconds: 5,
   fillMiss: true,
   sensitivity: 1,
   myName: '',
@@ -57,16 +62,7 @@ function toast(text, ms = 2500) {
   toast.timer = setTimeout(() => t.classList.remove('show'), ms);
 }
 
-function speak(text) {
-  if (!settings.speech || !('speechSynthesis' in window)) return;
-  try {
-    const u = new SpeechSynthesisUtterance(String(text));
-    u.lang = 'de-DE';
-    u.rate = 1.05;
-    speechSynthesis.cancel();
-    speechSynthesis.speak(u);
-  } catch { /* egal */ }
-}
+const speaker = new Speaker(() => settings);
 
 let wakeLock = null;
 async function keepAwake(on) {
@@ -161,6 +157,16 @@ const master = {
     this.clockOffset = new Map(); // camId → Uhrdifferenz (Kamera minus iPad) in ms
     this.lostCams = new Set();
     this.measure = new MeasureLog({ load: () => store.get('measure', null), save: (d) => store.set('measure', d) });
+    this.speaker = speaker;
+    this.commits = new CommitManager({
+      getDelayMs: () => (settings.commitDelay ? Math.min(30, Math.max(1, Number(settings.commitSeconds) || 5)) * 1000 : 0),
+      emit: (type, payload) => {
+        this.api.send(type, payload);
+        if (type === 'turn_completed') this.logApi(`gewertet: ${payload.bust ? 'Bust' : payload.score}${payload.corrected ? ' (korrigiert)' : ''}`);
+      },
+      onCountdown: (st) => this.renderCountdown(st),
+      onAdvance: () => this.advanceTurn(),
+    });
     this.api = new ExternalApi({
       getMatchId: () => (this.mode === 'detect' ? this.detectMatchId : this.game?.config.id) || null,
       onCommand: (cmd, via) => this.onApiCommand(cmd, via),
@@ -196,9 +202,12 @@ const master = {
         $$('.tab-body').forEach((x) => x.classList.toggle('active', x.dataset.tab === t.dataset.tab));
       };
     });
-    $('#btn-unc-ok').onclick = () => this.resolveUncertain('ok');
-    $('#btn-unc-bounce').onclick = () => this.resolveUncertain('bounce');
-    $('#btn-unc-fix').onclick = () => this.resolveUncertain('fix');
+    $('#uncertain-choices').onclick = (e) => {
+      const b = e.target.closest('[data-guess]');
+      if (b) this.resolveUnknown(b.dataset.guess);
+    };
+    $('#btn-commit-now').onclick = () => this.commits.commitNow(this.turnView());
+    $('#btn-commit-pause').onclick = () => this.commits.pause();
     $('#measure-active').onchange = (e) => {
       this.measure.setActive(e.target.checked, $('#measure-label').value.trim());
       toast(e.target.checked ? 'Messmodus an – jeder Dart wird protokolliert' : 'Messmodus aus');
@@ -281,40 +290,47 @@ const master = {
     const darts = sum.turn.darts;
     $$('#turn-darts .dart-box').forEach((b, i) => {
       const d = darts[i];
-      b.innerHTML = d
-        ? `${escapeHtml(d.name)}${d.uncertain ? '<sup>?</sup>' : ''}${Number.isFinite(d.confidence) ? `<em>${Math.round(d.confidence * 100)} %</em>` : d.corrected ? '<em>korrigiert</em>' : ''}`
-        : '–';
+      let sub = '';
+      if (d?.unknown) sub = '<em>nicht erkannt</em>';
+      else if (d?.deferred) sub = '<em>wartet</em>';
+      else if (d?.corrected) sub = '<em>eingetragen</em>';
+      else if (d && Number.isFinite(d.confidence)) sub = `<em>${Math.round(d.confidence * 100)} %</em>`;
+      b.innerHTML = d ? `${d.unknown ? '?' : escapeHtml(d.name)}${sub}` : '–';
       b.classList.toggle('filled', !!d);
-      b.classList.toggle('uncertain', !!d?.uncertain);
+      b.classList.toggle('uncertain', !!d?.unknown);
       b.classList.toggle('selected', this.selected === i);
     });
     $('#turn-total').textContent = sum.turn.score;
 
-    // Rückfrage bei unsicheren Darts
-    const ui = darts.findIndex((d) => d.uncertain);
+    // Nicht erkannter Dart: Auswahl anbieten, nie selbst entscheiden
+    const ui = darts.findIndex((d) => d.unknown);
     const bar = $('#uncertain-bar');
     if (ui >= 0 && this.canEditTurn()) {
       const d = darts[ui];
       bar.hidden = false;
       bar.dataset.index = ui;
-      $('#uncertain-text').textContent = `Dart ${ui + 1} unsicher: ${d.name} – ${(d.reasons || []).join(', ') || 'geringe Sicherheit'}${Number.isFinite(d.errMm) ? ` (±${d.errMm} mm)` : ''}`;
+      $('#uncertain-text').textContent = `Dart ${ui + 1}: Punkte nicht erkannt (${(d.reasons || []).join(', ') || 'unsicher'}). Bitte auswählen oder eingeben – es wird nichts geraten.`;
+      const guesses = [...new Set([...(d.guesses || []), 'Miss'])].slice(0, 5);
+      $('#uncertain-choices').innerHTML = guesses.map((g) => `<button class="btn small${g === 'Miss' ? ' ghost' : ''}" data-guess="${escapeHtml(g)}">${g === 'Miss' ? 'Daneben / abgeprallt (0)' : escapeHtml(g)}</button>`).join('')
+        + '<button class="btn small" data-guess="__fix">Anderes Feld …</button>';
     } else {
       bar.hidden = true;
     }
+    this.renderCountdown(this.commits.countdownState());
 
     const movedCams = [...this.cams.values()].filter((c) => c.moved);
     let msg = '';
     if (movedCams.length) msg = `⚠️ Kamera verschoben (${movedCams.map((c) => escapeHtml(c.name)).join(', ')}) – bitte neu kalibrieren. `;
     if (sum.finished) msg += `🏆 ${escapeHtml(sum.players[sum.winner].name)} gewinnt das Spiel!`;
     else if (sum.legOver) msg += `🎯 Leg an ${escapeHtml(sum.players[sum.current].name)} – „Weiter“ für das nächste Leg`;
-    else if (ui >= 0 && sum.turn.complete) msg += 'Bitte den unsicheren Dart prüfen, dann Darts ziehen';
+    else if (ui >= 0) msg += `Dart ${ui + 1} nicht erkannt – bitte eintragen, sonst geht es nicht weiter`;
     else if (sum.turn.bust) msg += '💥 Überworfen (Bust) – Darts ziehen';
     else if (sum.turn.complete) msg += 'Darts ziehen …';
     else if (this.mode === 'online' && sum.current !== this.myIndex) msg += `${escapeHtml(sum.players[sum.current]?.name || 'Gegner')} ist am Wurf`;
     $('#message').innerHTML = msg;
     $('#checkout').textContent = sum.checkout ? `Checkout: ${sum.checkout.join(' · ')}` : '';
 
-    this.board.setDarts(darts.map((d) => ({ ...d, point: d.point || centerOf(d.number, d.multiplier) })), this.selected);
+    this.board.setDarts(darts.map((d) => ({ ...d, uncertain: d.unknown, point: d.point || (d.unknown ? null : centerOf(d.number, d.multiplier)) })), this.selected);
 
     // Kameras
     const n = [...this.cams.values()].filter((c) => c.calibrated).length;
@@ -328,19 +344,68 @@ const master = {
     this.renderMeasure();
   },
 
+  /** Balken „Wertung in … s“ mit „Jetzt werten“ / „Anhalten“. */
+  renderCountdown(st) {
+    const bar = $('#commit-bar');
+    clearInterval(this.countdownTimer);
+    if (!st) { bar.hidden = true; return; }
+    bar.hidden = false;
+    const draw = () => {
+      const s = this.commits.countdownState();
+      if (!s) { bar.hidden = true; clearInterval(this.countdownTimer); return; }
+      $('#commit-text').textContent = s.paused
+        ? 'Wertung angehalten – prüfen, dann „Jetzt werten“'
+        : `Wertung in ${Math.ceil(s.remainingMs / 1000)} s – jetzt noch korrigieren`;
+      $('#commit-progress').style.width = `${s.paused ? 100 : (s.remainingMs / s.totalMs) * 100}%`;
+      $('#btn-commit-pause').hidden = s.paused;
+    };
+    draw();
+    if (!st.paused) this.countdownTimer = setInterval(draw, 200);
+  },
+
   canEditTurn() {
     return this.mode !== 'online' || this.game.state.turn.player === this.myIndex;
   },
 
   summary() {
     if (this.mode === 'detect') {
+      const t = this.detectTurn;
       return {
         config: settings.game, matchId: this.detectMatchId, players: [], current: 0, legNo: 1, finished: false, legOver: false, winner: null, checkout: null,
-        turn: { player: 0, darts: this.detectTurn, score: this.detectTurn.reduce((a, d) => a + d.score, 0), complete: this.detectTurn.length >= 3, bust: false },
+        turn: { seq: this.detectSeq, player: 0, darts: t, score: t.reduce((a, d) => a + (d.unknown ? 0 : d.score), 0), complete: t.length >= 3, bust: false, unknown: t.filter((d) => d.unknown).length },
       };
     }
     return this.game.summary();
   },
+
+  /** Sicht auf eine Aufnahme für die Wertung (siehe js/commit.js). */
+  turnView(sum = this.summary()) {
+    const t = sum.turn;
+    const key = `${sum.matchId}:${t.seq}`;
+    const detect = this.mode === 'detect';
+    const player = detect ? null : { id: t.player, name: sum.players[t.player]?.name };
+    const extra = [];
+    if (t.bust) extra.push(['bust_detected', { player, score: sum.players[t.player]?.score }]);
+    if (t.checkout) {
+      extra.push(['leg_completed', { winner: player, legNo: sum.legNo, legs: sum.players.map((p) => p.legs) }]);
+      if (sum.finished) extra.push(['match_completed', { winner: player, players: sum.players }]);
+    }
+    return {
+      key,
+      signature: t.darts.map((d) => d.name).join(',') + (t.bust ? '|bust' : '') + (t.checkout ? '|checkout' : ''),
+      complete: !!t.complete,
+      hasUnknown: t.darts.some((d) => d.unknown),
+      mine: detect || this.mode !== 'online' || t.player === this.myIndex,
+      dartKeys: t.darts.map((d, i) => this.dartKey(key, d, i)),
+      payload: {
+        player, score: t.score, bust: !!t.bust, checkout: !!t.checkout, darts: t.darts.map((d) => d.name),
+        remaining: detect ? null : sum.players[t.player]?.score, leg: sum.legNo,
+      },
+      extra,
+    };
+  },
+
+  dartKey(turnKey, d, i) { return d.rid || `${turnKey}:${i}`; },
 
   publishState() {
     const s = this.summary();
@@ -357,11 +422,12 @@ const master = {
   // ---------- Spiel ----------
   newLocalGame(cfg) {
     const { id, ...rest } = cfg; // jedes neue Spiel bekommt eine neue ID
+    this.commits?.reset();
     this.game = new X01Game(rest);
     this.selected = -1;
     this.detectTurn = [];
     this.detectMatchId = newId();
-    this.prevTurnCount = 0;
+    this.detectSeq = 1;
     this.api?.send('game_started', { config: this.game.config });
   },
 
@@ -414,9 +480,15 @@ const master = {
       this.render();
       return;
     }
-    // Manuelle Eingabe bei voller Aufnahme startet automatisch die nächste
+    // Ein offener, nicht erkannter Dart wird mit der nächsten Eingabe ausgefüllt
     const s = this.summary();
-    if (this.mode !== 'detect' && s.turn.complete && !s.finished && this.isMyTurn()) this.action({ kind: 'next' });
+    const unknownIdx = s.turn.darts.findIndex((d) => d.unknown);
+    if (unknownIdx >= 0 && this.canEditTurn()) {
+      this.action({ kind: 'correct', index: unknownIdx, n: segment.number, m: segment.multiplier, p: point });
+      return;
+    }
+    // Manuelle Eingabe bei voller Aufnahme startet automatisch die nächste
+    if (s.turn.complete && !s.finished && this.canEditTurn()) this.action({ kind: 'next' });
     this.addDart(segment, { point, source: 'manual' });
   },
 
@@ -429,25 +501,25 @@ const master = {
     return [...this.cams.values()].filter((c) => c.calibrated).length;
   },
 
-  /** Zentrale Stelle für jeden neuen Dart (Kamera, manuell, API). */
+  /**
+   * Zentrale Stelle für jeden neuen Dart (Kamera, manuell, API).
+   * segment = null und meta.unknown = true: Dart steckt, Feld aber nicht sicher → zählt nichts.
+   */
   addDart(segment, meta = {}) {
+    const rid = meta.rid || newId();
     if (this.mode === 'detect') {
       if (this.detectTurn.length >= 3) {
         if (meta.source === 'camera') return toast('Aufnahme voll – bitte Darts ziehen');
-        if (this.detectTurn.some((d) => d.uncertain)) return toast('Bitte zuerst den unsicheren Dart prüfen');
-        this.detectFinishTurn(); this.detectTurn = []; this.detectSent = false;
+        if (this.detectTurn.some((d) => d.unknown)) return toast('Bitte zuerst den nicht erkannten Dart eintragen');
+        this.detectAction({ kind: 'next' });
       }
-      const d = {
-        ...segment, point: meta.point, source: meta.source || 'manual', rid: meta.rid || newId(),
-        uncertain: !!meta.uncertain, reasons: meta.reasons, confidence: meta.confidence, errMm: meta.errMm,
-        method: meta.method, cams: meta.cams?.length,
-      };
+      const d = meta.unknown
+        ? { number: 0, multiplier: 0, score: 0, name: '?', unknown: true, guesses: meta.guesses, reasons: meta.reasons, point: meta.point, source: meta.source, rid, confidence: meta.confidence, errMm: meta.errMm }
+        : { ...segment, point: meta.point, source: meta.source || 'manual', rid, confidence: meta.confidence, errMm: meta.errMm, method: meta.method, cams: meta.cams?.length };
       const before = this.detectTurn.slice();
       this.detectTurn.push(d);
       this.measureDart(d, meta);
-      this.emitDartEvents(before, this.detectTurn, null);
-      if (this.detectTurn.length === 3) this.detectFinishTurn();
-      this.afterChange();
+      this.afterDetectChange(before);
       return;
     }
     if (!this.isMyTurn()) { toast('Der Gegner ist am Wurf'); return; }
@@ -455,83 +527,99 @@ const master = {
       if (meta.source === 'camera') toast('Aufnahme beendet – bitte Darts ziehen');
       return;
     }
-    this.action({
-      kind: 'dart', n: segment.number, m: segment.multiplier, p: meta.point, src: meta.source,
-      u: meta.uncertain ? 1 : 0, why: meta.reasons, rid: meta.rid || newId(),
-      c: meta.confidence, e: meta.errMm, mt: meta.method, k: meta.cams?.length, meta,
-    });
+    const common = { p: meta.point, src: meta.source, rid, c: meta.confidence, e: meta.errMm, k: meta.cams?.length, why: meta.reasons, meta };
+    if (meta.unknown) this.action({ kind: 'unknown', g: meta.guesses, ...common });
+    else this.action({ kind: 'dart', n: segment.number, m: segment.multiplier, mt: meta.method, ...common });
   },
 
   /** Messmodus: neuer Dart (erkannt oder von Hand nachgetragen). */
   measureDart(d, meta) {
     if (!this.measure.active) return;
     if (meta.source === 'camera') {
-      this.measure.detection(d.rid, { segment: d, point: d.point, cams: meta.cams, method: meta.method, refined: meta.refined, confidence: meta.confidence, errMm: meta.errMm, uncertain: meta.uncertain, reasons: meta.reasons, latencyMs: meta.latencyMs });
+      const predicted = d.unknown && d.point ? scoreAt(d.point.x, d.point.y) : d;
+      this.measure.detection(d.rid, { segment: predicted, point: d.point, cams: meta.cams, method: meta.method, refined: meta.refined, confidence: meta.confidence, errMm: meta.errMm, uncertain: !!meta.unknown, reasons: meta.reasons, latencyMs: meta.latencyMs });
     } else if (meta.source === 'manual' && this.activeCamCount() > 0) {
       this.measure.missed(d.rid, d, d.point, this.activeCamCount());
     }
   },
 
-  /** Nur-Erkennung: Aufnahme an die Schnittstelle melden (einmal pro Aufnahme, nur ohne offene Rückfragen). */
-  detectFinishTurn(corrected = false) {
-    if (!this.detectTurn.length || this.detectSent) return;
-    if (this.detectTurn.some((d) => d.uncertain)) return;
-    this.detectSent = true;
-    const total = this.detectTurn.reduce((a, d) => a + d.score, 0);
-    this.api.send('turn_completed', { player: null, score: total, bust: false, darts: this.detectTurn.map((d) => d.name), corrected });
-    this.logApi(`turn ${total}${corrected ? ' (korrigiert)' : ''}`);
-    if (!corrected) speak(total);
-  },
-
   /**
-   * Erzeugt die Dart-Ereignisse aus dem Vergleich zweier Stände derselben Aufnahme.
-   * So entstehen für lokale Spiele, Gastgeber und Gast (Online) dieselben Ereignisse.
+   * Erzeugt die Dart-Ereignisse aus dem Vergleich zweier Stände derselben Aufnahme,
+   * sagt Darts an und plant die Bestätigung nach dem Korrekturfenster.
    */
-  emitDartEvents(beforeDarts, afterDarts, player) {
+  emitDartEvents(beforeDarts, afterDarts, player, turnKey) {
     const payload = (d, i, extra = {}) => ({
       dartNumber: i + 1,
       player,
-      segment: { name: d.name, number: d.number, multiplier: d.multiplier, score: d.score },
+      segment: d.unknown ? null : { name: d.name, number: d.number, multiplier: d.multiplier, score: d.score },
       coordinates: d.point ? { x: +d.point.x.toFixed(1), y: +d.point.y.toFixed(1) } : null,
       confidence: Number.isFinite(d.confidence) ? d.confidence : null,
       errMm: Number.isFinite(d.errMm) ? d.errMm : null,
-      uncertain: !!d.uncertain,
+      uncertain: !!d.unknown,
+      candidates: d.unknown ? d.guesses || [] : [],
       reasons: d.reasons || [],
       source: d.source || 'manual',
       method: d.method || null,
       cams: d.cams || 0,
-      correctionStatus: d.corrected ? 'corrected' : d.confirmed ? 'confirmed' : 'none',
+      correctionStatus: d.corrected ? 'corrected' : 'none',
       ...extra,
     });
     afterDarts.forEach((d, i) => {
       const b = beforeDarts[i];
+      const k = this.dartKey(turnKey, d, i);
+      if (b && b.name === d.name) return;
+      const snap = payload(d, i);
       if (!b) {
-        this.api.send('dart_detected', payload(d, i));
-        if (!d.uncertain) this.api.send('dart_confirmed', payload(d, i, { confirmation: 'automatisch' }));
-        this.logApi(`dart ${d.name}${d.uncertain ? ' (unsicher)' : ''}${d.source ? ` (${d.source})` : ''}`);
-      } else if (b.name !== d.name) {
-        this.api.send('dart_corrected', payload(d, i, { previous: b.name }));
-        this.logApi(`korrigiert ${b.name} → ${d.name}`);
-      } else if (b.uncertain && !d.uncertain) {
-        this.api.send('dart_confirmed', payload(d, i, { confirmation: 'spieler' }));
+        this.api.send('dart_detected', snap);
+        this.logApi(`Dart ${d.unknown ? 'nicht erkannt' : d.name}${d.source ? ` (${d.source})` : ''}`);
+        this.speaker.dart(d);
+        if (!d.unknown) this.commits.dartValue(k, () => snap);
+        return;
       }
+      this.api.send('dart_corrected', payload(d, i, { previous: b.unknown ? null : b.name }));
+      this.logApi(`korrigiert ${b.name} → ${d.name}`);
+      this.speaker.dart(d);
+      if (d.unknown) this.commits.dartRevoked(k);
+      else this.commits.dartChanged(k, () => snap);
     });
     for (let i = afterDarts.length; i < beforeDarts.length; i++) {
       this.api.send('dart_removed', payload(beforeDarts[i], i));
+      this.commits.dartRevoked(this.dartKey(turnKey, beforeDarts[i], i));
     }
+  },
+
+  /** Nach jeder Änderung der laufenden Aufnahme: Wertung anstoßen und Gesamtpunkte ansagen. */
+  updateCommit(sum) {
+    const view = this.turnView(sum);
+    const r = this.commits.update(view);
+    const turnOver = sum.turn.complete || this.commits.advance; // vollständig oder bereits gezogen
+    if (turnOver && !view.hasUnknown && ['started', 'restarted', 'committed'].includes(r)) this.speaker.turn(sum.turn, sum.finished);
+    if (r === 'blocked') this.speaker.phrase('enterDart');
+  },
+
+  /** Weiter zur nächsten Aufnahme, nachdem gewertet wurde (vom Korrekturfenster ausgelöst). */
+  advanceTurn() {
+    if (this.mode === 'detect') this.detectAction({ kind: 'next' });
+    else this.action({ kind: 'next' });
   },
 
   /**
    * Führt eine Spielaktion aus. Im Online-Spiel als Gast wird sie an den Host geschickt.
-   * @param {{kind:'dart'|'next'|'undo'|'correct'|'confirm'|'flag', n?, m?, p?, index?}} a
+   * @param {{kind:'dart'|'unknown'|'next'|'undo'|'correct'|'flag', n?, m?, p?, index?}} a
    */
   action(a, from = 'me') {
     if (from === 'me' && this.mode !== 'detect') this.measureAction(a);
     if (this.mode === 'detect') return this.detectAction(a);
 
-    if (a.kind === 'next' && from === 'me' && this.canEditTurn()) {
-      // „Weiter“ trotz offener Rückfrage = Spieler übernimmt die angezeigten Werte
-      for (const i of this.game.uncertainDarts()) this.action({ kind: 'confirm', index: i });
+    if (a.kind === 'next' && from === 'me' && !this.game.state.legOver) {
+      const view = this.turnView();
+      if (view.hasUnknown) {
+        toast('Erst den nicht erkannten Dart eintragen – es wird nichts geraten', 4000);
+        this.speaker.phrase('enterDart');
+        return;
+      }
+      // „Weiter“ heißt: Werte stimmen → sofort werten (Korrekturfenster überspringen)
+      if (view.mine) this.commits.commitNow(view, { advance: false });
     }
 
     if (this.mode === 'online' && this.online?.role === 'guest' && from === 'me') {
@@ -549,11 +637,11 @@ const master = {
     const before = this.game.summary();
     const g = this.game;
     let ok = false;
+    const cams = a.k ? Array(a.k).fill(0) : undefined;
     if (a.kind === 'dart') {
-      ok = g.dart(seg(a.n, a.m), {
-        point: a.p, source: a.src, uncertain: !!a.u, reasons: a.why, rid: a.rid,
-        confidence: a.c, errMm: a.e, method: a.mt, cams: a.k ? Array(a.k).fill(0) : undefined,
-      });
+      ok = g.dart(seg(a.n, a.m), { point: a.p, source: a.src, reasons: a.why, rid: a.rid, confidence: a.c, errMm: a.e, method: a.mt, cams });
+    } else if (a.kind === 'unknown') {
+      ok = g.unknownDart({ guesses: a.g, reasons: a.why, point: a.p, rid: a.rid, source: a.src, confidence: a.c, errMm: a.e, cams });
     } else if (a.kind === 'next') {
       ok = g.next();
     } else if (a.kind === 'undo') {
@@ -561,8 +649,6 @@ const master = {
       ok = g.undo();
     } else if (a.kind === 'correct') {
       ok = g.correct(a.index, seg(a.n, a.m), a.p);
-    } else if (a.kind === 'confirm') {
-      ok = g.confirm(a.index);
     } else if (a.kind === 'flag') {
       ok = g.flag(a.index, String(a.reason || 'unsicher').slice(0, 40));
     }
@@ -576,16 +662,16 @@ const master = {
     if (!this.measure.active || !this.game) return;
     const g = this.game;
     const turn = g.state.turn;
-    if (a.kind === 'dart' && g.canThrow() && this.isMyTurn()) {
-      this.measureDart({ ...seg(a.n, a.m), rid: a.rid, point: a.p }, { ...(a.meta || {}), source: a.src });
+    if ((a.kind === 'dart' || a.kind === 'unknown') && g.canThrow() && this.isMyTurn()) {
+      const d = a.kind === 'unknown' ? { unknown: true, rid: a.rid, point: a.p, name: '?' } : { ...seg(a.n, a.m), rid: a.rid, point: a.p };
+      this.measureDart(d, { ...(a.meta || {}), source: a.src });
     } else if (a.kind === 'correct') {
-      const rid = g.dartAction(a.index)?.rid;
-      if (rid && a.bounce) this.measure.bounced(rid);
+      const act = g.dartAction(a.index);
+      const rid = act?.rid;
+      const bounce = a.n === 0 && (act?.why || []).includes('abgeprallt?');
+      if (rid && bounce) this.measure.bounced(rid);
       else if (rid) this.measure.correction(rid, seg(a.n, a.m), a.p);
       else if (a.index === turn.darts.length && this.activeCamCount()) this.measure.missed(newId(), seg(a.n, a.m), a.p, this.activeCamCount());
-    } else if (a.kind === 'confirm') {
-      const rid = g.dartAction(a.index)?.rid;
-      if (rid) this.measure.confirm(rid);
     } else if (a.kind === 'undo') {
       const last = g.actions.at(-1);
       if (last?.type === 'dart' && last.rid && last.src === 'camera') this.measure.deleted(last.rid);
@@ -598,64 +684,62 @@ const master = {
     if (a.kind === 'undo' && t.length) {
       const d = t.pop();
       if (d.source === 'camera') this.measure.deleted(d.rid);
-      this.detectSent = false;
     }
     if (a.kind === 'next') {
-      t.forEach((d) => { if (d.uncertain) { d.uncertain = false; d.confirmed = true; this.measure.confirm(d.rid); } });
-      this.emitDartEvents(before, t, null);
-      this.detectFinishTurn();
-      this.detectTurn = []; this.detectSent = false; this.resetCameras(false);
+      const view = this.turnView();
+      if (view.hasUnknown) {
+        toast('Erst den nicht erkannten Dart eintragen – es wird nichts geraten', 4000);
+        this.speaker.phrase('enterDart');
+        return;
+      }
+      if (t.length) this.commits.commitNow(view, { advance: false });
+      this.detectTurn = [];
+      this.detectSeq++;
+      this.resetCameras(false);
       this.afterChange();
       return;
     }
     if (a.kind === 'correct') {
       const old = t[a.index];
+      const s = seg(a.n, a.m);
       if (old) {
-        if (a.bounce) this.measure.bounced(old.rid); else this.measure.correction(old.rid, seg(a.n, a.m), a.p);
-        t[a.index] = { ...old, ...seg(a.n, a.m), uncertain: false, corrected: true };
+        const bounce = a.n === 0 && (old.reasons || []).includes('abgeprallt?');
+        if (bounce) this.measure.bounced(old.rid); else this.measure.correction(old.rid, s, a.p);
+        t[a.index] = { ...old, ...s, unknown: false, guesses: undefined, corrected: true, point: a.p || (old.unknown ? old.point : undefined) };
       } else if (a.index === t.length && t.length < 3) {
-        const s = seg(a.n, a.m);
         if (this.activeCamCount()) this.measure.missed(newId(), s, a.p, this.activeCamCount());
         t.push({ ...s, point: a.p, source: 'manual', rid: newId() });
       }
     }
-    if (a.kind === 'confirm' && t[a.index]?.uncertain) {
-      t[a.index] = { ...t[a.index], uncertain: false, confirmed: true };
-      this.measure.confirm(t[a.index].rid);
+    if (a.kind === 'flag' && t[a.index] && !t[a.index].unknown) {
+      const old = t[a.index];
+      t[a.index] = { ...old, number: 0, multiplier: 0, score: 0, name: '?', unknown: true, guesses: [old.name, 'Miss'], reasons: [...new Set([...(old.reasons || []), a.reason])] };
     }
-    if (a.kind === 'flag' && t[a.index]) {
-      t[a.index] = { ...t[a.index], uncertain: true, confirmed: false, reasons: [...new Set([...(t[a.index].reasons || []), a.reason])] };
-    }
-    this.emitDartEvents(before, t, null);
-    if (this.detectSent && a.kind === 'correct') { this.detectSent = false; this.detectFinishTurn(true); }
-    else if (t.length === 3) this.detectFinishTurn();
+    this.afterDetectChange(before);
+  },
+
+  afterDetectChange(before) {
+    const sum = this.summary();
+    this.emitDartEvents(before, this.detectTurn, null, this.turnView(sum).key);
+    this.updateCommit(sum);
     this.afterChange();
   },
 
-  /** Ansagen und Schnittstellen-Ereignisse aus dem Vergleich vorher/nachher. */
+  /** Ansagen, Ereignisse und Wertung aus dem Vergleich vorher/nachher. */
   afterGameChange(before) {
     const after = this.game.summary();
-    const turns = this.game.state.turns;
-    const playerInfo = (i) => (after.players[i] ? { id: i, name: after.players[i].name } : null);
-    const sameTurn = before.current === after.current && before.legNo === after.legNo && before.turn.player === after.turn.player
-      && !(before.turn.complete && !after.turn.complete && after.turn.darts.length === 0 && before.turn.darts.length > 0);
-    if (sameTurn) this.emitDartEvents(before.turn.darts, after.turn.darts, playerInfo(after.turn.player));
-    if (after.turn.bust && !before.turn.bust) this.api.send('bust_detected', { player: playerInfo(after.turn.player), score: after.players[after.turn.player].score });
-    if (turns.length > (this.prevTurnCount ?? turns.length)) {
-      for (const t of turns.slice(this.prevTurnCount)) {
-        const p = after.players[t.player];
-        this.api.send('turn_completed', { player: playerInfo(t.player), score: t.score, bust: t.bust, checkout: t.checkout, darts: t.darts, remaining: p.score, leg: t.leg });
-        this.logApi(`Aufnahme ${p.name}: ${t.bust ? 'Bust' : t.score}`);
-      }
+    const playerInfo = (sum, i) => (sum.players[i] ? { id: i, name: sum.players[i].name } : null);
+    const sameTurn = before.turn.seq === after.turn.seq;
+    if (sameTurn) {
+      this.emitDartEvents(before.turn.darts, after.turn.darts, playerInfo(after, after.turn.player), this.turnView(after).key);
+    } else {
+      // Aufnahme verlassen: noch nicht gewertete (z. B. die des Online-Gegners) jetzt werten
+      this.commits.turnLeft(this.turnView(before));
+      if (after.turn.darts.length) this.emitDartEvents([], after.turn.darts, playerInfo(after, after.turn.player), this.turnView(after).key);
     }
-    this.prevTurnCount = turns.length;
-    const tb = before.turn, ta = after.turn;
-    if (ta.checkout && !tb.checkout) {
-      speak('Leg gewonnen!');
-      this.api.send('leg_completed', { winner: playerInfo(after.current), legNo: after.legNo, legs: after.players.map((p) => p.legs) });
-      if (after.finished) this.api.send('match_completed', { winner: playerInfo(after.winner), players: after.players });
-    } else if (ta.bust && !tb.bust) speak('Überworfen');
-    else if (sameTurn && ta.complete && !tb.complete && !ta.darts.some((d) => d.uncertain)) speak(ta.score === 0 ? 'Keine Punkte' : ta.score);
+    const view = this.turnView(after);
+    if (view.mine) this.updateCommit(after);
+    else if (sameTurn && after.turn.complete && !before.turn.complete && !view.hasUnknown) this.speaker.turn(after.turn, after.finished);
     if (!sameTurn) { this.selected = -1; this.resetCameras(false); }
     this.afterChange();
   },
@@ -676,7 +760,7 @@ const master = {
         if (cam && !cam.moved) {
           cam.moved = true;
           toast(`${cam.name}: Kamera wurde bewegt – bitte neu kalibrieren`, 5000);
-          speak('Kamera bewegt. Bitte neu kalibrieren.');
+          this.speaker.phrase('cameraMoved');
           this.api.send('camera_moved', { camera: { id: ev.camId, name: cam.name }, pixels: ev.pixels });
           this.render();
         }
@@ -695,26 +779,31 @@ const master = {
   },
 
   onFusedDart(res, dets) {
-    const s = scoreAt(res.point.x, res.point.y);
     // Latenz: erste Bewegung vor dem Wurf (Kamerauhr → iPad-Uhr umgerechnet) bis jetzt
     const starts = dets.map((d) => (d.motionAt ? d.motionAt - (this.clockOffset.get(d.camId) || 0) : NaN)).filter(Number.isFinite);
     const latencyMs = starts.length ? Date.now() - Math.min(...starts) : NaN;
-    this.addDart(s, {
+    const meta = {
       point: res.point, source: 'camera', cams: res.cams, method: res.method, rid: newId(),
-      uncertain: res.uncertain, reasons: res.reasons, confidence: res.confidence, errMm: res.errMm,
+      reasons: res.reasons, confidence: res.confidence, errMm: res.errMm,
       refined: dets.some((d) => d.refined), latencyMs,
-    });
+    };
+    // Nicht sicher → kein Wert. Der Dart belegt nur seinen Platz, bis der Spieler ihn einträgt.
+    if (res.uncertain) this.addDart(null, { ...meta, unknown: true, guesses: res.candidates });
+    else this.addDart(scoreAt(res.point.x, res.point.y), meta);
   },
 
-  /** Ein Dart ist verschwunden, bevor gezogen wurde → möglicher Abpraller. */
+  /** Ein Dart ist verschwunden, bevor gezogen wurde → möglicher Abpraller: Wert zurücknehmen. */
   onRemoval(ev) {
     if (!ev.at) return;
     const s = this.summary();
-    if (s.turn.complete || s.legOver || !this.canEditTurn()) return;
+    if (s.turn.complete && !s.turn.darts.length) return;
+    if (s.legOver || !this.canEditTurn()) return;
     const darts = this.mode === 'detect' ? this.detectTurn : this.game.state.turn.darts;
+    // während des Ziehens (Aufnahme vollständig und gewertet) ist das normal
+    if (s.turn.complete && this.commits.isCommitted(this.turnView(s))) return;
     let best = -1, bd = 30;
     darts.forEach((d, i) => {
-      if (!d.point || d.source !== 'camera') return;
+      if (!d.point || d.source !== 'camera' || d.unknown) return;
       const dist = Math.hypot(d.point.x - ev.at.x, d.point.y - ev.at.y);
       if (dist < bd) { bd = dist; best = i; }
     });
@@ -730,31 +819,36 @@ const master = {
     this.fusion.flush();
     this.api.send('takeout_detected', {});
     this.logApi('Darts gezogen');
-    const s = this.summary();
-    if (s.turn.darts.some((d) => d.uncertain)) {
-      // nie automatisch weiter, solange ein Dart unsicher ist
+    const sum = this.summary();
+    const view = this.turnView(sum);
+    if (this.mode !== 'detect') {
+      const st = this.game.state;
+      if (!this.isMyTurn() && !st.legOver) return;
+      if (!st.turn.darts.length && !st.legOver) return; // nichts geworfen
+      if (!st.turn.complete && !st.legOver && !settings.fillMiss) { this.resetCameras(false); return; }
+    } else if (!this.detectTurn.length) return;
+    const r = this.commits.requestAdvance(view);
+    if (r === 'blocked') {
       this.resetCameras(false);
-      toast('Erst den unsicheren Dart prüfen – dann „Weiter“', 4000);
-      return;
+      toast('Dart nicht erkannt – bitte eintragen, dann geht es weiter', 4000);
+      this.speaker.phrase('enterDart');
+    } else if (r === 'started' && !sum.turn.complete) {
+      this.speaker.turn(sum.turn, sum.finished); // Aufnahme mit weniger als 3 Darts
     }
-    if (this.mode === 'detect') { this.action({ kind: 'next' }); return; }
-    const st = this.game.state;
-    if (!this.isMyTurn() && !st.legOver) return;
-    if (!st.turn.darts.length && !st.legOver) return; // nichts geworfen
-    if (!st.turn.complete && !st.legOver && !settings.fillMiss) { this.resetCameras(false); return; }
-    this.action({ kind: 'next' });
+    this.render();
   },
 
-  resolveUncertain(kind) {
+  resolveUnknown(guess) {
     const i = Number($('#uncertain-bar').dataset.index);
     if (!Number.isInteger(i)) return;
-    if (kind === 'ok') this.action({ kind: 'confirm', index: i });
-    if (kind === 'bounce') this.action({ kind: 'correct', index: i, n: 0, m: 0, bounce: true });
-    if (kind === 'fix') {
+    if (guess === '__fix') {
       this.selected = i;
       this.render();
       toast(`Dart ${i + 1}: Tippe auf die richtige Stelle der Scheibe oder „Eingabe“`);
+      return;
     }
+    const s = parseSegment(guess);
+    if (s) this.action({ kind: 'correct', index: i, n: s.number, m: s.multiplier });
   },
 
   // ---------- Messmodus ----------
@@ -764,7 +858,7 @@ const master = {
     const st = m.stats();
     const rows = [
       ['Darts gesamt', 'darts', ''], ['Erkennungsrate', 'erkennungsrate', ' %'], ['Feldgenauigkeit (sicher gewertet)', 'feldgenauigkeitSicher', ' %'],
-      ['Falsch, obwohl sicher', 'falschSicher', ''], ['Rückfragen (unsicher)', 'unsicherQuote', ' %'], ['… davon doch richtig', 'unsicherAberRichtig', ' %'],
+      ['Falsch, obwohl sicher', 'falschSicher', ''], ['Nicht erkannt (Rückfrage)', 'unsicherQuote', ' %'], ['… Vermutung wäre richtig gewesen', 'unsicherAberRichtig', ' %'],
       ['Fehlalarme', 'fehlalarme', ''], ['Abpraller', 'abpraller', ''], ['Median Spitzenfehler', 'medianSpitzenfehlerMm', ' mm'], ['Median Latenz', 'medianLatenzMs', ' ms'],
     ];
     const cols = Object.keys(st);
@@ -942,7 +1036,7 @@ const master = {
     $('#chip-online').hidden = false;
     $('#chip-online').classList.add('ok');
     $('#online-status').innerHTML = `Verbunden mit <b>${escapeHtml(remoteName)}</b> · du bist ${role === 'host' ? 'Gastgeber' : 'Gast'}`;
-    speak(`Verbunden mit ${remoteName}`);
+    speaker.phrase('connected', remoteName);
     if (role === 'host') {
       const cfg = { ...settings.game, players: [settings.myName || 'Spieler 1', remoteName] };
       this.newLocalGame(cfg);
@@ -1005,7 +1099,7 @@ const master = {
         break;
       }
       case 'next': this.action({ kind: 'next' }); break;
-      case 'confirm': if (Number.isInteger(cmd.index)) this.action({ kind: 'confirm', index: cmd.index }); break;
+      case 'commit': this.commits.commitNow(this.turnView()); break;
       case 'undo': this.action({ kind: 'undo' }); break;
       case 'correct': {
         const s = parseSegment(cmd.segment);
@@ -1206,6 +1300,9 @@ const keypad = {
 function openSettings() {
   const f = $('#form-settings');
   f.speech.checked = settings.speech;
+  f.speechLang.value = settings.speechLang;
+  f.commitDelay.checked = settings.commitDelay;
+  f.commitSeconds.value = settings.commitSeconds;
   f.fillMiss.checked = settings.fillMiss;
   f.sensitivity.value = settings.sensitivity;
   f.peerHost.value = settings.peerHost;
@@ -1215,6 +1312,9 @@ function openSettings() {
   dlg.onclose = () => {
     if (dlg.returnValue !== 'ok') return;
     settings.speech = f.speech.checked;
+    settings.speechLang = f.speechLang.value === 'en' ? 'en' : 'de';
+    settings.commitDelay = f.commitDelay.checked;
+    settings.commitSeconds = Math.min(30, Math.max(1, Math.round(Number(f.commitSeconds.value) || 5)));
     settings.fillMiss = f.fillMiss.checked;
     settings.sensitivity = Number(f.sensitivity.value);
     settings.peerHost = f.peerHost.value.trim();
@@ -1247,21 +1347,21 @@ function deviceLabel() {
 /** Prüft Aktionen des Online-Gegners, bevor der Gastgeber sie anwendet. */
 function sanitizeRemoteAction(a) {
   if (!a || typeof a !== 'object') return null;
-  if (!['dart', 'next', 'undo', 'correct', 'confirm', 'flag'].includes(a.kind)) return null;
+  if (!['dart', 'unknown', 'next', 'undo', 'correct', 'flag'].includes(a.kind)) return null;
   const out = { kind: a.kind };
   if (a.kind === 'dart' || a.kind === 'correct') {
     const validSeg = (a.n === 25 && (a.m === 1 || a.m === 2)) || (a.n === 0 && a.m === 0) || (Number.isInteger(a.n) && a.n >= 1 && a.n <= 20 && [1, 2, 3].includes(a.m));
     if (!validSeg) return null;
     out.n = a.n; out.m = a.m;
   }
-  if (['correct', 'confirm', 'flag'].includes(a.kind)) {
+  if (['correct', 'flag'].includes(a.kind)) {
     if (!Number.isInteger(a.index) || a.index < 0 || a.index > 2) return null;
     out.index = a.index;
   }
   if (a.p && Number.isFinite(a.p.x) && Number.isFinite(a.p.y)) out.p = { x: +a.p.x, y: +a.p.y };
-  if (a.kind === 'dart') {
+  if (a.kind === 'unknown' && Array.isArray(a.g)) out.g = a.g.slice(0, 5).map((x) => String(x).slice(0, 8));
+  if (a.kind === 'dart' || a.kind === 'unknown') {
     out.src = a.src === 'camera' ? 'camera' : 'manual';
-    out.u = a.u ? 1 : 0;
     if (Array.isArray(a.why)) out.why = a.why.slice(0, 4).map((x) => String(x).slice(0, 40));
     if (typeof a.rid === 'string') out.rid = a.rid.slice(0, 64);
     for (const k of ['c', 'e', 'k']) if (Number.isFinite(a[k])) out[k] = a[k];

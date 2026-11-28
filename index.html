@@ -69,11 +69,15 @@
           <div class="turn-total"><span id="turn-total">0</span><small>Aufnahme</small></div>
         </div>
         <div class="uncertain-bar" id="uncertain-bar" hidden>
-          <div id="uncertain-text">Dart unsicher</div>
-          <div class="row wrap">
-            <button class="btn small primary" id="btn-unc-ok">✓ Passt</button>
-            <button class="btn small" id="btn-unc-fix">Korrigieren</button>
-            <button class="btn small ghost" id="btn-unc-bounce">Abgeprallt (0)</button>
+          <div id="uncertain-text">Punkte nicht erkannt</div>
+          <div class="row wrap" id="uncertain-choices"></div>
+        </div>
+        <div class="commit-bar" id="commit-bar" hidden>
+          <div class="commit-progress"><i id="commit-progress"></i></div>
+          <div class="commit-row">
+            <span id="commit-text">Wertung in 5 s</span>
+            <button class="btn small ghost" id="btn-commit-pause">Anhalten</button>
+            <button class="btn small primary" id="btn-commit-now">Jetzt werten</button>
           </div>
         </div>
         <div class="checkout" id="checkout"></div>
@@ -253,7 +257,13 @@
   <dialog id="dlg-settings" class="dlg">
     <form method="dialog" id="form-settings">
       <h3>Einstellungen</h3>
-      <label class="check"><input type="checkbox" name="speech"> Ansage der Punkte (Sprachausgabe)</label>
+      <label class="check"><input type="checkbox" name="speech"> Punkte ansagen (Sprachausgabe)</label>
+      <label class="field">Sprache der Ansagen
+        <select name="speechLang"><option value="de">Deutsch</option><option value="en">English</option></select>
+      </label>
+      <label class="check"><input type="checkbox" name="commitDelay"> Korrekturzeit vor dem Werten</label>
+      <label class="field">Korrekturzeit in Sekunden <input type="number" name="commitSeconds" min="1" max="30" step="1"></label>
+      <p class="muted small">Jeder Wurf wird sofort angesagt, aber erst nach der Korrekturzeit an andere Apps gemeldet und die nächste Aufnahme freigegeben. In dieser Zeit kann korrigiert werden. Ist die Funktion aus, wird sofort gewertet. Nicht sicher erkannte Darts werden nie gewertet – sie müssen eingetragen werden.</p>
       <label class="check"><input type="checkbox" name="fillMiss"> Beim Ziehen fehlende Darts als 0 werten</label>
       <label class="field">Empfindlichkeit der eigenen Kamera <input type="range" name="sensitivity" min="0.5" max="2" step="0.1"></label>
       <details>

@@ -225,3 +225,11 @@ table.measure td:first-child, table.measure th:first-child { text-align: left; w
   .master { padding: 10px; gap: 10px; }
   .panel { padding: 12px; }
 }
+
+/* ---------- Korrekturfenster ---------- */
+.commit-bar { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); }
+.commit-progress { height: 6px; border-radius: 3px; background: var(--bg); overflow: hidden; margin-bottom: 8px; }
+.commit-progress i { display: block; height: 100%; width: 100%; background: var(--accent); transition: width .2s linear; }
+.commit-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.commit-row span { flex: 1; min-width: 160px; }
+#uncertain-choices .btn { min-width: 64px; }

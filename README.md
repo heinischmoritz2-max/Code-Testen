@@ -18,10 +18,16 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
 * **Kamera-Erkennung** auf jedem Gerät: erkennt neue Darts per Vorher/Nachher-Vergleich, findet die
   **Spitze** (nicht Barrel oder Flight) und rechnet sie über eine Kalibrierung (Homographie) auf die Scheibe um.
   Zweistufig: grob in kleiner Auflösung, dann fein in voller Kameraauflösung um die Spitze.
-* **Rückfrage statt Raten:** Jeder Dart bekommt Sicherheit und Messunsicherheit (± mm). Liegt die Spitze
-  näher am Draht als die Messunsicherheit, sind die Kameras uneinig oder ist der Dart herausgefallen,
-  fragt die App nach (*Passt* / *Korrigieren* / *Abgeprallt*). Unsichere Darts werden nicht automatisch
-  weitergegeben, und beim Ziehen geht es erst weiter, wenn geklärt ist.
+* **Nichts raten:** Ist sich das System nicht sicher (Spitze zu nah am Draht im Verhältnis zur
+  Messunsicherheit, Kameras uneinig, Dart herausgefallen, Kamera verschoben), wird **kein Wert**
+  genommen. Der Dart erscheint als „?“, die Ansage lautet „Punkte nicht erkannt“ / „Score not
+  identified“, und es werden mögliche Felder zur Auswahl angeboten. Bis der Spieler eingetragen hat,
+  wird nichts gewertet und es geht nicht weiter – auch nicht beim Ziehen.
+* **Ansagen auf Deutsch oder Englisch:** jeder Dart („Triple 20“, „Doppel 16“ / „Double 16“), die
+  Aufnahme („100“, „Überworfen“ / „Bust“, „Leg gewonnen“ / „Game shot“) und Hinweise.
+* **Korrekturzeit vor dem Werten** (Standard 5 s, einstellbar 1–30 s, abschaltbar): Die Punkte werden
+  sofort angesagt, aber erst danach gewertet – also an andere Apps gemeldet und zur nächsten Aufnahme
+  geschaltet. Jede Korrektur startet die Zeit neu; *Anhalten* und *Jetzt werten* sind jederzeit möglich.
 * **Robust gegen Belichtungsänderungen** der iOS-Kamera (Helligkeitsausgleich) und Warnung, wenn eine
   **Kamera verrutscht** ist.
 * **Messmodus** mit Kennzahlen (Erkennungsrate, Feldgenauigkeit, Spitzenfehler in mm, Fehlalarme,
@@ -108,6 +114,20 @@ Tab **Online**: Namen eintragen, dann
 Jede Seite zählt ihre eigenen Würfe mit der eigenen Kamera; der Spielstand wird synchronisiert,
 und das Kamerabild wird live zum Gegner übertragen, damit beide die Würfe sehen. Gespielt wird
 immer abwechselnd – Würfe außerhalb des eigenen Zugs werden ignoriert.
+
+### Einstellungen (⚙︎)
+
+| Einstellung | Standard | Wirkung |
+|---|---|---|
+| Punkte ansagen | an | Sprachausgabe für jeden Dart und jede Aufnahme |
+| Sprache der Ansagen | Deutsch | Deutsch oder English – betrifft nur die Ansagen |
+| Korrekturzeit vor dem Werten | an, 5 s | Wartezeit bis zur Wertung; aus = sofort werten |
+| Beim Ziehen fehlende Darts als 0 werten | an | weniger als 3 erkannte Darts beim Ziehen = Rest daneben |
+
+**Sprache der Oberfläche:** Die Oberfläche ist deutsch. Englisch bleiben bewusst: übliche Dart-Begriffe
+(Bull, Checkout, Double/Master/Single Out, Straight In, Leg, Bust), die Feldkürzel (S20, D16, T20, Miss)
+sowie alle Namen der Schnittstelle (Ereignisse wie `turn_completed`, Felder, Befehle) – eine Übersetzung
+würde die Anbindung anderer Programme brechen.
 
 ## 5. Schnittstelle & Bridge
 
@@ -205,6 +225,8 @@ Aufbau:
 | `js/fusion.js` | Zusammenführen mehrerer Kameras, Bewertung „sicher/unsicher“ |
 | `js/game.js` | X01-Logik, Statistik, Checkout-Wege, unsichere/bestätigte Darts |
 | `js/measure.js` | Messmodus: Protokoll und Kennzahlen |
+| `js/commit.js` | Wertung mit Korrekturzeit (nie mit nicht erkanntem Dart) |
+| `js/speech.js` | Ansagen Deutsch/Englisch |
 | `js/net.js` | Gerätekopplung und Online-Spiele (WebRTC) |
 | `js/api.js` | Schnittstelle (WebSocket, Webhook, postMessage) |
 | `bridge/` | Bridge-Server und Userscript |

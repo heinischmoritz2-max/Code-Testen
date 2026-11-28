@@ -135,3 +135,44 @@ test('Unsicherheit: Draht-Nähe und Kamera-Uneinigkeit', () => {
   assert.ok(fuseDetections([a, far]).reasons.includes('Kameras uneinig'));
   assert.ok(wireDistance(0, -103) > 3.9);
 });
+
+test('Nicht erkannter Dart zählt nichts, blockiert Weiter, wird nach Eintragen korrekt gewertet', () => {
+  const g = new X01Game({ startScore: 60, players: ['A', 'B'] });
+  g.dart(parseSegment('S20'));
+  assert.ok(g.unknownDart({ guesses: ['S20', 'S1'], reasons: ['nahe am Draht'] }));
+  assert.equal(g.state.players[0].score, 40, 'unbekannter Dart zählt 0');
+  // Ein späterer D20 darf KEIN Checkout auslösen, solange Dart 2 unbekannt ist
+  g.dart(parseSegment('D20'));
+  assert.equal(g.state.legOver, false);
+  assert.equal(g.state.players[0].score, 40);
+  assert.equal(g.checkoutHint(), null);
+  assert.equal(g.next(), false, 'Weiter blockiert');
+  assert.deepEqual(g.unknownDarts(), [1]);
+  // Spieler trägt ein: S20 → jetzt 60-20-20 = 20, D20 wäre Bust
+  g.correct(1, parseSegment('S20'));
+  assert.ok(g.state.turn.bust);
+  assert.equal(g.state.players[0].score, 60);
+  // stattdessen war es Daneben → D20 checkt 40 aus
+  g.correct(1, parseSegment('Miss'));
+  assert.ok(g.state.legOver);
+  assert.equal(g.dartAction(1).orig.unknown, true);
+});
+
+test('Möglicher Abpraller nimmt dem Dart den Wert', () => {
+  const g = new X01Game({ players: ['A'] });
+  g.dart(parseSegment('T20'), { rid: 'x' });
+  g.flag(0, 'abgeprallt?');
+  assert.equal(g.state.players[0].score, 501);
+  assert.deepEqual(g.state.turn.darts[0].guesses, ['T20', 'Miss']);
+  g.correct(0, parseSegment('T20'));
+  assert.equal(g.state.players[0].score, 441);
+});
+
+import { candidates } from '../js/fusion.js';
+test('Kandidaten für unsichere Darts', () => {
+  const a = { camId: 'a', tip: { x: 0, y: -107.5 }, tail: { x: 0, y: -60 }, confidence: 0.8, errMm: 1 };
+  const r = fuseDetections([a]);
+  assert.ok(r.uncertain);
+  assert.equal(r.candidates[0], 'S20');
+  assert.ok(r.candidates.includes('T20'));
+});

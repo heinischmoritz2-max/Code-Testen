@@ -51,12 +51,12 @@ oder eigene Online-Plattformen anbinden.
 |---|---|---|
 | `hello` | Verbindung aufgebaut | `{ app, protocol }` |
 | `game_started` | neues Spiel | `{ config }` |
-| `dart_detected` | ein Dart wurde erkannt oder eingetragen – **auch unsichere** | Dart-Objekt (s. u.) |
-| `dart_confirmed` | Wert steht fest: sofort bei sicheren Darts (`confirmation: "automatisch"`), bei unsicheren erst nach Bestätigung durch den Spieler (`"spieler"`) | Dart-Objekt |
-| `dart_corrected` | Spieler hat einen Dart korrigiert | Dart-Objekt + `previous` |
+| `dart_detected` | ein Dart wurde erkannt oder eingetragen (vorläufig). Bei **nicht sicher erkannten** Darts ist `segment` = `null`, `uncertain` = `true` und `candidates` nennt mögliche Felder | Dart-Objekt (s. u.) |
+| `dart_confirmed` | Wert steht fest – **erst nach Ablauf der Korrekturzeit** (Standard 5 s, abschaltbar; jede Korrektur startet sie neu). Für nicht erkannte Darts kommt es erst, nachdem der Spieler den Wert eingetragen hat | Dart-Objekt |
+| `dart_corrected` | Spieler hat einen Dart korrigiert oder einen nicht erkannten Dart eingetragen (`previous` = `null`) | Dart-Objekt + `previous` |
 | `dart_removed` | Dart zurückgenommen | Dart-Objekt |
-| `turn_completed` | Aufnahme abgeschlossen (nur ohne offene Rückfragen) | `{ player, score, bust, checkout, darts:["T20","T20","S1"], remaining, leg }` |
-| `bust_detected` | überworfen | `{ player, score }` |
+| `turn_completed` | Aufnahme **gewertet**: nach der Korrekturzeit bzw. sofort bei „Weiter“/„Jetzt werten“. **Nie**, solange ein Dart nicht erkannt ist. `corrected: true`, wenn eine bereits gewertete Aufnahme nachträglich geändert wurde | `{ player, score, bust, checkout, darts:["T20","T20","S1"], remaining, leg, corrected }` |
+| `bust_detected` | überworfen (zusammen mit der Wertung) | `{ player, score }` |
 | `score_updated` | nach jeder Änderung: kompletter Spielstand | siehe unten |
 | `leg_completed` | Leg gewonnen | `{ winner, legNo, legs }` |
 | `set_completed` | *(reserviert – Sets sind noch nicht umgesetzt)* | – |
@@ -87,8 +87,10 @@ oder eigene Online-Plattformen anbinden.
 
 * `coordinates`: Millimeter auf der Scheibe (Mittelpunkt 0/0, x nach rechts, y nach unten, 20 oben).
 * `confidence`: 0–1, Formqualität der Erkennung. `errMm`: geschätzte Messunsicherheit der Spitze.
-* `uncertain`/`reasons`: z. B. `"nahe am Draht"`, `"Kameras uneinig"`, `"abgeprallt?"`, `"Kamera verschoben"`.
-  **Unsichere Darts sollten nicht weiterverarbeitet werden, bevor `dart_confirmed` oder `dart_corrected` kommt.**
+* `uncertain`/`reasons`/`candidates`: Ist sich DartCam nicht sicher (z. B. `"nahe am Draht"`, `"Kameras uneinig"`,
+  `"abgeprallt?"`, `"Kamera verschoben"`), wird **kein Wert** gemeldet (`segment: null`) – DartCam rät nie.
+  `candidates` sind nur Vorschläge für die Anzeige, keine Wertung.
+* **Endgültig sind nur `dart_confirmed` und `turn_completed`.** `dart_detected` ist vorläufig (Korrekturzeit).
 * `method`: `single` (1 Kamera), `average` (2 Kameras einig), `intersection` (Schnitt der Dart-Achsen), `best` (Kameras uneinig).
 * `correctionStatus`: `none`, `confirmed`, `corrected`.
 * Bei Online-Spielen kommen auch die Darts des Gegners (mit dessen `player`).
@@ -119,7 +121,7 @@ Per WebSocket als JSON-Nachricht, per Bridge als `POST /api/command`:
 { "cmd": "dart", "number": 20, "multiplier": 3 }
 { "cmd": "next" }
 { "cmd": "undo" }
-{ "cmd": "confirm", "index": 0 }
+{ "cmd": "commit" }                      // Korrekturzeit überspringen („Jetzt werten“)
 { "cmd": "correct", "index": 1, "segment": "D16" }
 { "cmd": "newGame", "config": { "startScore": 301, "outMode": "double", "players": ["Anna","Ben"] } }
 { "cmd": "setMode", "mode": "detect" }

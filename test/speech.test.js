@@ -1,0 +1,19 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { dartPhrase, turnPhrase, phrase } from '../js/speech.js';
+import { parseSegment } from '../js/board.js';
+
+test('Ansagen Deutsch und Englisch', () => {
+  assert.equal(dartPhrase('de', parseSegment('T20')), 'Triple 20');
+  assert.equal(dartPhrase('de', parseSegment('D16')), 'Doppel 16');
+  assert.equal(dartPhrase('en', parseSegment('D16')), 'Double 16');
+  assert.equal(dartPhrase('en', parseSegment('Bull')), 'Bullseye');
+  assert.equal(dartPhrase('de', parseSegment('Miss')), 'Daneben');
+  assert.equal(dartPhrase('en', { unknown: true }), 'Score not identified');
+  assert.equal(dartPhrase('de', { unknown: true }), 'Punkte nicht erkannt');
+  assert.equal(turnPhrase('de', { score: 180 }), '180');
+  assert.equal(turnPhrase('en', { score: 0 }), 'No score');
+  assert.equal(turnPhrase('en', { bust: true }), 'Bust');
+  assert.equal(turnPhrase('de', { checkout: true }, true), 'Spiel gewonnen');
+  assert.equal(phrase('en', 'connected', 'Ben'), 'Connected to Ben');
+});
