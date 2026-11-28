@@ -58,15 +58,17 @@ export function liveAverages(game, i) {
   };
 }
 
-/** Zahl für die Anzeige: eine Nachkommastelle mit Komma, „–“ wenn nicht berechenbar. */
-export function fmtAvg(v, lang = 'de') {
-  if (v == null || !Number.isFinite(v)) return '–';
-  const s = v.toFixed(1);
-  return lang === 'de' ? s.replace('.', ',') : s;
+/** Zahl für die Anzeige: immer eine Nachkommastelle mit Punkt (z. B. 100.5), „–“ wenn nicht berechenbar. */
+export function fmtAvg(v) {
+  if (v == null || !Number.isFinite(Number(v))) return '–';
+  return Number(v).toFixed(1);
 }
 
-/** Zahl für die Sprachausgabe: „54,3“, aber „100“ statt „100,0“. */
+/**
+ * Zahl für die Sprachausgabe: „100“ statt „100.0“. Für deutsche Ansagen mit Komma,
+ * damit die Sprachausgabe „vierundfünfzig Komma drei“ sagt (ein Punkt wird je nach Stimme falsch gelesen).
+ */
 export function speakAvg(v, lang = 'de') {
-  const s = fmtAvg(v, lang);
-  return s.replace(/[.,]0$/, '');
+  const s = fmtAvg(v).replace(/\.0$/, '');
+  return lang === 'de' ? s.replace('.', ',') : s;
 }

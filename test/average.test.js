@@ -9,8 +9,9 @@ test('Rechner: Schnitt und benötigte Darts', () => {
   assert.equal(threeDartAvg(0, 0), null);
   assert.equal(dartsNeeded(501, 60), 26);
   assert.equal(dartsNeeded(501, 100.2), 15);
-  assert.equal(fmtAvg(83.5), '83,5');
-  assert.equal(fmtAvg(83.5, 'en'), '83.5');
+  assert.equal(fmtAvg(83.5), '83.5');
+  assert.equal(fmtAvg(100), '100.0');
+  assert.equal(fmtAvg(54.25), '54.3');
   assert.equal(fmtAvg(null), '–');
 });
 

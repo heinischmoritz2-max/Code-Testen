@@ -1028,7 +1028,7 @@ const master = {
     const res = b.result;
     const cur = b.current;
     const best = res?.decided ? res.winner : null;
-    const fmt = (d) => (Number.isFinite(d) ? `${d.toFixed(1).replace('.', ',')} mm` : 'daneben');
+    const fmt = (d) => (Number.isFinite(d) ? `${d.toFixed(1)} mm` : 'daneben');
     $('#bulloff-list').innerHTML = b.order.map((i) => {
       const p = this.participants[i];
       const th = b.throws.get(i);
@@ -1039,7 +1039,7 @@ const master = {
     st.className = 'bulloff-status';
     if (res?.decided) {
       st.classList.add('win');
-      st.textContent = `🎯 ${this.participants[res.winner].name} beginnt${res.margin != null && Number.isFinite(res.margin) ? ` (${res.margin.toFixed(1).replace('.', ',')} mm näher)` : ''}`;
+      st.textContent = `🎯 ${this.participants[res.winner].name} beginnt${res.margin != null && Number.isFinite(res.margin) ? ` (${res.margin.toFixed(1)} mm näher)` : ''}`;
     } else if (res) {
       st.classList.add('tie');
       st.textContent = `${res.reason} – ${res.tie.map((i) => this.participants[i].name).join(' und ')} werfen neu (umgekehrte Reihenfolge). Darts ziehen oder „Neu werfen“.`;
@@ -1303,13 +1303,13 @@ const master = {
     $('#pl-table').innerHTML = '<tr><th>Spieler</th><th>Spiele</th><th>Siege</th><th>Average</th><th>First 9</th><th>180er</th><th>Höchstes Checkout</th><th>Checkout-%</th><th></th></tr>'
       + (list.map((p) => {
         const s = this.playerStore.summary(p.id);
-        return `<tr><td><a href="#" data-pl="show" data-id="${p.id}">${escapeHtml(p.name)}</a></td><td>${s.matches}</td><td>${s.wins}</td><td>${s.average || '–'}</td><td>${s.first9 || '–'}</td><td>${s.s180}</td><td>${s.highestCheckout || '–'}</td><td>${s.checkoutPct ?? '–'}</td>
+        return `<tr><td><a href="#" data-pl="show" data-id="${p.id}">${escapeHtml(p.name)}</a></td><td>${s.matches}</td><td>${s.wins}</td><td>${s.darts ? fmtAvg(s.average) : '–'}</td><td>${s.first9Darts ? fmtAvg(s.first9) : '–'}</td><td>${s.s180}</td><td>${s.highestCheckout || '–'}</td><td>${s.checkoutPct != null ? fmtAvg(s.checkoutPct) + ' %' : '–'}</td>
           <td><button type="button" class="btn small ghost" data-pl="rename" data-id="${p.id}">Umbenennen</button> <button type="button" class="btn small ghost" data-pl="delete" data-id="${p.id}">Löschen</button></td></tr>`;
       }).join('') || '<tr><td colspan="9" class="muted">Noch keine Spieler angelegt.</td></tr>');
     const modeName = (h) => `${h.startScore} ${h.outMode === 'double' ? 'DO' : h.outMode === 'master' ? 'MO' : 'SO'}${h.legsToWin > 1 ? ` · First to ${h.legsToWin}` : ''}`;
     $('#pl-history').innerHTML = '<tr><th>Datum</th><th>Modus</th><th>Spieler (Average, Legs)</th><th>Sieger</th></tr>'
       + (this.playerStore.history.slice(0, 30).map((h) => `<tr><td>${new Date(h.date).toLocaleDateString('de-DE')} ${new Date(h.date).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</td><td>${modeName(h)}</td>
-        <td>${h.players.map((p) => `${escapeHtml(p.name)} (${p.average}, ${p.legs})`).join(' · ')}</td><td>${escapeHtml(h.players[h.winner]?.name || '–')}</td></tr>`).join('')
+        <td>${h.players.map((p) => `${escapeHtml(p.name)} (${fmtAvg(p.average)}, ${p.legs})`).join(' · ')}</td><td>${escapeHtml(h.players[h.winner]?.name || '–')}</td></tr>`).join('')
         || '<tr><td colspan="4" class="muted">Noch keine abgeschlossenen Spiele.</td></tr>');
   },
 
@@ -1341,7 +1341,7 @@ const master = {
         const d = $('#pl-detail');
         d.hidden = false;
         d.innerHTML = `<h4>${escapeHtml(s.name)}</h4>
-          <p class="small">Spiele ${s.matches} · Siege ${s.wins}${s.winRate != null ? ` (${s.winRate} %)` : ''} · Legs gewonnen ${s.legsWon} · Average ${s.average} · bester Spiel-Average ${s.bestAverage} · First 9 ${s.first9} · 180er ${s.s180} · 140+ ${s.s140} · 100+ ${s.s100} · Höchstes Checkout ${s.highestCheckout || '–'} · Checkout-% ${s.checkoutPct ?? '–'} (${s.checkouts}/${s.dartsAtDouble} Darts aufs Finish)</p>`;
+          <p class="small">Spiele ${s.matches} · Siege ${s.wins}${s.winRate != null ? ` (${s.winRate} %)` : ''} · Legs gewonnen ${s.legsWon} · Average ${fmtAvg(s.average)} · bester Spiel-Average ${fmtAvg(s.bestAverage)} · First 9 ${fmtAvg(s.first9)} · 180er ${s.s180} · 140+ ${s.s140} · 100+ ${s.s100} · Höchstes Checkout ${s.highestCheckout || '–'} · Checkout-% ${s.checkoutPct != null ? fmtAvg(s.checkoutPct) + ' %' : '–'} (${s.checkouts}/${s.dartsAtDouble} Darts aufs Finish)</p>`;
         return;
       }
       this.renderPlayers();
@@ -1913,7 +1913,7 @@ function sanitizeRemoteAction(a) {
 /** Kennzahlen einheitlich formatieren (Averages und Quoten mit einer Nachkommastelle). */
 function fmtStat(key, v) {
   if (v == null || v === '') return '–';
-  if (['average', 'first9', 'checkoutPct', 'bestAverage'].includes(key)) return Number(v).toFixed(1).replace('.', ',') + (key === 'checkoutPct' ? ' %' : '');
+  if (['average', 'first9', 'checkoutPct', 'bestAverage'].includes(key)) return Number(v).toFixed(1) + (key === 'checkoutPct' ? ' %' : '');
   return String(v);
 }
 
