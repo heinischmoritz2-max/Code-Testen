@@ -50,7 +50,7 @@ oder eigene Online-Plattformen anbinden.
 | `type` | Wann | `payload` |
 |---|---|---|
 | `hello` | Verbindung aufgebaut | `{ app, protocol }` |
-| `game_started` | neues Spiel | `{ config, participants? }` (`participants`: `{name, profileId?, bot?}` je Platz) |
+| `game_started` | neues Spiel oder nach Neuladen fortgesetztes Spiel | `{ config, participants?, resumed? }` (`participants`: `{name, profileId?, bot?}` je Platz; `resumed: true` = gespeichertes Spiel wird fortgesetzt, `config.id` bleibt gleich) |
 | `bull_throw` | Wurf beim Ausbullen | `{ player, distanceMm, source }` (`distanceMm` = `null` bei daneben) |
 | `bull_decided` | Ausbullen entschieden | `{ winner, manual }` |
 | `dart_detected` | ein Dart wurde erkannt oder eingetragen (vorläufig). Bei **nicht sicher erkannten** Darts ist `segment` = `null`, `uncertain` = `true` und `candidates` nennt mögliche Felder | Dart-Objekt (s. u.) |

@@ -18,6 +18,8 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
+/* Datei-Auswahl: nicht display:none, sonst öffnet älteres iOS den Dialog per Skript nicht */
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); opacity: 0; pointer-events: none; }
 html, body { margin: 0; height: 100%; }
 body {
   background: var(--bg);

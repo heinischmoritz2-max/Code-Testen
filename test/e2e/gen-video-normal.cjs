@@ -5,7 +5,8 @@ const W = 640, H = 480, FPS = 15;
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage();
   await p.setContent('<canvas id=c width=640 height=480></canvas>');
-  const frames = await p.evaluate(({ W, H, FPS }) => {
+  const single = process.argv[3] === 'einzeln'; // Darts einzeln ziehen (kleine Hand, keine große Verdeckung)
+  const frames = await p.evaluate(({ W, H, FPS, single }) => {
     const c = document.getElementById('c'); const ctx = c.getContext('2d');
     const S = 1.2, SY = 0.8, CX = 320, CY = 240;
     const SEG = [20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
@@ -43,9 +44,19 @@ const W = 640, H = 480, FPS = 15;
     const hold = (k, n, hand=false) => { for (let i=0;i<n;i++){ scene(k, hand); grab(); } };
     hold(0, 45);
     for (let k = 1; k <= 3; k++) { hold(k-1, 2, true); hold(k, 40); }
-    hold(3, 8, true); hold(0, 60);
+    if (!single) { hold(3, 8, true); hold(0, 60); return out; }
+    // Ziehen Dart für Dart: kleine Hand am jeweiligen Dart, dazwischen ruhige Bilder
+    const sceneSet = (list, handAt) => { board(); for (const i of list) dart(...darts[i]); if (handAt) { ctx.fillStyle = '#d9a07a'; ctx.fillRect(handAt[0] - 25, handAt[1] - 25, 50, 50); } noise(); };
+    const toPx = (i) => { const [tx, ty] = toImg(darts[i][0], darts[i][1]); return [tx + darts[i][2] * 0.6, ty + darts[i][3] * 0.6]; };
+    let left = [0, 1, 2];
+    for (const i of [2, 0, 1]) {
+      for (let n = 0; n < 4; n++) { sceneSet(left, toPx(i)); grab(); }
+      left = left.filter((x) => x !== i);
+      for (let n = 0; n < 25; n++) { sceneSet(left); grab(); }
+    }
+    for (let n = 0; n < 40; n++) { sceneSet([]); grab(); }
     return out;
-  }, { W, H, FPS });
+  }, { W, H, FPS, single });
   const fd = fs.openSync(process.argv[2], 'w');
   fs.writeSync(fd, `YUV4MPEG2 W${W} H${H} F${FPS}:1 Ip A1:1 C420jpeg\n`);
   for (const f of frames) { fs.writeSync(fd, 'FRAME\n'); fs.writeSync(fd, Buffer.from(f, 'base64')); }

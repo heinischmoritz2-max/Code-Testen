@@ -17,6 +17,9 @@ node test/e2e/bulloff.cjs /tmp/dartcam-e2e          # Ausbullen per Kamera
 node test/e2e/zaehler-bot.cjs /tmp/dartcam-e2e      # Spieler anlegen, Ausbullen per Tippen, Spiel gegen Profi-Bot
 node test/e2e/around-the-clock.cjs                  # Around the Clock gegen den Bot, Statistik, Profil
 node test/e2e/cricket-heatmap-sicherung.cjs /tmp/dartcam-e2e   # Cricket gegen Bot, Heatmap, Sicherung speichern/laden
+node test/e2e/gen-video-normal.cjs /tmp/dartcam-e2e/board-einzeln.y4m einzeln   # Darts einzeln ziehen (kleine Hand)
+node test/e2e/weiter-vor-ziehen.cjs /tmp/dartcam-e2e board-einzeln.y4m           # „Weiter“ vor dem Ziehen → kein Phantom-Dart
+node test/e2e/weiter-vor-ziehen.cjs /tmp/dartcam-e2e                             # dasselbe mit dem normalen Video
 ```
 
 Erwartet:

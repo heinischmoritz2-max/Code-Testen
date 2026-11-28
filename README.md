@@ -154,6 +154,15 @@ Die Kalibrierung wird pro Gerät gespeichert. Nur wenn ein Gerät verschoben wur
   (Wurden weniger Darts erkannt, zählen die fehlenden als 0 – in den Einstellungen abschaltbar.)
 * **Falsch erkannt?** Auf das Dart-Feld (1–3) tippen und dann auf die richtige Stelle der Scheibe
   oder auf *Eingabe*. **Rückgängig** nimmt den letzten Dart zurück, **Weiter** beendet die Aufnahme.
+* **Weiter gedrückt, bevor gezogen wurde?** Kein Problem: Bis die Scheibe leer ist (höchstens ca. 8 s,
+  jedes erkannte Ziehen verlängert um 4 s) zählen Kamera-Treffer nicht für den nächsten Spieler –
+  eine beim Ziehen kurz ruhende Hand wird so nicht zum „Dart“.
+* **Ohne Kamera** (nur Antippen/Tastenfeld): Nach dem dritten Dart schaltet DartKamm nach dem
+  Korrekturfenster selbst zum nächsten Spieler (am Leg-Ende wartet es auf *Weiter*).
+* **Neu geladen?** Safari lädt Seiten im Hintergrund gern neu. Ein laufendes lokales Spiel wird
+  ständig auf dem Gerät gesichert und beim nächsten Öffnen fortgesetzt (bis 12 Stunden).
+* Startet die Kamera mit Darts in der Scheibe, erkennt DartKamm das Ziehen anhand des Kalibrierbilds
+  und zählt es nicht als Wurf.
 * Vom iPhone aus gehen *Weiter* und *Rückgängig* ebenfalls; es zeigt außerdem den Spielstand.
 
 ### Online
@@ -165,7 +174,10 @@ Tab **Online**: Namen eintragen, dann
 
 Jede Seite zählt ihre eigenen Würfe mit der eigenen Kamera; der Spielstand wird synchronisiert,
 und das Kamerabild wird live zum Gegner übertragen, damit beide die Würfe sehen. Gespielt wird
-immer abwechselnd – Würfe außerhalb des eigenen Zugs werden ignoriert.
+immer abwechselnd – Würfe außerhalb des eigenen Zugs werden ignoriert. Das Schnellspiel bringt nur
+Spieler mit denselben Regeln zusammen (Modus, Startpunktzahl, In/Out bzw. Variante). Antwortet der
+Gegner 15 s lang nicht (App geschlossen, Netz weg), gilt die Verbindung als getrennt und das lokale
+Spiel kommt zurück.
 
 ### Einstellungen (⚙︎)
 
@@ -247,6 +259,28 @@ Erkennung inkl. Feinstufe, Helligkeitsausgleich, Abpraller- und Bewegungserkennu
 bewertung und Rückfrage, Fusion zweier Kameras, X01-Spiel, Online privat/Schnellspiel mit Video und
 Chat, Gerätekopplung iPhone↔iPad mit Uhrabgleich, Schnittstelle v2 mit Deduplizierung und Nachsenden,
 Bridge, Messmodus.
+
+**Zweite Prüfung (28.11.2026)** – gefunden, im Test nachgestellt und behoben:
+
+| Fehler | Behebung | Test |
+|---|---|---|
+| Darts einzeln gezogen, nachdem *Weiter* gedrückt war → bis zu 3 „nicht erkannte“ Phantom-Darts beim nächsten Spieler | keine neue Referenz mehr bei Spielerwechsel; Kamera-Treffer zählen nicht, solange gezogen wird | Browser: `weiter-vor-ziehen.cjs` mit Video „einzeln“ (vorher 3 Phantom-Darts, jetzt 0) |
+| Kamera startet mit Darts in der Scheibe → Ziehen wurde als Dart gewertet | Vergleich mit dem Kalibrierbild | Unit (schlug vorher fehl) |
+| Langsamer Lichtwechsel konnte einen Dart verschlucken | Vergleichsbild wird bei ruhiger, leerer Scheibe nachgeführt | Unit (schlug vorher fehl) |
+| Online-Gegner verschwindet ohne Abmelden → Gastgeber wartete endlos (> 60 s gemessen) | Lebenszeichen alle 3 s, nach 15 s getrennt | Browser: Trennung nach 15,5 s erkannt |
+| Neues Online-Spiel überschrieb die Spielerliste der lokalen Spiele | nur Regeln übernehmen | Browser |
+| Nach Verbindungsabbruch passten Spieler und Teilnehmer (Bot/Profil) nicht zusammen | lokales Spiel wird sauber wiederhergestellt | Browser |
+| Neuladen der Seite → laufendes Spiel verloren | Spielstand wird laufend gesichert und fortgesetzt | Browser (auch während der Bot wirft) |
+| Schnellspiel brachte z. B. Cricket- und 501-Spieler zusammen | Lobby je Regelwerk | – |
+| „Weiter“-Wunsch konnte in die nächste Aufnahme rutschen; Rückgängig über die Aufnahmegrenze meldete eine falsche Wertung | an die Aufnahme gebunden; nur vorwärts werten | Unit |
+| Summen-Aufnahme ließ sich als Einzeldart „korrigieren“ | gesperrt, Hinweis „Rückgängig“ | Unit |
+| Online-Gast: Tipp bei voller Aufnahme ging verloren bzw. hätte den Gegner getroffen | Hinweis statt Weiterschalten | Browser |
+| Stechen beim Ausbullen nur zwischen Bots blieb hängen | Bots werfen selbst neu | Browser |
+| Kamera: zwei Analyse-Schleifen nach Neustart, ungültige gespeicherte Kamera, Drehen des Geräts, von iOS beendete Kamera | eine Schleife; Standardkamera; Hinweis „neu kalibrieren“; automatischer Neustart | nur Code-Prüfung – braucht ein echtes iPhone/iPad |
+| iOS: Ansagen der Kamera blieben stumm, bis einmal per Tippen gesprochen wurde | Sprachausgabe beim ersten Antippen freigeschaltet | nur Code-Prüfung – braucht ein echtes iPhone/iPad |
+| Sicherung/Messdaten auf iPhone/iPad (Home-Bildschirm-App) | Teilen-Menü („In Dateien sichern“), sonst Download | Download im Browser getestet; Teilen-Menü braucht ein echtes Gerät |
+| Speicher voll wurde still ignoriert | einmalige Warnung | – |
+| Ohne Kamera musste nach jeder Aufnahme *Weiter* gedrückt werden | automatisch nach dem Korrekturfenster | Browser |
 
 **Noch nicht umgesetzt / offen:**
 

@@ -94,6 +94,22 @@ export class Speaker {
     } catch { /* Sprachausgabe nicht verfügbar */ }
   }
 
+  /**
+   * iOS/Safari: Sprachausgabe erst nach einer Ansage aus einer Berührung heraus möglich.
+   * Beim ersten Antippen eine stumme Ansage starten. @returns {boolean} erledigt
+   */
+  unlock() {
+    if (this.unlocked) return true;
+    if (!this.available) return true;
+    try {
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      speechSynthesis.speak(u);
+      this.unlocked = true;
+    } catch { /* nicht verfügbar */ }
+    return true;
+  }
+
   phrase(key, ...args) { this.say(phrase(this.getSettings().speechLang, key, ...args)); }
   dart(d) { this.say(dartPhrase(this.getSettings().speechLang, d)); }
   turn(t, finished) { this.say(turnPhrase(this.getSettings().speechLang, t, finished)); }

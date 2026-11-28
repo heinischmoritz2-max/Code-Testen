@@ -210,3 +210,31 @@ test('Langsamer Lichtwechsel (Schatten wandert) verschluckt keinen Dart', () => 
   assert.equal(ev.length, 1, 'Dart wird erkannt');
   assert.ok(Math.hypot(ev[0].tip.x * W - 40, ev[0].tip.y * H - 80) < 3);
 });
+
+test('Darts schon beim Kamerastart in der Scheibe: Ziehen erzeugt keinen Phantom-Dart', () => {
+  const empty = background(5);
+  const withDarts = empty.slice();
+  drawDart(withDarts, { x: 70, y: 50 }, { x: 40, y: 20 });
+  drawDart(withDarts, { x: 100, y: 70 }, { x: 140, y: 80 });
+  const det = new DartDetector(W, H);
+  det.setCalibrationReference(boxBlur(empty, W, H)); // Kalibrierbild der leeren Scheibe
+  feed(det, withDarts);                              // Start mit zwei Darts im Bild
+  const hand = withDarts.slice(); hand.fill(30, W * 10, W * 90); feed(det, hand, 2);
+  const after = feed(det, empty);
+  assert.ok(!after.some((e) => e.type === 'dart'), JSON.stringify(after));
+  assert.ok(after.some((e) => e.type === 'takeout'));
+  // danach wird ein echter Dart wieder normal erkannt
+  const img = empty.slice(); drawDart(img, { x: 85, y: 30 }, { x: 95, y: 5 });
+  feed(det, hand, 1);
+  assert.equal(feed(det, img).filter((e) => e.type === 'dart').length, 1);
+});
+
+test('Mit Kalibrierbild wird ein neuer Dart weiterhin erkannt', () => {
+  const empty = background(6);
+  const det = new DartDetector(W, H);
+  det.setCalibrationReference(boxBlur(empty, W, H));
+  feed(det, empty);
+  const img = empty.slice(); drawDart(img, { x: 70, y: 50 }, { x: 40, y: 20 });
+  const hand = empty.slice(); hand.fill(30, W * 10, W * 90); feed(det, hand, 2);
+  assert.equal(feed(det, img).filter((e) => e.type === 'dart').length, 1);
+});

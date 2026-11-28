@@ -181,6 +181,8 @@ export class CameraLink extends Emitter {
  * Events: status(text), connected({role, remoteName}), message(msg), closed(reason), remoteStream(stream)
  * role 'host' = verwaltet den Spielstand, 'guest' = sendet Aktionen an den Host.
  */
+const HEARTBEAT_TIMEOUT_MS = 15000;
+
 export class OnlineMatch extends Emitter {
   constructor(settings, { name }) {
     super();
@@ -272,10 +274,11 @@ export class OnlineMatch extends Emitter {
     return new Promise((resolve) => {
       const conn = this.peer.connect(remoteId, { reliable: true });
       let done = false;
-      const finish = (ok) => { if (!done) { done = true; clearTimeout(t); resolve(ok); } };
-      const t = setTimeout(() => { conn.close(); finish(false); }, timeout);
+      const peer = this.peer;
       const onErr = (err) => { if (err.type === 'peer-unavailable') finish(false); };
-      this.peer.on('error', onErr);
+      const finish = (ok) => { if (!done) { done = true; clearTimeout(t); peer.off?.('error', onErr); resolve(ok); } };
+      const t = setTimeout(() => { conn.close(); finish(false); }, timeout);
+      peer.on('error', onErr);
       conn.on('open', () => {
         conn.send({ t: 'hello', name: this.name, app: 'dartcam', v: 1 });
       });
@@ -289,6 +292,20 @@ export class OnlineMatch extends Emitter {
 
   bindConn(conn, helloMsg) {
     this.conn = conn;
+    // Lebenszeichen: Schließt der Gegner die App oder verliert das Netz, merkt WebRTC das oft erst
+    // nach Minuten. Wer selbst Lebenszeichen schickt, gilt nach 15 s Stille als getrennt.
+    let lastSeen = Date.now(), peerBeats = false;
+    clearInterval(this.hbTimer);
+    this.hbTimer = setInterval(() => {
+      if (this.conn !== conn) { clearInterval(this.hbTimer); return; }
+      if (conn.open) conn.send({ t: 'hb' });
+      if (peerBeats && Date.now() - lastSeen > HEARTBEAT_TIMEOUT_MS) {
+        clearInterval(this.hbTimer);
+        this.conn = null;
+        try { conn.close(); } catch { /* egal */ }
+        this.emit('closed', 'Verbindung zum Gegner verloren (keine Antwort)');
+      }
+    }, 3000);
     const ready = (hello) => {
       this.remoteName = hello.name || 'Gegner';
       this.emit('connected', { role: this.role, remoteName: this.remoteName });
@@ -296,6 +313,8 @@ export class OnlineMatch extends Emitter {
     };
     conn.on('data', (msg) => {
       if (!msg || typeof msg !== 'object') return;
+      lastSeen = Date.now();
+      if (msg.t === 'hb') { peerBeats = true; return; }
       if (msg.t === 'hello') {
         if (this.role === 'host') { conn.send({ t: 'hello', name: this.name, app: 'dartcam', v: 1 }); ready(msg); }
         return;
@@ -323,6 +342,7 @@ export class OnlineMatch extends Emitter {
 
   close() {
     this.cancelled = true;
+    clearInterval(this.hbTimer);
     try { this.conn?.close(); } catch { /* egal */ }
     this.peer?.destroy();
     this.conn = null;

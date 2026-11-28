@@ -3,7 +3,8 @@
 
 export const BACKUP_FORMAT = 'dartcam-backup-v1';
 // Gerätebezogene Schlüssel, die beim Einspielen nie überschrieben werden
-const DEVICE_KEYS = new Set(['deviceId']);
+// (deviceId = Kennung dieses Geräts, match = hier gerade laufendes Spiel)
+const DEVICE_KEYS = new Set(['deviceId', 'match']);
 
 /** @param {Record<string, any>} data alle Einträge (Schlüssel ohne Präfix „dartcam.“, Werte bereits geparst) */
 export function createBackup(data, meta = {}) {

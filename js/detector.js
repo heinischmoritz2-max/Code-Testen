@@ -258,6 +258,20 @@ export class DartDetector {
       };
     }
 
+    // Scheibe nähert sich dem Kalibrierbild (leere Scheibe) an: Ein Dart, der schon beim Start
+    // im Bild steckte, wurde gezogen. Das ist kein neuer Dart (sonst „Phantom-Dart“).
+    if (this.dartsSinceEmpty === 0 && this.calibRef) {
+      const offCal = medianOffset(gray, this.calibRef, mask);
+      let back = 0;
+      for (let i = 0; i < gray.length; i++) if (changed[i] && Math.abs(gray[i] - this.calibRef[i] - offCal) <= t) back++;
+      if (back / count > 0.55) {
+        this.ref.set(gray);
+        this.empty.set(gray);
+        if (this.countDiff(gray, this.calibRef, offCal) < this.minPixels) return this.checkMovement(gray) || { type: 'takeout' };
+        return { type: 'reset', reason: 'Dart aus dem Startbild gezogen – Referenz angepasst' };
+      }
+    }
+
     const blob = analyzeBlob(changed, w, h, this.opt.minComponent);
     this.ref.set(gray);
     if (!blob) return null;

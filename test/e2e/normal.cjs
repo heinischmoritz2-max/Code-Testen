@@ -23,10 +23,12 @@ const WebSocket = require('../../bridge/node_modules/ws');
   while (Date.now() - t0 < 23000) {
     const s = await p.evaluate(() => { const g = window.dartcam.master.game; return JSON.stringify({ cur: g.state.turn.darts.map(d=>d.unknown ? '?'+JSON.stringify(d.guesses) : d.name), turns: g.state.turns.map(t=>t.darts.join(',')+'='+t.score), bar: document.querySelector('#commit-bar').hidden ? '' : document.querySelector('#commit-text').textContent }); });
     if (s !== last) { console.log(((Date.now()-t0)/1000).toFixed(1)+'s '+s); last = s; }
-    if (!globalThis.picked && s.includes('S12') && Date.now() - t0 > 14000) {
-      globalThis.picked = true;
-      await p.click('#uncertain-choices [data-guess="D12"]');
-      console.log(((Date.now()-t0)/1000).toFixed(1) + 's → D12 ausgewählt');
+    // Nach dem Ziehen: jeden nicht erkannten Dart mit dem richtigen Feld auflösen (T20, dann D12)
+    if (Date.now() - t0 > 14000) {
+      for (const want of ['T20', 'D12']) {
+        const btn = p.locator(`#uncertain-bar:not([hidden]) #uncertain-choices [data-guess="${want}"]`);
+        if (await btn.count()) { await btn.click(); console.log(((Date.now()-t0)/1000).toFixed(1) + `s → ${want} ausgewählt`); break; }
+      }
     }
     if (!shot && s.includes('Wertung in')) { shot = true; await p.evaluate(() => window.scrollTo(0,0)); await p.screenshot({ path: dir + '/countdown.png' }); }
     await p.waitForTimeout(250);

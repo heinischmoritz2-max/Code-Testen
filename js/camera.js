@@ -67,6 +67,7 @@ export class CameraNode {
       throw new Error('Kamera nicht verfügbar. Die App muss über HTTPS geöffnet werden (Safari).');
     }
     this.stop();
+    this.usedFallback = false;
     const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
     const fallback = { facingMode: { ideal: 'environment' }, ...size };
     try {

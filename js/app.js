@@ -31,7 +31,17 @@ const store = {
   get(key, fallback) {
     try { const v = localStorage.getItem('dartcam.' + key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; }
   },
-  set(key, value) { try { localStorage.setItem('dartcam.' + key, JSON.stringify(value)); } catch { /* privat-Modus */ } },
+  set(key, value) {
+    try { localStorage.setItem('dartcam.' + key, JSON.stringify(value)); return true; } catch {
+      // Privater Modus oder Speicher voll: nicht still verlieren, sondern einmal deutlich melden
+      if (!store.warned) {
+        store.warned = true;
+        setTimeout(() => toast('Speichern auf diesem Gerät nicht möglich (Speicher voll oder privater Modus) – bitte Datensicherung erstellen', 6000), 0);
+      }
+      return false;
+    }
+  },
+  remove(key) { try { localStorage.removeItem('dartcam.' + key); } catch { /* privat-Modus */ } },
 };
 
 const DEFAULT_SETTINGS = {
@@ -89,7 +99,11 @@ async function keepAwake(on) {
   } catch { /* nicht unterstützt */ }
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && (master.localCam?.running || camView.cam?.running)) keepAwake(true);
+  if (document.visibilityState !== 'visible') return;
+  if (master.localCam?.running || camView.cam?.running) keepAwake(true);
+  // iOS beendet die Kamera beim App-Wechsel manchmal ganz → neu starten
+  master.reviveLocalCam();
+  camView.reviveCam();
 });
 
 function showView(name) {
@@ -111,7 +125,8 @@ function fillCameraSelect(select, current) {
 function drawOverlay(canvas, video, cam) {
   const r = video.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
-  if (canvas.width !== Math.round(r.width * dpr)) { canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr); }
+  const cw = Math.round(r.width * dpr), ch = Math.round(r.height * dpr);
+  if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!cam.Hinv || !video.videoWidth) return;
@@ -183,7 +198,7 @@ const master = {
         this.api.send(type, payload);
         if (type === 'turn_completed') this.logApi(`gewertet: ${payload.bust ? 'Bust' : payload.score}${payload.corrected ? ' (korrigiert)' : ''}`);
         this.announceAverage(type, payload);
-        if (type === 'turn_completed') this.syncProfileThrows();
+        if (type === 'turn_completed') { this.syncProfileThrows(); this.saveMatch(); }
       },
       onCountdown: (st) => this.renderCountdown(st),
       onAdvance: () => this.advanceTurn(),
@@ -196,16 +211,64 @@ const master = {
     this.api.configure({ wsUrl: settings.wsUrl, webhookUrl: settings.webhookUrl, token: settings.token }, deviceId);
     this.playerStore = new PlayerStore({ load: () => store.get('players', null), save: (d) => store.set('players', d) });
     this.mode = settings.detectOnly ? 'detect' : 'local';
-    this.phase = 'game';
-    this.participants = settings.game.participants;
-    this.matchCfg = settings.game;
-    this.newLocalGame(settings.game);
+    this.restoreLocalGame({ announce: true });
     this.bindUi();
     this.bindNewGame();
     this.bindPlayers();
     this.openHub();
     fillCameraSelect($('#local-cam-select'), store.get('localCamId', ''));
     this.render();
+    this.maybeBot(); // wiederhergestelltes Spiel: der Bot kann gerade am Wurf sein
+  },
+
+  /** Einstellungen für ein lokales Spiel – Spielerliste immer aus den Teilnehmern. */
+  localConfig() {
+    const parts = settings.game.participants?.length ? settings.game.participants : [{ name: 'Spieler 1' }];
+    return { ...settings.game, participants: parts, players: parts.map((p) => p.name) };
+  },
+
+  /** Lokales Spiel einrichten: gespeichertes Spiel (nach Neuladen) fortsetzen, sonst neues Spiel. */
+  restoreLocalGame({ announce = false } = {}) {
+    this.phase = 'game';
+    this.bull = null;
+    const saved = this.mode === 'local' ? this.loadMatch() : null;
+    if (saved) {
+      this.newLocalGame(saved.matchCfg, { silent: true });
+      this.game = saved.game;
+      this.participants = saved.participants;
+      this.matchCfg = saved.matchCfg;
+      if (saved.committed) this.commits.committed.set(saved.committed[0], saved.committed[1]);
+      if (announce) toast('Laufendes Spiel wiederhergestellt');
+      this.api?.send('game_started', { config: this.game.config, participants: this.participants, resumed: true });
+      return true;
+    }
+    const cfg = this.localConfig();
+    this.participants = cfg.participants.map((p) => ({ ...p }));
+    this.matchCfg = cfg;
+    this.newLocalGame(cfg);
+    return false;
+  },
+
+  /** Laufendes lokales Spiel sichern – Safari lädt Seiten im Hintergrund gern neu. */
+  saveMatch() {
+    if (this.mode !== 'local' || !this.game) return;
+    if (this.phase !== 'game' || this.game.state.finished) { store.remove('match'); return; }
+    const view = this.turnView();
+    store.set('match', {
+      v: 1, savedAt: Date.now(), game: this.game.toJSON(), participants: this.participants, matchCfg: this.matchCfg,
+      committed: this.commits.isCommitted(view) ? [view.key, view.signature] : null,
+    });
+  },
+
+  loadMatch() {
+    const m = store.get('match', null);
+    if (!m || m.v !== 1 || !m.game || !(Date.now() - (m.savedAt || 0) < 12 * 3600e3)) return null;
+    try {
+      const game = gameFromJSON(m.game);
+      const parts = Array.isArray(m.participants) ? m.participants : [];
+      if (game.state.finished || parts.length !== game.state.players.length) return null;
+      return { game, participants: parts.map((p) => ({ ...p })), matchCfg: m.matchCfg || game.config, committed: Array.isArray(m.committed) ? m.committed : null };
+    } catch { return null; }
   },
 
   // ---------- UI ----------
@@ -250,6 +313,7 @@ const master = {
     $$('#turn-darts .dart-box').forEach((b) => {
       b.onclick = () => {
         const i = Number(b.dataset.i);
+        if (this.mode !== 'detect' && this.game.state.turn.total != null) return toast('Summen-Eingabe: mit „Rückgängig“ zurücknehmen und neu eintragen', 4000);
         this.selected = this.selected === i ? -1 : i;
         this.render();
         if (this.selected >= 0) toast(`Dart ${i + 1}: Tippe auf die Scheibe oder „Eingabe“`);
@@ -349,7 +413,7 @@ const master = {
             ? `<span>Legs ${p.legs}</span><span>MPR ${p.mpr != null ? p.mpr.toFixed(2) : '–'}</span><span>Offen ${p.open.length}</span><span>Darts ${p.darts}</span>`
             : this.isAtc()
             ? `<span>Legs ${p.legs}</span><span>Ziel ${escapeHtml(p.display)}</span><span>Treffer ${p.hitRate != null ? fmtAvg(p.hitRate) + ' %' : '–'}</span><span>Darts ${p.darts}</span>`
-            : `<span>Legs ${p.legs}</span><span>Ø ${fmtAvg(p.average)}</span><span>First 9 ${fmtAvg(this.game.playerStats(i).first9)}</span><span>Darts ${p.darts}</span>`}</div>
+            : ((a) => `<span>Legs ${p.legs}</span><span>Ø ${fmtAvg(a.match)}</span><span>First 9 ${fmtAvg(a.first9)}</span><span>Darts ${p.darts}</span>`)(liveAverages(this.game, i))}</div>
         </div>`).join('');
     }
 
@@ -542,7 +606,11 @@ const master = {
       return;
     }
     // Manuelle Eingabe bei voller Aufnahme startet automatisch die nächste
-    if (s.turn.complete && !s.finished && this.canEditTurn()) this.action({ kind: 'next' });
+    if (s.turn.complete && !s.finished && this.canEditTurn()) {
+      // Online würde der Dart sonst beim Gegner landen
+      if (this.mode === 'online') return toast('Aufnahme vollständig – zum Ändern erst oben einen Dart antippen, sonst „Weiter“');
+      this.action({ kind: 'next' });
+    }
     this.addDart(segment, { point, source: 'manual' });
   },
 
@@ -707,7 +775,7 @@ const master = {
     } else if (a.kind === 'next') {
       ok = g.next();
     } else if (a.kind === 'undo') {
-      if (this.mode === 'online' && !g.state.turn.darts.length) { toast('Nur Darts der laufenden Aufnahme können zurückgenommen werden'); return; }
+      if (this.mode === 'online' && !g.state.turn.darts.length) { if (from === 'me') toast('Nur Darts der laufenden Aufnahme können zurückgenommen werden'); return; }
       ok = g.undo();
     } else if (a.kind === 'correct') {
       ok = g.correct(a.index, seg(a.n, a.m), a.p);
@@ -757,6 +825,7 @@ const master = {
       if (t.length) this.commits.commitNow(view, { advance: false });
       this.detectTurn = [];
       this.detectSeq++;
+      this.startPullWindow();
       this.resetCameras(false);
       this.afterChange();
       return;
@@ -795,20 +864,27 @@ const master = {
     if (sameTurn) {
       this.emitDartEvents(before.turn.darts, after.turn.darts, playerInfo(after, after.turn.player), this.turnView(after).key);
     } else {
-      // Aufnahme verlassen: noch nicht gewertete (z. B. die des Online-Gegners) jetzt werten
-      this.commits.turnLeft(this.turnView(before));
+      // Aufnahme verlassen: noch nicht gewertete (z. B. die des Online-Gegners) jetzt werten –
+      // nur vorwärts. Rückgängig in die vorige Aufnahme ist kein „gewertet“.
+      if (after.turn.seq > before.turn.seq) { this.commits.turnLeft(this.turnView(before)); this.startPullWindow(); }
       if (after.turn.darts.length) this.emitDartEvents([], after.turn.darts, playerInfo(after, after.turn.player), this.turnView(after).key);
     }
     const view = this.turnView(after);
     if (view.mine) this.updateCommit(after);
     else if (sameTurn && after.turn.complete && !before.turn.complete && !view.hasUnknown) this.speakTurn(after);
     if (!sameTurn) { this.selected = -1; this.resetCameras(false); }
+    // Ohne Kamera meldet niemand das Ziehen: nach dem Korrekturfenster selbst weiterschalten
+    if (sameTurn && view.mine && after.turn.complete && !before.turn.complete && !view.hasUnknown
+      && !after.legOver && !after.finished && !this.isBotTurn() && !this.activeCamCount()) {
+      this.commits.requestAdvance(this.turnView(after));
+    }
     this.afterChange();
   },
 
   afterChange() {
     this.render();
     this.publishState();
+    this.saveMatch();
     this.maybeBot();
   },
 
@@ -839,12 +915,25 @@ const master = {
         }
         break;
       case 'uncalibrated': toast(`${cam?.name || 'Kamera'}: bitte zuerst kalibrieren`); break;
+      case 'ended': if (cam?.local) this.reviveLocalCam(); break;
       case 'reset': this.logApi(`${cam?.name || ev.camId}: ${ev.reason}`); break;
       default: break;
     }
   },
 
+  /**
+   * Weiter geschaltet, obwohl die Darts noch stecken: Beim Ziehen hält die Hand oft kurz still und
+   * sähe wie ein neuer Dart aus. Bis die Scheibe leer ist (höchstens 8 s, jedes erkannte Ziehen
+   * verlängert um 4 s) zählen Kamera-Treffer daher nicht für den nächsten Spieler.
+   */
+  startPullWindow() {
+    if (this.boardDirty) this.pullUntil = Date.now() + 8000;
+  },
+  pulling() { return this.boardDirty && Date.now() < (this.pullUntil || 0); },
+
   onFusedDart(res, dets) {
+    if (this.pulling()) { this.logApi('Kamera-Treffer ignoriert: Darts werden gerade gezogen'); return; }
+    this.boardDirty = true;
     if (this.phase === 'bulloff' && this.mode === 'local') {
       if (this.isBotTurn()) return;
       // Für den Abstand zur Mitte zählt nur, ob die Spitze sicher gefunden wurde – nicht die Drahtnähe
@@ -871,6 +960,7 @@ const master = {
 
   /** Ein Dart ist verschwunden, bevor gezogen wurde → möglicher Abpraller: Wert zurücknehmen. */
   onRemoval(ev) {
+    if (this.pulling()) { this.pullUntil = Math.max(this.pullUntil, Date.now() + 4000); return; }
     if (!ev.at) return;
     const s = this.summary();
     if (s.turn.complete && !s.turn.darts.length) return;
@@ -891,6 +981,8 @@ const master = {
 
   onTakeout() {
     const now = Date.now();
+    this.boardDirty = false;
+    this.pullUntil = 0;
     if (now - this.lastTakeout < 2500) return;
     this.lastTakeout = now;
     this.fusion.flush();
@@ -949,23 +1041,18 @@ const master = {
   },
 
   exportMeasure() {
-    const blob = new Blob([this.measure.exportJSON()], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `dartkamm-messung-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    deliverFile(this.measure.exportJSON(), `dartkamm-messung-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`);
   },
 
   resetCameras(manual) {
     this.fusion.clear();
-    // kurz warten, damit die Hand aus dem Bild ist
-    setTimeout(() => {
-      this.localCam?.resetReference();
-      this.hub?.broadcast({ t: 'cmd', cmd: 'reset' });
-    }, manual ? 0 : 600);
-    if (manual) toast('Neue Referenz – Scheibe sollte leer sein');
+    // Ohne Knopfdruck keine neue Referenz: Der Detektor erkennt das Ziehen selbst. Eine neue
+    // Referenz mit Darts in der Scheibe ergäbe beim Ziehen „Phantom-Darts“.
+    if (!manual) return;
+    this.boardDirty = false;
+    this.localCam?.resetReference();
+    this.hub?.broadcast({ t: 'cmd', cmd: 'reset' });
+    toast('Neue Referenz – Scheibe sollte leer sein');
   },
 
   // ======================================================================
@@ -987,6 +1074,7 @@ const master = {
   startMatch(cfg, participants, starter = 'order') {
     clearTimeout(this.botTimer); this.botTimer = null;
     clearTimeout(this.bullStartTimer);
+    clearTimeout(this.bullRethrowTimer);
     this.mode = 'local';
     this.participants = participants.map((p) => ({ ...p }));
     const base = { ...cfg, players: this.participants.map((p) => p.name) };
@@ -1031,7 +1119,14 @@ const master = {
     this.api.send('bull_throw', { player: { id: i, name }, distanceMm: Number.isFinite(th.dist) ? +th.dist.toFixed(1) : null, source: th.source });
     if (r.result) {
       if (r.result.decided) this.bullDecided(r.result.winner, true);
-      else this.speaker.phrase('throwAgain');
+      else {
+        this.speaker.phrase('throwAgain');
+        // Nur Bots im Stechen: niemand würde „Nochmal“ drücken → selbst neu werfen lassen
+        if (r.result.tie.every((k) => this.participants[k]?.bot)) {
+          clearTimeout(this.bullRethrowTimer);
+          this.bullRethrowTimer = setTimeout(() => this.bullRethrow(), 1800);
+        }
+      }
     }
     this.afterChange();
   },
@@ -1050,6 +1145,7 @@ const master = {
     this.phase = 'game';
     this.bull = null;
     this.newLocalGame({ ...this.matchCfg, firstPlayer: winner });
+    this.startPullWindow(); // die Bull-Darts werden jetzt gezogen
     toast(`${this.participants[winner].name} beginnt`);
     this.afterChange();
   },
@@ -1501,10 +1597,10 @@ const master = {
         cricketVariant: f.cricketVariant.value === 'cutthroat' ? 'cutthroat' : 'standard',
       };
       if (online) {
-        cfg.players = this.game.config.players;
+        // Nur die Spielregeln merken – die Spielerliste der lokalen Spiele bleibt unverändert
         settings.game = { ...settings.game, ...cfg };
         saveSettings();
-        this.newLocalGame(cfg);
+        this.newLocalGame({ ...cfg, players: this.game.config.players });
         this.online.send({ t: 'game', game: this.game.toJSON() });
         this.resetCameras(false);
         this.afterChange();
@@ -1673,8 +1769,9 @@ const master = {
       requestAnimationFrame(loop);
     }
     try {
-      const sel = $('#local-cam-select').value;
+      let sel = $('#local-cam-select').value;
       const stream = await this.localCam.start(sel || undefined);
+      if (this.localCam.usedFallback) { sel = ''; $('#local-cam-select').value = ''; store.set('localCamId', ''); toast('Gespeicherte Kamera nicht gefunden – Standardkamera wird benutzt', 4000); }
       this.localCam.setSensitivity(settings.sensitivity);
       const calib = loadCalib(calibKey(sel || 'local'));
       this.localCam.setCalibration(calib?.points || null, calib?.ref || null);
@@ -1685,7 +1782,7 @@ const master = {
       keepAwake(true);
       this.online?.setLocalStream(stream);
       fillCameraSelect($('#local-cam-select'), sel);
-      if (!calib) toast('Bitte die Kamera jetzt kalibrieren');
+      if (!calib && !this.localCam.usedFallback) toast('Bitte die Kamera jetzt kalibrieren');
       clearInterval(this.fpsTimer);
       this.fpsTimer = setInterval(() => {
         const c = this.cams.get(this.localCam.camId);
@@ -1695,6 +1792,16 @@ const master = {
       toast(e.message || 'Kamera konnte nicht gestartet werden', 4000);
     }
     this.render();
+  },
+
+  /** Kamera wurde vom System beendet (iOS: App-Wechsel, Anruf) → neu starten, sobald sichtbar. */
+  reviveLocalCam() {
+    const c = this.localCam;
+    if (!c?.running || c.alive || document.visibilityState !== 'visible') return;
+    if (Date.now() - (this.lastRevive || 0) < 3000) return;
+    this.lastRevive = Date.now();
+    toast('Kamera wird neu gestartet …');
+    this.startLocalCam();
   },
 
   async calibrateLocal() {
@@ -1787,13 +1894,20 @@ const master = {
     om.on('status', (s) => { $('#online-status').textContent = s; });
     om.on('connected', ({ role, remoteName }) => this.onOnlineConnected(role, remoteName));
     om.on('message', (msg) => this.onOnlineMessage(msg));
-    om.on('closed', (reason) => { this.api.send('connection_lost', { component: 'online', reason }); toast(reason, 4000); $('#online-status').textContent = reason; this.mode = settings.detectOnly ? 'detect' : 'local'; this.render(); $('#chip-online').hidden = true; });
+    om.on('closed', (reason) => {
+      if (this.online !== om) return;
+      this.api.send('connection_lost', { component: 'online', reason });
+      toast(reason, 4000);
+      $('#online-status').textContent = reason;
+      $('#chip-online').hidden = true;
+      this.endOnlineGame();
+    });
     om.on('remoteStream', (stream) => { const v = $('#remote-video'); v.srcObject = stream; v.play().catch(() => {}); });
     if (this.localCam?.stream) om.setLocalStream(this.localCam.stream);
     try {
       if (kind === 'host') { const c = await om.host(); $('#online-status').innerHTML = `Code für deinen Gegner: <b class="code">${c}</b>`; }
       else if (kind === 'join') await om.join(code);
-      else await om.quickMatch(String(settings.game.startScore));
+      else await om.quickMatch(lobbyKey(settings.game));
       if (kind === 'join' && !om.connected) throw new Error('Spiel nicht gefunden – Code prüfen');
     } catch (e) {
       toast(e.message || String(e.type || e), 4000);
@@ -1854,13 +1968,15 @@ const master = {
     $('#online-active').hidden = true;
     $('#chip-online').hidden = true;
     $('#remote-video').srcObject = null;
-    if (this.mode === 'online') {
-      this.mode = settings.detectOnly ? 'detect' : 'local';
-      this.participants = settings.game.participants;
-      this.phase = 'game';
-      this.newLocalGame(settings.game);
-      this.afterChange();
-    }
+    this.endOnlineGame();
+  },
+
+  /** Online-Spiel ist vorbei: lokales Spiel (Teilnehmer und Spielerliste passend) wiederherstellen. */
+  endOnlineGame() {
+    if (this.mode !== 'online') return;
+    this.mode = settings.detectOnly ? 'detect' : 'local';
+    this.restoreLocalGame();
+    this.afterChange();
   },
 
   // ---------- Schnittstelle: eingehende Befehle ----------
@@ -1968,8 +2084,9 @@ const camView = {
 
   async startCam() {
     try {
-      const sel = $('#cam-select').value;
+      let sel = $('#cam-select').value;
       await this.cam.start(sel || undefined);
+      if (this.cam.usedFallback) { sel = ''; $('#cam-select').value = ''; store.set('camDeviceSel', ''); toast('Gespeicherte Kamera nicht gefunden – Standardkamera wird benutzt', 4000); }
       this.cam.setSensitivity(Number($('#cam-sens').value));
       const calib = loadCalib(calibKey('cam-' + (sel || 'default')));
       this.cam.setCalibration(calib?.points || null, calib?.ref || null);
@@ -1980,10 +2097,19 @@ const camView = {
       this.link?.updateInfo({ calibrated: !!calib, calib: calib?.points || null });
       this.link?.setPreviewStream(this.cam.stream); // Live-Bild fürs iPad
       fillCameraSelect($('#cam-select'), sel);
-      if (!calib) toast('Bitte jetzt kalibrieren');
+      if (!calib && !this.cam.usedFallback) toast('Bitte jetzt kalibrieren');
     } catch (e) {
       toast(e.message || 'Kamera konnte nicht gestartet werden', 4000);
     }
+  },
+
+  reviveCam() {
+    const c = this.cam;
+    if (!c?.running || c.alive || document.visibilityState !== 'visible') return;
+    if (Date.now() - (this.lastRevive || 0) < 3000) return;
+    this.lastRevive = Date.now();
+    toast('Kamera wird neu gestartet …');
+    this.startCam();
   },
 
   async calibrate() {
@@ -2004,6 +2130,8 @@ const camView = {
       setTimeout(() => { if (this.cam.running) $('#cam-hint').hidden = true; }, 1500);
     } else if (ev.type === 'uncalibrated') {
       toast('Bitte zuerst kalibrieren');
+    } else if (ev.type === 'ended') {
+      this.reviveCam();
     } else if (ev.type === 'calibRef') {
       const key = calibKey('cam-' + ($('#cam-select').value || 'default'));
       const rec = loadCalib(key);
@@ -2211,15 +2339,40 @@ function writeAllData(data, { clear }) {
   for (const [k, v] of Object.entries(data)) localStorage.setItem(STORE_PREFIX + k, JSON.stringify(v));
 }
 
-function saveBackup() {
-  const blob = new Blob([JSON.stringify(createBackup(readAllData()), null, 1)], { type: 'application/json' });
+/** Lobby fürs Schnellspiel: nur Spieler mit denselben Spielregeln treffen sich. */
+function lobbyKey(g) {
+  if (g.mode === 'cricket') return `cr-${g.cricketVariant === 'cutthroat' ? 'ct' : 'st'}`;
+  if (g.mode === 'atc') return `atc-${g.atcHit || 'any'}${g.atcBull ? '-b' : ''}${g.atcJump ? '-j' : ''}`;
+  return `x${Number(g.startScore) || 501}-${(g.inMode || 'single')[0]}${(g.outMode || 'double')[0]}`;
+}
+
+/**
+ * Datei an den Nutzer geben. Auf iPhone/iPad über das Teilen-Menü („In Dateien sichern“),
+ * weil Downloads in der Home-Bildschirm-App unzuverlässig sind; sonst als Download.
+ */
+async function deliverFile(text, name, type = 'application/json') {
+  const blob = new Blob([text], { type });
+  const touch = navigator.maxTouchPoints > 1 && typeof File === 'function';
+  if (touch && navigator.canShare) {
+    const file = new File([blob], name, { type });
+    if (navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); return true; } catch (e) { if (e?.name === 'AbortError') return false; }
+    }
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `dartkamm-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-  toast('Sicherung erstellt');
+  return true;
+}
+
+async function saveBackup() {
+  const data = readAllData();
+  delete data.match; // laufendes Spiel gehört zum Gerät, nicht in die Sicherung
+  const ok = await deliverFile(JSON.stringify(createBackup(data), null, 1), `dartkamm-sicherung-${new Date().toISOString().slice(0, 10)}.json`);
+  if (ok) toast('Sicherung erstellt');
 }
 
 async function loadBackup(file) {
@@ -2297,6 +2450,11 @@ function escapeHtml(s) {
 // Start
 // ===========================================================================
 function boot() {
+  // iOS spielt Sprache erst ab, wenn eine Ansage einmal durch eine Berührung ausgelöst wurde.
+  // Ansagen kommen aber meist von der Kamera → beim ersten Antippen still „freischalten“.
+  const unlock = () => { if (speaker.unlock()) { document.removeEventListener('touchend', unlock, true); document.removeEventListener('click', unlock, true); } };
+  document.addEventListener('touchend', unlock, true);
+  document.addEventListener('click', unlock, true);
   $$('[data-go]').forEach((b) => { b.addEventListener('click', () => showView(b.dataset.go)); });
   $('#btn-home-players').addEventListener('click', () => { showView('master'); master.openPlayers(); });
   if (!window.isSecureContext) $('#https-warning').hidden = false;
