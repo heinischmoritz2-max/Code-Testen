@@ -3,6 +3,9 @@
 import { scoreAt, seg, parseSegment, centerOf } from './board.js';
 import { newId, isPossibleTotal } from './game.js';
 import { createGame, gameFromJSON, ATC_HIT_LABEL } from './atc.js';
+import { CRICKET_NUMBERS } from './cricket.js';
+import { densityGrid, analyzeThrows } from './heatmap.js';
+import { createBackup, parseBackup, mergeData, replaceData } from './backup.js';
 import { MeasureLog } from './measure.js';
 import { BoardView } from './boardview.js';
 import { CameraNode } from './camera.js';
@@ -175,6 +178,7 @@ const master = {
         this.api.send(type, payload);
         if (type === 'turn_completed') this.logApi(`gewertet: ${payload.bust ? 'Bust' : payload.score}${payload.corrected ? ' (korrigiert)' : ''}`);
         this.announceAverage(type, payload);
+        if (type === 'turn_completed') this.syncProfileThrows();
       },
       onCountdown: (st) => this.renderCountdown(st),
       onAdvance: () => this.advanceTurn(),
@@ -205,7 +209,7 @@ const master = {
     $('#btn-keypad').onclick = () => {
       if (this.isBotTurn()) return toast('Der Bot ist am Wurf');
       keypad.open(this.selected >= 0 ? `Dart ${this.selected + 1} korrigieren` : 'Dart eintragen', (s) => this.manualDart(s), {
-        allowTotal: this.selected < 0 && this.mode !== 'detect' && !this.isAtc(),
+        allowTotal: this.selected < 0 && this.isX01(),
         remaining: () => this.game.currentPlayer.score,
         minCheckoutDarts: (score) => this.game.minCheckoutDarts(score),
         onTotal: (t, d) => this.enterTotal(t, d),
@@ -219,6 +223,13 @@ const master = {
     $('#btn-settings').onclick = () => openSettings();
     $('#btn-players').onclick = () => this.openPlayers();
     $('#btn-avg-calc').onclick = () => this.openCalc();
+    $('#btn-heat-game').onclick = () => {
+      const i = this.game.state.turn.player;
+      const name = this.game.state.players[i].name;
+      this.openHeatmap({ title: `Treffer-Heatmap – ${name} (dieses Spiel)`, points: this.game.state.dartLog.filter((e) => e.player === i) });
+    };
+    $$('[data-backup]').forEach((b) => { b.onclick = () => (b.dataset.backup === 'save' ? saveBackup() : $('#backup-file').click()); });
+    $('#backup-file').onchange = (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) loadBackup(f); };
     $('#btn-bull-miss').onclick = () => { if (!this.isBotTurn()) this.bullRecord({ point: null, source: 'manual' }); };
     $('#btn-bull-undo').onclick = () => { clearTimeout(this.bullStartTimer); if (this.bull?.undo()) this.afterChange(); };
     $('#btn-bull-again').onclick = () => this.bullRethrow();
@@ -320,14 +331,18 @@ const master = {
       playersEl.innerHTML = '<div class="player active"><div class="p-name">Würfe werden an die Schnittstelle weitergeleitet</div></div>';
       $('#leg-label').textContent = '';
     } else {
-      $('#leg-label').textContent = this.isAtc()
+      $('#leg-label').textContent = this.isCricket()
+        ? `Cricket · ${sum.config.cricketVariant === 'cutthroat' ? 'Cut-Throat' : 'Standard'} · Leg ${sum.legNo}`
+        : this.isAtc()
         ? `Around the Clock · ${ATC_HIT_LABEL[sum.config.atcHit] || ''}${sum.config.atcBull ? ' · mit Bull' : ''}${sum.config.atcJump ? ' · Springen' : ''} · Leg ${sum.legNo}`
         : `${sum.config.startScore} · ${{ double: 'Double Out', master: 'Master Out', single: 'Single Out' }[sum.config.outMode]} · Leg ${sum.legNo}`;
       playersEl.innerHTML = sum.players.map((p, i) => `
         <div class="player ${i === sum.current && !sum.finished ? 'active' : ''} ${sum.winner === i ? 'winner' : ''}">
           <div class="p-name">${escapeHtml(p.name)}${this.mode === 'online' && i === this.myIndex ? ' <small>(du)</small>' : ''}${this.participant(i)?.bot ? ` <span class="bot">🤖 Ø ~${botLevel(this.participant(i).bot).average}</span>` : ''}</div>
           <div class="p-score">${escapeHtml(p.display ?? p.score)}</div>
-          <div class="p-stats">${this.isAtc()
+          <div class="p-stats">${this.isCricket()
+            ? `<span>Legs ${p.legs}</span><span>MPR ${p.mpr != null ? p.mpr.toFixed(2) : '–'}</span><span>Offen ${p.open.length}</span><span>Darts ${p.darts}</span>`
+            : this.isAtc()
             ? `<span>Legs ${p.legs}</span><span>Ziel ${escapeHtml(p.display)}</span><span>Treffer ${p.hitRate != null ? fmtAvg(p.hitRate) + ' %' : '–'}</span><span>Darts ${p.darts}</span>`
             : `<span>Legs ${p.legs}</span><span>Ø ${fmtAvg(p.average)}</span><span>First 9 ${fmtAvg(this.game.playerStats(i).first9)}</span><span>Darts ${p.darts}</span>`}</div>
         </div>`).join('');
@@ -340,6 +355,7 @@ const master = {
       let sub = '';
       if (d?.unknown) sub = '<em>nicht erkannt</em>';
       else if (d && this.isAtc() && !d.deferred) sub = d.hit ? '<em>✓ Treffer</em>' : '<em>kein Treffer</em>';
+      else if (d && this.isCricket() && !d.deferred) sub = d.marks ? `<em>${d.marks} Mark${d.marks === 1 ? '' : 's'}${d.points ? ` · +${d.points}` : ''}</em>` : '<em>–</em>';
       else if (d?.deferred) sub = '<em>wartet</em>';
       else if (d?.corrected) sub = '<em>eingetragen</em>';
       else if (d && Number.isFinite(d.confidence)) sub = `<em>${Math.round(d.confidence * 100)} %</em>`;
@@ -349,7 +365,7 @@ const master = {
       b.classList.toggle('selected', this.selected === i);
     });
     $('#turn-total').textContent = this.isAtc() ? `+${sum.turn.score}` : sum.turn.score;
-    $('.turn-total small').textContent = this.isAtc() ? 'Felder weiter' : 'Aufnahme';
+    $('.turn-total small').textContent = this.isAtc() ? 'Felder weiter' : this.isCricket() ? 'Marks' : 'Aufnahme';
 
     // Nicht erkannter Dart: Auswahl anbieten, nie selbst entscheiden
     const ui = darts.findIndex((d) => d.unknown);
@@ -378,7 +394,9 @@ const master = {
     else if (this.mode === 'online' && sum.current !== this.myIndex) msg += `${escapeHtml(sum.players[sum.current]?.name || 'Gegner')} ist am Wurf`;
     else if (this.isBotTurn()) msg += `🤖 ${escapeHtml(sum.players[sum.current].name)} wirft …`;
     $('#message').innerHTML = msg;
-    $('#checkout').textContent = this.isAtc()
+    $('#checkout').textContent = this.isCricket()
+      ? (sum.finished || sum.legOver ? '' : `Offen: ${sum.players[sum.turn.player].open.map((n) => (n === 25 ? 'Bull' : n)).join(', ') || '– alles zu'}`)
+      : this.isAtc()
       ? (sum.finished || sum.legOver ? '' : `Ziel: ${sum.targetLabel}`)
       : sum.checkout ? `Checkout: ${sum.checkout.join(' · ')}` : '';
 
@@ -388,6 +406,7 @@ const master = {
     this.renderBullOff();
     this.renderMatchStats();
     this.renderAverage(sum);
+    this.renderCricket(sum);
 
     // Kameras
     const n = [...this.cams.values()].filter((c) => c.calibrated).length;
@@ -1103,7 +1122,9 @@ const master = {
       const parts = g.config.players.map((_, i) => ({ profileId: this.participants?.[i]?.profileId || null, bot: this.participants?.[i]?.bot || null }));
       this.playerStore.recordMatch(g, parts);
     }
-    const rows = this.isAtc()
+    const rows = this.isCricket()
+      ? [['MPR (Marks pro Aufnahme)', 'mpr'], ['Marks', 'marks'], ['Punkte', 'points'], ['Darts', 'darts'], ['Beste Aufnahme (Marks)', 'bestTurnMarks'], ['5+ Marks', 'fiveMarks'], ['9 Marks', 'nineMarks'], ['Legs', 'legs']]
+      : this.isAtc()
       ? [['Darts', 'darts'], ['Treffer', 'hits'], ['Trefferquote', 'hitRate'], ['Darts pro Feld', 'dartsPerTarget'], ['Bestes Leg (Darts)', 'bestLeg'], ['Legs', 'legs']]
       : [['Average', 'average'], ['First 9', 'first9'], ['Darts', 'darts'], ['180er', 's180'], ['140+', 's140'], ['100+', 's100'], ['Höchstes Checkout', 'highestCheckout'], ['Checkout-%', 'checkoutPct']];
     const stats = g.state.players.map((_, i) => g.playerStats(i));
@@ -1116,7 +1137,7 @@ const master = {
   enterTotal(total, checkoutDarts) {
     const g = this.game;
     if (this.mode === 'detect') return toast('Im Modus „Nur Erkennung“ nicht möglich');
-    if (this.isAtc()) return toast('Bei Around the Clock jeden Dart einzeln eintragen');
+    if (!this.isX01()) return toast('In diesem Spielmodus jeden Dart einzeln eintragen');
     const check = () => {
       if (this.isBotTurn()) return 'Der Bot ist am Wurf';
       if (!this.isMyTurn()) return 'Der Gegner ist am Wurf';
@@ -1135,15 +1156,82 @@ const master = {
   },
 
   isAtc() { return this.game?.config.mode === 'atc' && this.mode !== 'detect'; },
+  isCricket() { return this.game?.config.mode === 'cricket' && this.mode !== 'detect'; },
+  isX01() { return this.mode !== 'detect' && !this.isAtc() && !this.isCricket(); },
 
   /** Ansage nach einer Aufnahme: X01 = Punkte, Around the Clock = nächstes Ziel. */
   speakTurn(sum) {
+    if (sum.mode === 'cricket' && !sum.turn.checkout) {
+      this.speaker.say(phrase(settings.speechLang, 'cricketMarks', sum.turn.score));
+      return;
+    }
     if (sum.mode === 'atc' && !sum.turn.checkout) {
       const p = sum.players[sum.turn.player];
       if (p?.display && p.display !== '✓') this.speaker.say(phrase(settings.speechLang, 'atcTarget', p.display));
       return;
     }
     this.speaker.turn(sum.turn, sum.finished);
+  },
+
+  /** Cricket-Tafel: Marks je Feld und Spieler. */
+  renderCricket(sum) {
+    const box = $('#cricket-board');
+    const on = this.isCricket() && this.phase !== 'bulloff';
+    box.hidden = !on;
+    if (!on) return;
+    const sym = (m) => (m >= 3 ? '<span class="m3">⊗</span>' : m === 2 ? '✕' : m === 1 ? '/' : '');
+    const cur = sum.turn.player;
+    const head = `<tr><th></th>${sum.players.map((p, i) => `<th class="${i === cur ? 'cur' : ''}">${escapeHtml(p.name)}</th>`).join('')}</tr>`;
+    const rows = CRICKET_NUMBERS.map((n) => {
+      const dead = sum.players.every((p) => p.marks[n] >= 3);
+      return `<tr class="${dead ? 'dead' : ''}"><td>${n === 25 ? 'Bull' : n}</td>${sum.players.map((p, i) => `<td class="${i === cur ? 'cur' : ''}">${sym(p.marks[n])}</td>`).join('')}</tr>`;
+    }).join('');
+    const pts = `<tr><td>Punkte</td>${sum.players.map((p, i) => `<td class="pts ${i === cur ? 'cur' : ''}">${p.score}</td>`).join('')}</tr>`;
+    box.innerHTML = `<table>${head}${rows}${pts}</table>`;
+  },
+
+  /** Wurfpositionen des laufenden Spiels in die Spielerprofile übernehmen (für die Heatmap). */
+  syncProfileThrows() {
+    if (this.mode !== 'local' || !this.game) return;
+    const byProfile = {};
+    (this.participants || []).forEach((part, i) => {
+      if (!part?.profileId || part.bot) return;
+      byProfile[part.profileId] = this.game.state.dartLog.filter((e) => e.player === i && e.src !== 'bot');
+    });
+    if (Object.keys(byProfile).length) this.playerStore.syncThrows(this.game.config.id, byProfile);
+  },
+
+  /**
+   * Heatmap anzeigen – für ein Profil (gespeicherte Darts, filterbar) oder für Punkte aus dem laufenden Spiel.
+   */
+  openHeatmap({ title, profileId = null, points = null }) {
+    const dlg = $('#dlg-heat');
+    $('#heat-title').textContent = title;
+    $('#heat-filter-row').hidden = !profileId;
+    if (!this.heatBoard) this.heatBoard = new BoardView($('#heat-board'));
+    const draw = () => {
+      const limit = Number($('#heat-filter').value) || 0;
+      const list = profileId ? this.playerStore.throws(profileId, limit).map((t) => ({ x: t.x, y: t.y })) : points.map((t) => ({ x: t.x, y: t.y }));
+      this.heatBoard.setHeat(list.length ? densityGrid(list) : null, list.length <= 400 ? list : []);
+      const a = analyzeThrows(list);
+      const st = $('#heat-stats');
+      if (!a.count) {
+        st.innerHTML = '<p>Noch keine Darts mit Position. Mit Kamera spielen oder Darts auf der Scheibe antippen.</p>';
+        return;
+      }
+      const g = a.t20;
+      st.innerHTML = `
+        <p><b>${a.count}</b> Darts mit Position</p>
+        ${g.count >= 5 ? `<p>Um <b>Triple 20</b> (${g.count} Darts im Umkreis von 45 mm):</p>
+          <div class="big">im Mittel ${g.text}</div>
+          <p>Streuradius ${g.spread.toFixed(1)} mm · Triple-20-Quote ${g.tripleRate.toFixed(1)} %</p>` : '<p>Zu wenige Darts um Triple 20 für eine Auswertung (mind. 5).</p>'}
+        ${a.bull.count >= 5 ? `<p>Um das <b>Bull</b> (${a.bull.count} Darts): im Mittel ${a.bull.text}, Streuradius ${a.bull.spread.toFixed(1)} mm</p>` : ''}
+        <table class="measure"><tr><th>Häufigste Felder</th><th>Darts</th><th>Anteil</th></tr>
+        ${a.top.map((t) => `<tr><td>${t.name}</td><td>${t.count}</td><td>${t.pct.toFixed(1)} %</td></tr>`).join('')}</table>`;
+    };
+    $('#heat-filter').onchange = draw;
+    draw();
+    dlg.showModal();
   },
 
   // ---------- Schnitt-Rechner ----------
@@ -1154,6 +1242,25 @@ const master = {
     if (!show) return;
     const i = sum.turn.player;
     $('#avg-name').textContent = sum.players[i]?.name || '';
+    $('#btn-heat-game').hidden = false;
+    if (this.isCricket()) {
+      const st = this.game.playerStats(i);
+      const pl = sum.players[i];
+      $('#avg-title').textContent = 'Cricket';
+      $('#avg-match').textContent = st.mpr != null ? st.mpr.toFixed(2) : '–';
+      $('#avg-match').nextElementSibling.textContent = 'MPR – Marks pro Aufnahme';
+      const cells = [
+        ['Punkte', String(pl.score)],
+        ['Offene Felder', pl.open.map((n) => (n === 25 ? 'Bull' : n)).join(', ') || '–'],
+        ['Marks / Darts', `${st.marks} / ${st.darts}`],
+        ['Beste Aufnahme', `${st.bestTurnMarks} Marks`],
+        ['5+ Marks', String(st.fiveMarks)],
+        ['Darts im Leg', String(this.game.state.players[i].legDarts)],
+      ];
+      $('#avg-grid').innerHTML = cells.map(([k, v]) => `<div><small>${k}</small><b>${escapeHtml(v)}</b></div>`).join('');
+      $('#btn-avg-calc').hidden = true;
+      return;
+    }
     if (this.isAtc()) {
       const st = this.game.playerStats(i);
       const left = sum.players[i].score;
@@ -1193,6 +1300,15 @@ const master = {
     const mode = settings.avgSpeech;
     if (mode === 'off' || this.mode === 'detect' || !this.game) return;
     const lang = settings.speechLang;
+    if (this.isCricket()) {
+      if (type === 'leg_completed') {
+        this.game.state.players.forEach((p, i) => {
+          const st = this.game.playerStats(i);
+          if (st.mpr != null) this.speaker.phrase('mpr', p.name, speakAvg(st.mpr, lang));
+        });
+      }
+      return;
+    }
     if (this.isAtc()) {
       // Around the Clock: am Leg-Ende die Trefferquote ansagen
       if (type === 'leg_completed') {
@@ -1250,12 +1366,18 @@ const master = {
     }
     const f = $('#form-newgame');
     const g = settings.game;
-    f.mode.value = g.mode === 'atc' ? 'atc' : 'x01';
+    f.mode.value = ['atc', 'cricket'].includes(g.mode) ? g.mode : 'x01';
+    f.cricketVariant.value = g.cricketVariant || 'standard';
+    f.cricketLegs.value = g.legsToWin || 1;
     f.atcHit.value = g.atcHit || 'any';
     f.atcBull.checked = !!g.atcBull;
     f.atcJump.checked = !!g.atcJump;
     f.atcLegs.value = g.legsToWin || 1;
-    const showMode = () => { $('#ng-atc').hidden = f.mode.value !== 'atc'; $('#ng-x01').hidden = f.mode.value === 'atc'; };
+    const showMode = () => {
+      $('#ng-atc').hidden = f.mode.value !== 'atc';
+      $('#ng-cricket').hidden = f.mode.value !== 'cricket';
+      $('#ng-x01').hidden = f.mode.value !== 'x01';
+    };
     f.mode.onchange = showMode;
     showMode();
     f.startScore.value = String(g.startScore);
@@ -1277,12 +1399,14 @@ const master = {
     const dlg = $('#dlg-newgame');
     dlg.onclose = () => {
       if (dlg.returnValue !== 'ok') return;
-      const atc = f.mode.value === 'atc';
+      const mode = ['atc', 'cricket'].includes(f.mode.value) ? f.mode.value : 'x01';
+      const legsInput = mode === 'atc' ? f.atcLegs : mode === 'cricket' ? f.cricketLegs : f.legsToWin;
       const cfg = {
-        mode: atc ? 'atc' : 'x01',
+        mode,
         startScore: Number(f.startScore.value), outMode: f.outMode.value, inMode: f.inMode.value,
-        legsToWin: Math.max(1, Number(atc ? f.atcLegs.value : f.legsToWin.value) || 1),
+        legsToWin: Math.max(1, Number(legsInput.value) || 1),
         atcHit: f.atcHit.value, atcBull: f.atcBull.checked, atcJump: f.atcJump.checked,
+        cricketVariant: f.cricketVariant.value === 'cutthroat' ? 'cutthroat' : 'standard',
       };
       if (online) {
         cfg.players = this.game.config.players;
@@ -1373,12 +1497,14 @@ const master = {
         return `<tr><td><a href="#" data-pl="show" data-id="${p.id}">${escapeHtml(p.name)}</a></td><td>${s.matches}</td><td>${s.wins}</td><td>${s.darts ? fmtAvg(s.average) : '–'}${s.atcMatches ? `<br><small class="muted">ATC ${fmtAvg(s.atcHitRate)} %</small>` : ''}</td><td>${s.first9Darts ? fmtAvg(s.first9) : '–'}</td><td>${s.s180}</td><td>${s.highestCheckout || '–'}</td><td>${s.checkoutPct != null ? fmtAvg(s.checkoutPct) + ' %' : '–'}</td>
           <td><button type="button" class="btn small ghost" data-pl="rename" data-id="${p.id}">Umbenennen</button> <button type="button" class="btn small ghost" data-pl="delete" data-id="${p.id}">Löschen</button></td></tr>`;
       }).join('') || '<tr><td colspan="9" class="muted">Noch keine Spieler angelegt.</td></tr>');
-    const modeName = (h) => (h.mode === 'atc'
+    const modeName = (h) => (h.mode === 'cricket'
+      ? `Cricket${h.cricketVariant === 'cutthroat' ? ' (Cut-Throat)' : ''}`
+      : h.mode === 'atc'
       ? `Around the Clock${h.atcHit === 'double' ? ' (Doubles)' : h.atcHit === 'triple' ? ' (Triples)' : ''}${h.atcBull ? ' + Bull' : ''}`
       : `${h.startScore} ${h.outMode === 'double' ? 'DO' : h.outMode === 'master' ? 'MO' : 'SO'}`) + (h.legsToWin > 1 ? ` · First to ${h.legsToWin}` : '');
     $('#pl-history').innerHTML = '<tr><th>Datum</th><th>Modus</th><th>Spieler (Average bzw. Trefferquote, Legs)</th><th>Sieger</th></tr>'
       + (this.playerStore.history.slice(0, 30).map((h) => `<tr><td>${new Date(h.date).toLocaleDateString('de-DE')} ${new Date(h.date).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</td><td>${modeName(h)}</td>
-        <td>${h.players.map((p) => `${escapeHtml(p.name)} (${h.mode === 'atc' ? `${fmtAvg(p.hitRate)} %` : fmtAvg(p.average)}, ${p.legs})`).join(' · ')}</td><td>${escapeHtml(h.players[h.winner]?.name || '–')}</td></tr>`).join('')
+        <td>${h.players.map((p) => `${escapeHtml(p.name)} (${h.mode === 'cricket' ? `${p.mpr != null ? p.mpr.toFixed(2) : '–'} MPR` : h.mode === 'atc' ? `${fmtAvg(p.hitRate)} %` : fmtAvg(p.average)}, ${p.legs})`).join(' · ')}</td><td>${escapeHtml(h.players[h.winner]?.name || '–')}</td></tr>`).join('')
         || '<tr><td colspan="4" class="muted">Noch keine abgeschlossenen Spiele.</td></tr>');
   },
 
@@ -1392,6 +1518,12 @@ const master = {
       } catch (e) { $('#pl-error').textContent = e.message; }
     };
     $('#pl-new').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#pl-create').click(); } };
+    $('#pl-detail').onclick = (e) => {
+      const b = e.target.closest('[data-pl=heat]');
+      if (!b) return;
+      const p = this.playerStore.get(b.dataset.id);
+      if (p) this.openHeatmap({ title: `Treffer-Heatmap – ${p.name}`, profileId: p.id });
+    };
     $('#pl-table').onclick = (e) => {
       const b = e.target.closest('[data-pl]');
       if (!b) return;
@@ -1405,12 +1537,18 @@ const master = {
         try { this.playerStore.rename(id, name); $('#pl-error').textContent = ''; } catch (err) { $('#pl-error').textContent = err.message; }
       }
       if (b.dataset.pl === 'delete' && confirm(`Spieler „${p.name}“ und seine Gesamtstatistik löschen? (Der Spielverlauf bleibt erhalten.)`)) this.playerStore.remove(id);
+      if (b.dataset.pl === 'heat') {
+        this.openHeatmap({ title: `Treffer-Heatmap – ${p.name}`, profileId: id });
+        return;
+      }
       if (b.dataset.pl === 'show') {
         const s = this.playerStore.summary(id);
         const d = $('#pl-detail');
         d.hidden = false;
         d.innerHTML = `<h4>${escapeHtml(s.name)}</h4>
           <p class="small">Spiele ${s.matches} · Siege ${s.wins}${s.winRate != null ? ` (${s.winRate} %)` : ''} · Legs gewonnen ${s.legsWon} · Average ${fmtAvg(s.average)} · bester Spiel-Average ${fmtAvg(s.bestAverage)} · First 9 ${fmtAvg(s.first9)} · 180er ${s.s180} · 140+ ${s.s140} · 100+ ${s.s100} · Höchstes Checkout ${s.highestCheckout || '–'} · Checkout-% ${s.checkoutPct != null ? fmtAvg(s.checkoutPct) + ' %' : '–'} (${s.checkouts}/${s.dartsAtDouble} Darts aufs Finish)</p>
+          <p class="small">Cricket: Spiele ${s.cricketMatches} · Siege ${s.cricketWins} · MPR ${s.cricketMpr != null ? s.cricketMpr.toFixed(2) : '–'}</p>
+          <p class="small">Treffer-Heatmap: ${s.throwCount} Darts mit Position <button type="button" class="btn small" data-pl="heat" data-id="${id}">🎯 Heatmap anzeigen</button></p>
           <p class="small">Around the Clock: Spiele ${s.atcMatches} · Siege ${s.atcWins} · Trefferquote ${s.atcHitRate != null ? fmtAvg(s.atcHitRate) + ' %' : '–'} · bestes Leg ${s.atcBestLeg != null ? s.atcBestLeg + ' Darts' : '–'}</p>`;
         return;
       }
@@ -1947,6 +2085,69 @@ function deviceLabel() {
   return 'Kamera';
 }
 
+// ===========================================================================
+// Datensicherung
+// ===========================================================================
+const STORE_PREFIX = 'dartcam.';
+
+function readAllData() {
+  const out = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k?.startsWith(STORE_PREFIX)) continue;
+      try { out[k.slice(STORE_PREFIX.length)] = JSON.parse(localStorage.getItem(k)); } catch { /* ungültiger Eintrag */ }
+    }
+  } catch { /* privat-Modus */ }
+  return out;
+}
+
+function writeAllData(data, { clear }) {
+  if (clear) {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith(STORE_PREFIX)) keys.push(k); }
+    keys.forEach((k) => localStorage.removeItem(k));
+  }
+  for (const [k, v] of Object.entries(data)) localStorage.setItem(STORE_PREFIX + k, JSON.stringify(v));
+}
+
+function saveBackup() {
+  const blob = new Blob([JSON.stringify(createBackup(readAllData()), null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `dartcam-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  toast('Sicherung erstellt');
+}
+
+async function loadBackup(file) {
+  let parsed;
+  try { parsed = parseBackup(await file.text()); } catch (e) { toast(e.message, 5000); return; }
+  const s = parsed.summary;
+  $('#restore-summary').innerHTML = `<p>Sicherung vom <b>${new Date(parsed.backup.createdAt).toLocaleString('de-DE')}</b> enthält:</p>
+    <ul><li>${s.players} Spieler${s.players ? ` (${s.playerNames.map(escapeHtml).join(', ')})` : ''}</li>
+    <li>${s.matches} Spiele im Verlauf, ${s.throws} Darts mit Position</li>
+    <li>${s.calibrations} Kamera-Kalibrierung(en)${s.hasSettings ? ', Einstellungen' : ''}</li>
+    <li>${s.measureRecords} Einträge im Messprotokoll</li></ul>`;
+  const dlg = $('#dlg-restore');
+  dlg.onclose = () => {
+    if (!['merge', 'replace'].includes(dlg.returnValue)) return;
+    const current = readAllData();
+    const result = dlg.returnValue === 'merge' ? mergeData(current, parsed.backup.data) : replaceData(current, parsed.backup.data);
+    try {
+      writeAllData(result, { clear: dlg.returnValue === 'replace' });
+    } catch (e) {
+      toast(`Speichern fehlgeschlagen: ${e.message}`, 5000);
+      return;
+    }
+    toast('Sicherung geladen – App startet neu');
+    setTimeout(() => location.reload(), 900);
+  };
+  dlg.showModal();
+}
+
 /** Prüft Aktionen des Online-Gegners, bevor der Gastgeber sie anwendet. */
 function sanitizeRemoteAction(a) {
   if (!a || typeof a !== 'object') return null;
@@ -1983,6 +2184,7 @@ function sanitizeRemoteAction(a) {
 /** Kennzahlen einheitlich formatieren (Averages und Quoten mit einer Nachkommastelle). */
 function fmtStat(key, v) {
   if (v == null || v === '') return '–';
+  if (key === 'mpr') return Number(v).toFixed(2);
   if (['average', 'first9', 'checkoutPct', 'bestAverage', 'hitRate', 'dartsPerTarget'].includes(key)) return Number(v).toFixed(1) + (key === 'checkoutPct' || key === 'hitRate' ? ' %' : '');
   return String(v);
 }

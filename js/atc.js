@@ -8,6 +8,7 @@
 
 import { seg } from './board.js';
 import { X01Game } from './game.js';
+import { CricketGame } from './cricket.js';
 
 export const ATC_DEFAULTS = { mode: 'atc', atcHit: 'any', atcBull: false, atcJump: false };
 
@@ -77,6 +78,7 @@ export class AtcGame extends X01Game {
       return;
     }
     const d = seg(a.n, a.m);
+    this.logDart(a, d);
     const dart = {
       ...d, point: a.p, source: a.src, reasons: a.why, corrected: !!a.corr, rid: a.rid,
       confidence: a.c, errMm: a.e, method: a.mt, cams: a.k, target: this.targetOf(),
@@ -169,9 +171,11 @@ export class AtcGame extends X01Game {
   }
 }
 
-/** Passendes Spiel zur Konfiguration (X01 oder Around the Clock). */
+/** Passendes Spiel zur Konfiguration (X01, Around the Clock oder Cricket). */
 export function createGame(config, actions = []) {
-  return config?.mode === 'atc' ? new AtcGame(config, actions) : new X01Game(config, actions);
+  if (config?.mode === 'atc') return new AtcGame(config, actions);
+  if (config?.mode === 'cricket') return new CricketGame(config, actions);
+  return new X01Game(config, actions);
 }
 
 export function gameFromJSON(data) {

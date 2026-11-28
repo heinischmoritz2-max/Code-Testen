@@ -1,10 +1,12 @@
 // Spielerprofile, Gesamtstatistik und Spielverlauf (lokal auf dem Gerät gespeichert).
 
 const MAX_HISTORY = 200;
+const MAX_THROWS = 4000; // Wurfpositionen je Spieler (für die Heatmap)
 const EMPTY_STATS = {
   matches: 0, wins: 0, legsWon: 0, darts: 0, points: 0, s180: 0, s140: 0, s100: 0,
   highestCheckout: 0, checkouts: 0, dartsAtDouble: 0, first9Points: 0, first9Darts: 0, bestAverage: 0,
   x01Matches: 0, atcMatches: 0, atcWins: 0, atcDarts: 0, atcHits: 0, atcBestLeg: null,
+  cricketMatches: 0, cricketWins: 0, cricketMarks: 0, cricketDarts: 0,
 };
 
 const newId = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
@@ -71,6 +73,7 @@ export class PlayerStore {
       date: new Date().toISOString(),
       mode: game.config.mode || 'x01',
       atcHit: game.config.atcHit, atcBull: !!game.config.atcBull, atcJump: !!game.config.atcJump,
+      cricketVariant: game.config.cricketVariant,
       startScore: game.config.startScore,
       outMode: game.config.outMode,
       legsToWin: game.config.legsToWin,
@@ -82,7 +85,7 @@ export class PlayerStore {
           name: p.name, profileId: part.profileId || null, bot: part.bot || null,
           legs: st.legs, average: st.average, first9: st.first9, darts: st.darts, s180: st.s180,
           highestCheckout: st.highestCheckout, checkoutPct: st.checkoutPct,
-          hitRate: st.hitRate ?? null, bestLeg: st.bestLeg ?? null,
+          hitRate: st.hitRate ?? null, bestLeg: st.bestLeg ?? null, mpr: st.mpr ?? null,
         };
       }),
     };
@@ -95,6 +98,13 @@ export class PlayerStore {
       const a = (prof.stats = { ...EMPTY_STATS, ...prof.stats });
       a.matches++;
       if (s.winner === i) a.wins++;
+      if (game.config.mode === 'cricket') {
+        a.cricketMatches++;
+        if (s.winner === i) a.cricketWins++;
+        a.cricketMarks += st.marks;
+        a.cricketDarts += st.darts;
+        return;
+      }
       if (game.config.mode === 'atc') {
         // Around the Clock: eigene Kennzahlen, X01-Schnitte bleiben unberührt
         a.atcMatches++;
@@ -132,8 +142,35 @@ export class PlayerStore {
       winRate: a.matches ? +((a.wins / a.matches) * 100).toFixed(0) : null,
       checkoutPct: a.dartsAtDouble ? +((a.checkouts / a.dartsAtDouble) * 100).toFixed(1) : null,
       atcHitRate: a.atcDarts ? +((a.atcHits / a.atcDarts) * 100).toFixed(1) : null,
+      cricketMpr: a.cricketDarts ? +((a.cricketMarks / a.cricketDarts) * 3).toFixed(2) : null,
+      throwCount: (p.throws || []).length,
       recent: this.history.filter((h) => h.players.some((x) => x.profileId === id)).slice(0, 10),
     };
+  }
+
+  /**
+   * Wurfpositionen eines Spiels übernehmen (für die Heatmap). Ersetzt die Einträge dieses Spiels,
+   * damit Korrekturen und Rückgängig richtig ankommen – kann also nach jeder Aufnahme aufgerufen werden.
+   * @param {string} matchId
+   * @param {Record<string, {x:number,y:number,name:string,src?:string}[]>} byProfile
+   */
+  syncThrows(matchId, byProfile) {
+    let changed = false;
+    for (const [profileId, list] of Object.entries(byProfile)) {
+      const p = this.get(profileId);
+      if (!p) continue;
+      const kept = (p.throws || []).filter((t) => t.m !== matchId);
+      const add = list.map((t) => ({ m: matchId, x: +t.x.toFixed(1), y: +t.y.toFixed(1), n: t.name, s: t.src || 'manual' }));
+      p.throws = [...kept, ...add].slice(-MAX_THROWS);
+      changed = true;
+    }
+    if (changed) this.persist();
+  }
+
+  /** Wurfpositionen eines Profils (neueste zuletzt). */
+  throws(id, limit = 0) {
+    const t = this.get(id)?.throws || [];
+    return limit ? t.slice(-limit) : t;
   }
 
   clearHistory() {

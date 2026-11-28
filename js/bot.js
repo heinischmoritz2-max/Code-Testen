@@ -82,6 +82,17 @@ export function bullThrow(sigma, rng = Math.random) {
  */
 export function botDart(game, levelId, rng = Math.random) {
   const st = game.state;
+  if (game.config.mode === 'cricket') {
+    // Cricket: zuerst eigene offene Felder von oben schließen (Triple), danach auf Felder punkten,
+    // die ein Gegner noch offen hat. Bull: auf die Mitte.
+    const i = st.current;
+    const open = game.openNumbers(i);
+    let n = open[0];
+    if (n === undefined) {
+      n = [20, 19, 18, 17, 16, 15, 25].find((x) => st.players.some((q, k) => k !== i && q.marks[x] < 3)) ?? 20;
+    }
+    return throwAt(n === 25 ? seg(25, 2) : seg(n, 3), botLevel(levelId).sigma, rng);
+  }
   if (game.config.mode === 'atc') {
     // Around the Clock: auf das aktuelle Ziel – Single in die große Fläche, sonst Double/Triple
     const t = game.targetOf();

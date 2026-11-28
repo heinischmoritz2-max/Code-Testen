@@ -27,6 +27,11 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
     leuchtet auf der Scheibe, jede Aufnahme zeigt „✓ Treffer“ und „+N Felder weiter“, angesagt wird
     das nächste Ziel. Statistik: Trefferquote, Darts pro Feld, bestes Leg – auch im Spielerprofil.
     Bot, Ausbullen, Kamera, Korrekturzeit und Online-Spiel funktionieren wie bei X01.
+  * **Cricket:** 15–20 und Bull je dreimal treffen (Single = 1, Double = 2, Triple = 3 Marks; 25 = 1,
+    Bull = 2). **Standard:** Treffer auf eigene geschlossene Felder bringen Punkte, solange ein Gegner
+    sie offen hat; es gewinnt, wer alles zu und nicht weniger Punkte hat. **Cut-Throat:** die Punkte
+    bekommen die Gegner; es gewinnt, wer alles zu und nicht mehr Punkte hat. Cricket-Tafel mit
+    ⁄ ✕ ⊗, MPR (Marks pro Aufnahme), Ansage der Marks, Bot spielt mit.
 * **Ausbullen – wer beginnt?** Jeder wirft einen Dart auf die Mitte; die Kamera misst den Abstand zur
   Mitte in mm, der Nähere beginnt. Ohne Kamera: Stelle auf der Scheibe antippen (±3 mm).
   Gleiches Bull-Feld (beide 25 oder beide 50) oder ein Unterschied kleiner als die Messunsicherheit
@@ -38,6 +43,16 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
 * **Eingabe als Summe** (Tastenfeld → *Aufnahme (Summe)*) wie bei üblichen Zähler-Apps, inklusive
   Rückfrage „mit wie vielen Darts?“ beim Checkout; unmögliche Summen (z. B. 179) werden abgelehnt.
 * **Statistik am Spielende** und automatische Übernahme in die Spielerprofile.
+* **Treffer-Heatmap:** Jeder Dart mit Position (Kamera oder auf der Scheibe angetippt) wird im
+  Spielerprofil gespeichert. Die Heatmap zeigt, wo die Darts landen, und wertet die **Streuung um
+  Triple 20** aus („im Mittel 4.2 mm nach links und 6.0 mm nach unten“, Streuradius, Triple-20-Quote),
+  dazu die Gruppierung ums Bull und die häufigsten Felder. Aufrufbar im Spiel (🎯 Heatmap, nur dieses
+  Spiel) und im Spielerprofil (alle bzw. letzte 100/300 Darts). Korrekturen und Rückgängig werden
+  berücksichtigt.
+* **Datensicherung** (⚙︎ oder 👥): Alle DartCam-Daten – Spieler, Statistik, Heatmaps, Verlauf,
+  Kalibrierungen, Einstellungen, Messprotokoll – als Datei speichern und wieder laden. Beim Laden:
+  **Zusammenführen** (Vorhandenes bleibt, Neues kommt dazu; Namensdoppel werden als „… (Import)“
+  übernommen) oder **Ersetzen**. Die Geräte-ID wird nie überschrieben.
 * **Schnitt-Rechner** live während des Spiels (für den Spieler am Wurf): 3-Dart-Schnitt im Spiel und
   im Leg, First 9, Schnitt der letzten 5 Aufnahmen, Punkte pro Dart, Darts im Leg/Spiel und eine
   Prognose „bei diesem Schnitt noch ≈ N Aufnahmen“. Die laufende Aufnahme zählt sofort mit, nicht
@@ -236,7 +251,9 @@ Bridge, Messmodus.
 | Messung an echter Scheibe | **offen – nur vor Ort möglich** ([Testplan](docs/TESTPLAN.md)) |
 | Automatische Scheibenerkennung (ohne 4 Punkte setzen) | nicht umgesetzt – Kalibrierung ist manuell |
 | Belichtung sperren in Safari/iOS | Knopf vorhanden; ob iOS es erlaubt, ist nicht verifiziert |
-| Cricket, Sets | nicht umgesetzt (X01 inkl. 901 und Around the Clock mit Varianten sind umgesetzt) |
+| Sets; weitere Trainingsspiele (Bob's 27, 121, Shanghai …) | nicht umgesetzt (X01, Around the Clock und Cricket sind umgesetzt) |
+| Heatmap bei Eingabe über das Tastenfeld | nicht möglich – ohne Position (nur Kamera oder Antippen liefern Positionen) |
+| Automatische Sicherung (z. B. in die Cloud) | nicht umgesetzt – Sicherung ist eine Datei, die man selbst speichert |
 | Checkout-% bei Eingabe als Summe | nur grob (1 Dart aufs Finish je Checkout); genau nur bei Eingabe einzelner Darts |
 | Online-Konten, Ranglisten, unveränderliches Ereignisprotokoll (Hash-Kette) | nicht umgesetzt – Spielerprofile liegen lokal auf dem Gerät |
 | Bot im Online-Modus | nicht vorgesehen – Bots spielen nur lokal |
@@ -268,6 +285,9 @@ Aufbau:
 | `js/players.js` | Spielerprofile, Gesamtstatistik, Spielverlauf |
 | `js/average.js` | Schnitt-Rechner (Live-Schnitt, Rechenhilfen) |
 | `js/atc.js` | Spielmodus Around the Clock, Auswahl des Spielmodus |
+| `js/cricket.js` | Spielmodus Cricket (Standard, Cut-Throat) |
+| `js/heatmap.js` | Treffer-Heatmap: Dichtekarte, Streuung um T20/Bull |
+| `js/backup.js` | Datensicherung: Export, Prüfung, Zusammenführen/Ersetzen |
 | `js/net.js` | Gerätekopplung und Online-Spiele (WebRTC) |
 | `js/api.js` | Schnittstelle (WebSocket, Webhook, postMessage) |
 | `bridge/` | Bridge-Server und Userscript |

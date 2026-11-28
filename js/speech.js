@@ -21,6 +21,8 @@ export const PHRASES = {
     legAverage: (name, v) => `${name}, Leg-Schnitt ${v}`,
     atcTarget: (t) => `Nächstes Ziel ${t === 'Bull' ? 'Bull' : t.replace(/^D/, 'Doppel ').replace(/^T/, 'Triple ')}`,
     hitRate: (name, v) => `${name}, Trefferquote ${v} Prozent`,
+    cricketMarks: (n) => (n === 0 ? 'Keine Marks' : n === 1 ? '1 Mark' : `${n} Marks`),
+    mpr: (name, v) => `${name}, ${v} Marks pro Aufnahme`,
   },
   en: {
     notIdentified: 'Score not identified',
@@ -40,6 +42,8 @@ export const PHRASES = {
     legAverage: (name, v) => `${name}, leg average ${v}`,
     atcTarget: (t) => `Next target ${t === 'Bull' ? 'bull' : t.replace(/^D/, 'double ').replace(/^T/, 'treble ')}`,
     hitRate: (name, v) => `${name}, hit rate ${v} percent`,
+    cricketMarks: (n) => (n === 0 ? 'No marks' : n === 1 ? '1 mark' : `${n} marks`),
+    mpr: (name, v) => `${name}, ${v} marks per round`,
   },
 };
 

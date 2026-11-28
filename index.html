@@ -75,6 +75,7 @@
           <div class="row wrap" id="bulloff-choose" hidden></div>
         </div>
         <div id="players" class="players"></div>
+        <div id="cricket-board" class="cricket-board" hidden></div>
         <div id="match-stats" class="match-stats" hidden></div>
         <div class="turn">
           <div class="turn-darts" id="turn-darts">
@@ -101,7 +102,10 @@
         <div class="avg-box" id="avg-box" hidden>
           <div class="avg-head">
             <span><span id="avg-title">Schnitt</span> – <b id="avg-name"></b></span>
-            <button class="btn small ghost" id="btn-avg-calc" type="button">🧮 Rechner</button>
+            <span class="avg-buttons">
+              <button class="btn small ghost" id="btn-heat-game" type="button">🎯 Heatmap</button>
+              <button class="btn small ghost" id="btn-avg-calc" type="button">🧮 Rechner</button>
+            </span>
           </div>
           <div class="avg-main"><b id="avg-match">–</b><small>3-Dart-Schnitt im Spiel</small></div>
           <div class="avg-grid" id="avg-grid"></div>
@@ -294,8 +298,19 @@
         <select name="mode">
           <option value="x01">X01 (301, 501 …)</option>
           <option value="atc">Around the Clock</option>
+          <option value="cricket">Cricket</option>
         </select>
       </label>
+      <div class="grid2" id="ng-cricket" hidden>
+        <label class="field">Variante
+          <select name="cricketVariant">
+            <option value="standard">Standard</option>
+            <option value="cutthroat">Cut-Throat</option>
+          </select>
+        </label>
+        <label class="field">Legs zum Sieg <input type="number" name="cricketLegs" min="1" max="21" value="1"></label>
+        <p class="muted small" style="grid-column: 1 / -1">15–20 und Bull je dreimal treffen. Standard: Treffer auf eigene geschlossene Felder bringen Punkte, solange ein Gegner sie offen hat. Cut-Throat: die Punkte bekommen die Gegner – wenige Punkte gewinnen.</p>
+      </div>
       <div class="grid2" id="ng-atc" hidden>
         <label class="field">Was zählt?
           <select name="atcHit">
@@ -352,6 +367,39 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-heat" class="dlg wide">
+    <form method="dialog">
+      <h3 id="heat-title">Treffer-Heatmap</h3>
+      <div class="row wrap" id="heat-filter-row">
+        <select id="heat-filter" aria-label="Auswahl der Darts">
+          <option value="0">Alle gespeicherten Darts</option>
+          <option value="300">Letzte 300 Darts</option>
+          <option value="100">Letzte 100 Darts</option>
+        </select>
+      </div>
+      <div class="heat-layout">
+        <div id="heat-board" class="heat-board"></div>
+        <div id="heat-stats" class="heat-stats"></div>
+      </div>
+      <p class="muted small">Es zählen nur Darts mit Position: von der Kamera erkannt oder auf der Scheibe angetippt. Eingaben über das Tastenfeld haben keine Position.</p>
+      <div class="row end"><button class="btn ghost" value="cancel">Schließen</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-restore" class="dlg">
+    <form method="dialog">
+      <h3>Sicherung laden</h3>
+      <div id="restore-summary" class="small"></div>
+      <p class="muted small"><b>Zusammenführen</b>: Vorhandenes bleibt, Neues aus der Sicherung kommt dazu.<br><b>Ersetzen</b>: Alle DartCam-Daten auf diesem Gerät werden durch die Sicherung ersetzt.</p>
+      <div class="row end wrap">
+        <button class="btn ghost" value="cancel">Abbrechen</button>
+        <button class="btn" value="replace">Ersetzen</button>
+        <button class="btn primary" value="merge">Zusammenführen</button>
+      </div>
+    </form>
+  </dialog>
+  <input type="file" id="backup-file" accept="application/json,.json" hidden>
+
   <dialog id="dlg-players" class="dlg wide">
     <form method="dialog">
       <h3>Spieler &amp; Statistik</h3>
@@ -364,6 +412,12 @@
       <div id="pl-detail" hidden></div>
       <h4>Letzte Spiele</h4>
       <div class="table-wrap"><table class="measure" id="pl-history"></table></div>
+      <h4>Datensicherung</h4>
+      <p class="muted small">Spieler, Statistik, Heatmaps, Verlauf, Kalibrierungen und Einstellungen als Datei sichern – z. B. vor dem Löschen der Browserdaten oder für ein neues Gerät.</p>
+      <div class="row wrap">
+        <button type="button" class="btn small" data-backup="save">💾 Sicherung speichern</button>
+        <button type="button" class="btn small" data-backup="load">📂 Sicherung laden</button>
+      </div>
       <div class="row end">
         <button type="button" class="btn small danger" id="pl-clear-history">Verlauf löschen</button>
         <button class="btn ghost" value="cancel">Schließen</button>
@@ -390,6 +444,10 @@
       <p class="muted small">Jeder Wurf wird sofort angesagt, aber erst nach der Korrekturzeit an andere Apps gemeldet und die nächste Aufnahme freigegeben. In dieser Zeit kann korrigiert werden. Ist die Funktion aus, wird sofort gewertet. Nicht sicher erkannte Darts werden nie gewertet – sie müssen eingetragen werden.</p>
       <label class="check"><input type="checkbox" name="fillMiss"> Beim Ziehen fehlende Darts als 0 werten</label>
       <label class="field">Empfindlichkeit der eigenen Kamera <input type="range" name="sensitivity" min="0.5" max="2" step="0.1"></label>
+      <div class="row wrap">
+        <button type="button" class="btn small" data-backup="save">💾 Sicherung speichern</button>
+        <button type="button" class="btn small" data-backup="load">📂 Sicherung laden</button>
+      </div>
       <details>
         <summary>Eigener Verbindungsserver (optional)</summary>
         <p class="muted small">Standard ist der öffentliche PeerJS-Server. Für maximale Zuverlässigkeit kann ein eigener PeerServer genutzt werden (siehe README).</p>

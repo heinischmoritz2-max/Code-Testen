@@ -16,6 +16,7 @@ node test/e2e/gen-video-bulloff.cjs /tmp/dartcam-e2e/board3.y4m
 node test/e2e/bulloff.cjs /tmp/dartcam-e2e          # Ausbullen per Kamera
 node test/e2e/zaehler-bot.cjs /tmp/dartcam-e2e      # Spieler anlegen, Ausbullen per Tippen, Spiel gegen Profi-Bot
 node test/e2e/around-the-clock.cjs                  # Around the Clock gegen den Bot, Statistik, Profil
+node test/e2e/cricket-heatmap-sicherung.cjs /tmp/dartcam-e2e   # Cricket gegen Bot, Heatmap, Sicherung speichern/laden
 ```
 
 Erwartet:

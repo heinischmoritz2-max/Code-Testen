@@ -20,6 +20,8 @@ export class BoardView {
     this.svg = el('svg', { viewBox: '-205 -205 410 410', class: 'board-svg', role: 'img', 'aria-label': 'Dartscheibe' });
     container.appendChild(this.svg);
     this.draw();
+    this.heatLayer = el('g');
+    this.svg.appendChild(this.heatLayer);
     this.targetLayer = el('g');
     this.svg.appendChild(this.targetLayer);
     this.markers = el('g');
@@ -79,6 +81,28 @@ export class BoardView {
       ring = inner ? [RADII.outerBull, RADII.tripleIn] : [RADII.tripleOut, RADII.doubleIn];
     }
     return sector(ring[0], ring[1], a0, a1);
+  }
+
+  /**
+   * Dichtekarte über die Scheibe legen (Treffer-Heatmap). grid aus heatmap.js densityGrid; null entfernt sie.
+   */
+  setHeat(grid, points = []) {
+    this.heatLayer.replaceChildren();
+    if (!grid) return;
+    const { n, cell, values, origin } = grid;
+    for (let gy = 0; gy < n; gy++) {
+      for (let gx = 0; gx < n; gx++) {
+        const v = values[gy * n + gx];
+        if (v < 0.04) continue;
+        // kalt → warm: blau, grün, gelb, rot
+        const hue = Math.round(220 - 220 * v);
+        this.heatLayer.appendChild(el('rect', {
+          x: (origin + gx * cell).toFixed(1), y: (origin + gy * cell).toFixed(1), width: cell + 0.3, height: cell + 0.3,
+          fill: `hsla(${hue}, 95%, 52%, ${(0.18 + 0.62 * v).toFixed(2)})`, 'pointer-events': 'none',
+        }));
+      }
+    }
+    for (const p of points) this.heatLayer.appendChild(el('circle', { cx: p.x, cy: p.y, r: 1.4, class: 'b-heat-dot' }));
   }
 
   /**

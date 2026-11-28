@@ -197,6 +197,7 @@ export class X01Game {
       winner: null,
       turns: [],
       turn: null,
+      dartLog: [], // Darts mit Position (für die Treffer-Heatmap); folgt Korrekturen, weil per Replay erzeugt
     };
     this.startTurn();
     for (const a of actions) {
@@ -205,6 +206,13 @@ export class X01Game {
       this.actions.push(a);
       this.applyAction(a);
     }
+  }
+
+  /** Dart mit bekannter Position für die Heatmap merken. */
+  logDart(a, d) {
+    if (!a.p) return;
+    const s = this.state;
+    s.dartLog.push({ player: s.current, leg: s.legNo, x: a.p.x, y: a.p.y, name: d.name, src: a.src || 'manual' });
   }
 
   /** Anfangszustand eines Spielers (in abgeleiteten Spielmodi überschrieben). */
@@ -272,6 +280,7 @@ export class X01Game {
       return;
     }
     const d = seg(a.n, a.m);
+    this.logDart(a, d);
     turn.darts.push({
       ...d, point: a.p, source: a.src, uncertain: !!a.u, reasons: a.why, corrected: !!a.corr, confirmed: !!a.ok,
       rid: a.rid, confidence: a.c, errMm: a.e, method: a.mt, cams: a.k,

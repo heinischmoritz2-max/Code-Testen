@@ -95,6 +95,9 @@ oder eigene Online-Plattformen anbinden.
 * **Endgültig sind nur `dart_confirmed` und `turn_completed`.** `dart_detected` ist vorläufig (Korrekturzeit).
 * `method`: `single` (1 Kamera), `average` (2 Kameras einig), `intersection` (Schnitt der Dart-Achsen), `best` (Kameras uneinig).
 * `correctionStatus`: `none`, `confirmed`, `corrected`.
+* **Cricket** (`config.mode = "cricket"`): In `turn_completed` ist `score` die Zahl der Marks der
+  Aufnahme, `remaining` die Punkte des Spielers. In `score_updated` haben Spieler zusätzlich `marks`
+  (je Feld 0–3), `open` (offene Felder) und `mpr`.
 * **Around the Clock** (`config.mode = "atc"`): In `turn_completed` ist `score` die Zahl der Felder,
   um die der Spieler weitergekommen ist, `remaining` die Zahl der noch offenen Felder. In
   `score_updated` haben Spieler zusätzlich `display` (aktuelles Ziel, z. B. `"7"`, `"D12"`, `"Bull"`)

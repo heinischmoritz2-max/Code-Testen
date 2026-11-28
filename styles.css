@@ -289,3 +289,25 @@ table.measure td:first-child, table.measure th:first-child { text-align: left; w
 .b-target { fill: rgba(241, 196, 15, 0.28); stroke: var(--warn); stroke-width: 2.5; pointer-events: none; animation: target-pulse 1.6s ease-in-out infinite; }
 @keyframes target-pulse { 50% { fill: rgba(241, 196, 15, 0.12); } }
 @media (prefers-reduced-motion: reduce) { .b-target { animation: none; } }
+
+/* ---------- Cricket ---------- */
+.cricket-board { margin: 10px 0; }
+.cricket-board table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.cricket-board th, .cricket-board td { padding: 6px 8px; text-align: center; border-bottom: 1px solid var(--line); font-size: 18px; }
+.cricket-board td:first-child, .cricket-board th:first-child { text-align: left; font-weight: 700; color: var(--muted); width: 22%; }
+.cricket-board th.cur { color: var(--accent); }
+.cricket-board td.cur { background: var(--active); }
+.cricket-board tr.dead td { opacity: 0.35; }
+.cricket-board .m3 { color: var(--accent); font-weight: 800; }
+.cricket-board .pts { font-size: 15px; color: var(--muted); }
+
+/* ---------- Heatmap ---------- */
+.heat-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 620px) { .heat-layout { grid-template-columns: minmax(0, 1fr); } }
+.heat-board .board-svg { cursor: default; }
+.b-heat-dot { fill: #fff; opacity: 0.55; pointer-events: none; }
+.heat-stats { font-size: 14px; }
+.heat-stats b { color: var(--text); }
+.heat-stats .big { font-size: 18px; font-weight: 700; color: var(--warn); margin: 4px 0 10px; }
+.heat-stats table { width: 100%; }
+.avg-buttons { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
