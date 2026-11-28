@@ -311,6 +311,7 @@ export class CameraNode {
       motionAt: this.lastMotionAt,
       detectedAt: now,
       imgTip: tipN,
+      imgTail: ev.tail,
     });
   }
 }

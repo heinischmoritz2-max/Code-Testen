@@ -311,3 +311,12 @@ table.measure td:first-child, table.measure th:first-child { text-align: left; w
 .heat-stats .big { font-size: 18px; font-weight: 700; color: var(--warn); margin: 4px 0 10px; }
 .heat-stats table { width: 100%; }
 .avg-buttons { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* ---------- Zwei Kameras ---------- */
+.remote-cams { display: grid; gap: 10px; margin-top: 12px; }
+.remote-cam-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.remote-cam-head i, .cam-color { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 3px solid; background: transparent !important; }
+.remote-cam-head small { color: var(--muted); }
+.cam-legend { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 6px; }
+.cam-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid; margin-right: 5px; vertical-align: -1px; }
+.cam-legend i.res { background: #00d1ff; border-color: #fff; }

@@ -24,6 +24,8 @@ export class BoardView {
     this.svg.appendChild(this.heatLayer);
     this.targetLayer = el('g');
     this.svg.appendChild(this.targetLayer);
+    this.hintLayer = el('g');
+    this.svg.appendChild(this.hintLayer);
     this.markers = el('g');
     this.svg.appendChild(this.markers);
     if (onTap) {
@@ -123,6 +125,18 @@ export class BoardView {
       d = sector(ring[0], ring[1], a0, a1);
     }
     this.targetLayer.appendChild(el('path', { d, class: 'b-target' }));
+  }
+
+  /**
+   * Was jede Kamera gesehen hat: farbiger Ring je Kamera, Linie zum Endergebnis.
+   * @param {{x:number,y:number,color:string,to?:{x:number,y:number}}[]} hints
+   */
+  setCamHints(hints = []) {
+    this.hintLayer.replaceChildren();
+    for (const h of hints) {
+      if (h.to) this.hintLayer.appendChild(el('line', { x1: h.x, y1: h.y, x2: h.to.x, y2: h.to.y, stroke: h.color, 'stroke-width': 1.2, 'stroke-dasharray': '3 2', 'pointer-events': 'none' }));
+      this.hintLayer.appendChild(el('circle', { cx: h.x, cy: h.y, r: 4.5, fill: 'none', stroke: h.color, 'stroke-width': 2.2, 'pointer-events': 'none' }));
+    }
   }
 
   /** @param {{point?:{x,y}, name:string, uncertain?:boolean}[]} darts */

@@ -47,7 +47,8 @@ class Emitter {
 // Geräte-Kopplung
 // ---------------------------------------------------------------------------
 
-/** Läuft auf dem Hauptgerät. Events: open(code), camera(camId, info), cameraLeft(camId), message(camId, msg) */
+/** Läuft auf dem Hauptgerät. Events: open(code), camera(camId, info), cameraLeft(camId), message(camId, msg),
+ *  stream(camId, MediaStream) – Live-Bild einer Zusatzkamera (nur zur Anzeige; erkannt wird auf dem iPhone). */
 export class DeviceHub extends Emitter {
   constructor(settings) {
     super();
@@ -73,6 +74,12 @@ export class DeviceHub extends Emitter {
     }
     if (!this.peer) throw new Error('Kein freier Kopplungscode gefunden');
     this.peer.on('connection', (conn) => this.accept(conn));
+    this.peer.on('call', (call) => {
+      const camId = call.metadata?.camId;
+      call.answer(); // nur empfangen
+      call.on('stream', (s) => this.emit('stream', camId, s));
+      call.on('close', () => this.emit('stream', camId, null));
+    });
     this.peer.on('disconnected', () => setTimeout(() => !this.peer.destroyed && this.peer.reconnect(), 2000));
     this.emit('open', this.code);
     return this.code;
@@ -128,6 +135,7 @@ export class CameraLink extends Emitter {
       this.conn = conn;
       conn.send({ t: 'hello', ...this.info });
       this.emit('status', 'Verbunden mit Hauptgerät', true);
+      this.sendPreview();
     });
     conn.on('data', (msg) => this.emit('message', msg));
     conn.on('close', () => {
@@ -147,7 +155,22 @@ export class CameraLink extends Emitter {
 
   send(msg) { if (this.conn?.open) this.conn.send(msg); }
   updateInfo(info) { Object.assign(this.info, info); this.send({ t: 'hello', ...this.info }); }
-  close() { this.stopped = true; this.peer?.destroy(); }
+
+  /** Live-Bild der Kamera ans Hauptgerät senden (Anzeige). Wird nach jeder (Wieder-)Verbindung erneuert. */
+  setPreviewStream(stream) {
+    this.previewStream = stream;
+    this.sendPreview();
+  }
+
+  sendPreview() {
+    if (!this.previewStream || !this.conn?.open) return;
+    try { this.previewCall?.close(); } catch { /* egal */ }
+    try {
+      this.previewCall = this.peer.call(PREFIX + 'dev-' + this.code, this.previewStream, { metadata: { camId: this.info.camId } });
+    } catch (e) { console.warn('Live-Bild konnte nicht gesendet werden', e); }
+  }
+
+  close() { this.stopped = true; try { this.previewCall?.close(); } catch { /* egal */ } this.peer?.destroy(); }
 }
 
 // ---------------------------------------------------------------------------

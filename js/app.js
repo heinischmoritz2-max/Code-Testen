@@ -1,6 +1,7 @@
 // DartCam – App-Steuerung (Hauptgerät, Zusatzkamera, Online, Schnittstelle)
 
-import { scoreAt, seg, parseSegment, centerOf } from './board.js';
+import { scoreAt, seg, parseSegment, centerOf, CALIBRATION_TARGETS } from './board.js';
+import { computeHomography, invertHomography, applyHomography } from './homography.js';
 import { newId, isPossibleTotal } from './game.js';
 import { createGame, gameFromJSON, ATC_HIT_LABEL } from './atc.js';
 import { CRICKET_NUMBERS } from './cricket.js';
@@ -120,8 +121,8 @@ function drawOverlay(canvas, video, cam) {
   let w = canvas.width, h = canvas.height, ox = 0, oy = 0;
   if (vr > cr) { h = w / vr; oy = (canvas.height - h) / 2; } else { w = h * vr; ox = (canvas.width - w) / 2; }
   const P = (x, y) => { const p = cam.boardToImage({ x, y }); return [ox + p.x * w, oy + p.y * h]; };
-  ctx.strokeStyle = 'rgba(0,255,255,0.55)';
-  ctx.lineWidth = 1.5 * dpr;
+  ctx.strokeStyle = 'rgba(0,255,255,0.85)';
+  ctx.lineWidth = 2 * dpr;
   for (const rad of [170, 107, 15.9]) {
     ctx.beginPath();
     for (let a = 0; a <= 360; a += 6) {
@@ -169,6 +170,10 @@ const master = {
       onResult: (res, dets) => this.onFusedDart(res, dets),
     });
     this.clockOffset = new Map(); // camId → Uhrdifferenz (Kamera minus iPad) in ms
+    this.camHints = new Map();    // Dart-ID → was jede Kamera gesehen hat
+    this.remoteTiles = new Map(); // camId → Live-Bild-Kachel einer Zusatzkamera
+    const tileLoop = () => { this.drawRemoteOverlays(); requestAnimationFrame(tileLoop); };
+    requestAnimationFrame(tileLoop);
     this.lostCams = new Set();
     this.measure = new MeasureLog({ load: () => store.get('measure', null), save: (d) => store.set('measure', d) });
     this.speaker = speaker;
@@ -402,6 +407,7 @@ const master = {
 
     if (sum.turn.total != null) $('#turn-darts .dart-box').innerHTML = `${sum.turn.total}<em>Summe</em>`;
     this.board.setDarts(darts.map((d) => ({ ...d, uncertain: d.unknown, point: d.point || (d.unknown ? null : centerOf(d.number, d.multiplier)) })), this.selected);
+    this.renderCamHints(darts);
     this.board.setTarget(this.isAtc() && !sum.finished && !sum.legOver && this.phase !== 'bulloff' ? sum.target : null, sum.config.atcHit);
     this.renderBullOff();
     this.renderMatchStats();
@@ -414,10 +420,11 @@ const master = {
     $('#chip-cams').classList.toggle('ok', n > 0 && !movedCams.length);
     $('#chip-cams').classList.toggle('warn', movedCams.length > 0);
     $('#cam-list').innerHTML = [...this.cams.entries()].map(([id, c]) => `
-      <li><span class="dot ${c.moved ? 'bad' : c.calibrated ? 'ok' : 'warn'}"></span>${escapeHtml(c.name || id)}
+      <li><span class="dot ${c.moved ? 'bad' : c.calibrated ? 'ok' : 'warn'}"></span><span class="cam-color" style="border-color:${this.camColor(id)}"></span>${escapeHtml(c.name || id)}
       <small class="muted">${c.local ? 'dieses Gerät' : 'gekoppelt'} · ${c.moved ? 'verschoben – neu kalibrieren' : c.calibrated ? 'kalibriert' : 'nicht kalibriert'}${c.fps ? ` · ${c.fps} fps` : ''}</small></li>`).join('')
       || '<li class="muted small">Noch keine Kamera aktiv.</li>';
     this.renderMeasure();
+    this.renderRemoteCams();
   },
 
   /** Balken „Wertung in … s“ mit „Jetzt werten“ / „Anhalten“. */
@@ -809,7 +816,10 @@ const master = {
   onCameraEvent(ev) {
     const cam = this.cams.get(ev.camId);
     switch (ev.type) {
-      case 'dart': this.fusion.add(ev); break;
+      case 'dart':
+        if (cam && !cam.local && ev.imgTip) cam.lastDart = { img: ev.imgTip, imgTail: ev.imgTail || ev.imgTip };
+        this.fusion.add(ev);
+        break;
       case 'takeout': this.onTakeout(); break;
       case 'removal': this.onRemoval(ev); break;
       case 'moved':
@@ -846,8 +856,11 @@ const master = {
     // Latenz: erste Bewegung vor dem Wurf (Kamerauhr → iPad-Uhr umgerechnet) bis jetzt
     const starts = dets.map((d) => (d.motionAt ? d.motionAt - (this.clockOffset.get(d.camId) || 0) : NaN)).filter(Number.isFinite);
     const latencyMs = starts.length ? Date.now() - Math.min(...starts) : NaN;
+    const rid = newId();
+    this.camHints.set(rid, { point: res.point, dets: dets.map((d) => ({ camId: d.camId, x: d.tip.x, y: d.tip.y })) });
+    if (this.camHints.size > 60) this.camHints.delete(this.camHints.keys().next().value);
     const meta = {
-      point: res.point, source: 'camera', cams: res.cams, method: res.method, rid: newId(),
+      point: res.point, source: 'camera', cams: res.cams, method: res.method, rid,
       reasons: res.reasons, confidence: res.confidence, errMm: res.errMm,
       refined: dets.some((d) => d.refined), latencyMs,
     };
@@ -1234,6 +1247,85 @@ const master = {
     dlg.showModal();
   },
 
+  // ---------- Zwei Kameras: Live-Bild und zusammengeführtes Bild ----------
+  camColor(camId) {
+    const palette = ['#ff9f43', '#a55eea', '#26de81', '#fd79a8'];
+    const ids = [...this.cams.keys()];
+    const i = ids.indexOf(camId);
+    return palette[(i < 0 ? ids.length : i) % palette.length];
+  },
+
+  /** Kalibrierung einer Zusatzkamera übernehmen (nur für die Anzeige der Ringe im Live-Bild). */
+  setRemoteCalib(camId, points) {
+    const c = this.cams.get(camId);
+    if (!c) return;
+    c.calibPoints = points || null;
+    try {
+      c.Hinv = points ? invertHomography(computeHomography(points, CALIBRATION_TARGETS)) : null;
+    } catch { c.Hinv = null; }
+  },
+
+  /** Kacheln mit dem Live-Bild jeder Zusatzkamera (Video bleibt erhalten, nur Texte werden aktualisiert). */
+  renderRemoteCams() {
+    const box = $('#remote-cams');
+    for (const [id, tile] of this.remoteTiles) {
+      if (!this.cams.has(id)) { tile.el.remove(); this.remoteTiles.delete(id); }
+    }
+    for (const [id, c] of this.cams) {
+      if (c.local) continue;
+      let tile = this.remoteTiles.get(id);
+      if (!tile) {
+        const el = document.createElement('div');
+        el.className = 'remote-cam';
+        el.innerHTML = `<div class="remote-cam-head"><i></i><b></b><small></small></div>
+          <div class="video-box"><video playsinline autoplay muted></video><canvas></canvas><span class="video-hint">Warte auf Live-Bild …</span></div>`;
+        box.appendChild(el);
+        tile = { el, video: el.querySelector('video'), canvas: el.querySelector('canvas'), hint: el.querySelector('.video-hint'), stream: null };
+        this.remoteTiles.set(id, tile);
+      }
+      tile.el.querySelector('i').style.background = this.camColor(id);
+      tile.el.querySelector('b').textContent = c.name || id;
+      tile.el.querySelector('small').textContent = c.moved ? 'verschoben – neu kalibrieren' : c.calibrated ? 'kalibriert · erkennt selbst und sendet die Treffer' : 'noch nicht kalibriert';
+      if (c.stream !== tile.stream) {
+        tile.stream = c.stream || null;
+        tile.video.srcObject = tile.stream;
+        if (tile.stream) tile.video.play().catch(() => {});
+        tile.hint.hidden = !!tile.stream;
+      }
+    }
+  },
+
+  drawRemoteOverlays() {
+    for (const [id, tile] of this.remoteTiles) {
+      const c = this.cams.get(id);
+      if (!c || !tile.stream) continue;
+      const camLike = { Hinv: c.Hinv, boardToImage: (p) => applyHomography(c.Hinv, p), lastDart: c.lastDart };
+      drawOverlay(tile.canvas, tile.video, camLike);
+    }
+  },
+
+  /** Zusammengeführtes Bild: Punkt jeder Kamera (Ring in Kamerafarbe) und Linie zum Ergebnis. */
+  renderCamHints(darts) {
+    const hints = [];
+    const used = new Set();
+    for (const d of darts) {
+      const h = d.rid && this.camHints.get(d.rid);
+      if (!h || d.corrected) continue;
+      const to = d.point || h.point;
+      for (const det of h.dets) {
+        hints.push({ x: det.x, y: det.y, color: this.camColor(det.camId), to });
+        used.add(det.camId);
+      }
+    }
+    this.board.setCamHints(hints);
+    const legend = $('#cam-legend');
+    legend.hidden = !used.size;
+    if (used.size) {
+      legend.innerHTML = [...used].map((id) => `<span><i style="border-color:${this.camColor(id)}"></i>${escapeHtml(this.cams.get(id)?.name || 'Kamera')}</span>`).join('')
+        + '<span><i class="res"></i>Ergebnis</span>';
+    }
+  },
+
   // ---------- Schnitt-Rechner ----------
   renderAverage(sum) {
     const box = $('#avg-box');
@@ -1586,7 +1678,7 @@ const master = {
       this.localCam.setSensitivity(settings.sensitivity);
       const calib = loadCalib(calibKey(sel || 'local'));
       this.localCam.setCalibration(calib?.points || null, calib?.ref || null);
-      this.cams.set(this.localCam.camId, { name: 'Diese Kamera', calibrated: !!calib, local: true, moved: false });
+      this.cams.set(this.localCam.camId, { name: `${deviceLabel()} (dieses Gerät)`, calibrated: !!calib, local: true, moved: false });
       $('#btn-local-cam').textContent = 'Kamera stoppen';
       $('#btn-local-calib').disabled = false;
       $('#local-hint').hidden = true;
@@ -1631,15 +1723,21 @@ const master = {
       const known = this.cams.has(camId);
       const prev = this.cams.get(camId) || {};
       this.cams.set(camId, { ...prev, name: info.name, calibrated: info.calibrated, local: false, moved: info.calibrated ? !!info.moved : false });
+      this.setRemoteCalib(camId, info.calib);
       if (!known) toast(`Kamera „${info.name}“ verbunden`);
       if (!known && this.lostCams.delete(camId)) this.api.send('connection_restored', { component: 'camera', camera: { id: camId, name: info.name } });
       this.hub.send(camId, { t: 'ping', a: Date.now() });
       this.render();
       this.publishState();
     });
+    this.hub.on('stream', (camId, stream) => {
+      const c = this.cams.get(camId);
+      if (c) { c.stream = stream; this.renderRemoteCams(); }
+    });
     this.hub.on('cameraLeft', (camId) => {
       const c = this.cams.get(camId);
       this.cams.delete(camId);
+      this.renderRemoteCams();
       this.lostCams.add(camId);
       this.api.send('connection_lost', { component: 'camera', camera: { id: camId, name: c?.name || camId } });
       toast(`Kamera „${c?.name || camId}“ getrennt`);
@@ -1844,7 +1942,7 @@ const camView = {
     if (!code) return toast('Code vom Hauptgerät eingeben');
     store.set('camJoinCode', code);
     this.link?.close();
-    this.link = new CameraLink(settings, { camId: this.cam.camId, name: deviceLabel(), calibrated: !!this.cam.H });
+    this.link = new CameraLink(settings, { camId: this.cam.camId, name: deviceLabel(), calibrated: !!this.cam.H, calib: this.cam.calibration });
     this.link.on('status', (text, ok) => { $('#cam-conn').textContent = text; $('#cam-conn').classList.toggle('ok', ok); });
     this.link.on('message', (msg) => {
       if (msg.t === 'cmd' && msg.cmd === 'reset') this.cam.resetReference();
@@ -1852,7 +1950,8 @@ const camView = {
       if (msg.t === 'state') this.renderState(msg.state);
     });
     try { await this.link.connect(code); } catch (e) { toast(e.message || 'Verbindung fehlgeschlagen'); }
-    if (!this.cam.running) this.startCam();
+    if (!this.cam.running) await this.startCam();
+    else this.link.setPreviewStream(this.cam.stream);
   },
 
   async toggleCam() {
@@ -1878,7 +1977,8 @@ const camView = {
       $('#btn-cam-calib').disabled = false;
       $('#cam-hint').hidden = true;
       keepAwake(true);
-      this.link?.updateInfo({ calibrated: !!calib });
+      this.link?.updateInfo({ calibrated: !!calib, calib: calib?.points || null });
+      this.link?.setPreviewStream(this.cam.stream); // Live-Bild fürs iPad
       fillCameraSelect($('#cam-select'), sel);
       if (!calib) toast('Bitte jetzt kalibrieren');
     } catch (e) {
@@ -1891,7 +1991,7 @@ const camView = {
     if (!pts) return;
     store.set(calibKey('cam-' + ($('#cam-select').value || 'default')), { points: pts });
     this.cam.setCalibration(pts);
-    this.link?.updateInfo({ calibrated: true, moved: false });
+    this.link?.updateInfo({ calibrated: true, moved: false, calib: pts });
     toast('Kalibrierung gespeichert');
   },
 
