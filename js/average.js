@@ -65,11 +65,10 @@ export function fmtAvg(v) {
 }
 
 /**
- * Zahl für die Sprachausgabe mit Punkt: „60.6“. Für deutsche Ansagen wird „Punkt“ ausgeschrieben
- * („60 Punkt 6“), weil manche deutschen Stimmen „60.6“ sonst wie ein Datum vorlesen.
- * Ganze Zahlen ohne „.0“ („100“).
+ * Zahl für die Sprachausgabe: deutsch mit Komma („60,6“ → „sechzig Komma sechs“), englisch mit Punkt.
+ * Ganze Zahlen ohne Nachkommastelle („100“). Die Anzeige bleibt immer mit Punkt (fmtAvg).
  */
 export function speakAvg(v, lang = 'de') {
   const s = fmtAvg(v).replace(/\.0$/, '');
-  return lang === 'de' ? s.replace('.', ' Punkt ') : s;
+  return lang === 'de' ? s.replace('.', ',') : s;
 }
