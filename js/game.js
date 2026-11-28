@@ -10,7 +10,7 @@ export const DEFAULT_CONFIG = {
   outMode: 'double',   // 'double' | 'master' | 'single'
   inMode: 'single',    // 'single' | 'double'
   legsToWin: 1,
-  players: ['Spieler 1', 'Spieler 2'],
+  players: ['Player 1', 'Player 2'],
   firstPlayer: 0,      // wer das erste Leg beginnt (z. B. nach dem Ausbullen)
 };
 

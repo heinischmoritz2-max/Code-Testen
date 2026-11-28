@@ -57,8 +57,8 @@ const DEFAULT_SETTINGS = {
   peerHost: '', peerPort: '', peerPath: '',
   wsUrl: '', webhookUrl: '', token: '', detectOnly: false,
   game: {
-    startScore: 501, outMode: 'double', inMode: 'single', legsToWin: 1, players: ['Spieler 1', 'Spieler 2'],
-    participants: [{ name: 'Spieler 1' }, { name: 'Spieler 2' }], starter: 'bull',
+    startScore: 501, outMode: 'double', inMode: 'single', legsToWin: 1, players: ['Player 1', 'Player 2'],
+    participants: [{ name: 'Player 1' }, { name: 'Player 2' }], starter: 'bull',
   },
 };
 const storedSettings = store.get('settings', {});
@@ -68,6 +68,11 @@ const settings = { ...DEFAULT_SETTINGS, ...storedSettings };
 if (storedSettings.speechLangV !== 2) { settings.speechLang = 'en'; settings.speechLangV = 2; }
 settings.game = { ...DEFAULT_SETTINGS.game, ...settings.game };
 if (!settings.game.participants) settings.game.participants = settings.game.players.map((name) => ({ name }));
+// Standardnamen heißen jetzt „Player 1“, „Player 2“ … statt „Spieler 1“ … (selbst gewählte Namen bleiben)
+const playerName = (n) => (typeof n === 'string' ? n.replace(/^Spieler(?= \d+$)|^Spieler$/, 'Player') : n);
+settings.game.players = (settings.game.players || []).map(playerName);
+if (settings.game.participants) settings.game.participants = settings.game.participants.map((p) => ({ ...p, name: playerName(p.name) }));
+settings.myName = playerName(settings.myName);
 const saveSettings = () => store.set('settings', settings);
 
 let deviceId = store.get('deviceId', null);
@@ -228,7 +233,7 @@ const master = {
 
   /** Einstellungen für ein lokales Spiel – Spielerliste immer aus den Teilnehmern. */
   localConfig() {
-    const parts = settings.game.participants?.length ? settings.game.participants : [{ name: 'Spieler 1' }];
+    const parts = settings.game.participants?.length ? settings.game.participants : [{ name: 'Player 1' }];
     return { ...settings.game, participants: parts, players: parts.map((p) => p.name) };
   },
 
@@ -269,8 +274,9 @@ const master = {
     const m = store.get('match', null);
     if (!m || m.v !== 1 || !m.game || !(Date.now() - (m.savedAt || 0) < 12 * 3600e3)) return null;
     try {
+      if (Array.isArray(m.game.config?.players)) m.game.config.players = m.game.config.players.map(playerName);
       const game = gameFromJSON(m.game);
-      const parts = Array.isArray(m.participants) ? m.participants : [];
+      const parts = (Array.isArray(m.participants) ? m.participants : []).map((p) => ({ ...p, name: playerName(p.name) }));
       if (game.state.finished || parts.length !== game.state.players.length) return null;
       return { game, participants: parts.map((p) => ({ ...p })), matchCfg: m.matchCfg || game.config, committed: Array.isArray(m.committed) ? m.committed : null };
     } catch { return null; }
@@ -1886,7 +1892,7 @@ const master = {
 
   // ---------- Online ----------
   async startOnline(kind, code) {
-    const name = $('#online-name').value.trim() || 'Spieler';
+    const name = $('#online-name').value.trim() || 'Player';
     settings.myName = name;
     saveSettings();
     if (kind === 'join' && !code) return toast('Bitte Code eingeben');
@@ -1931,7 +1937,7 @@ const master = {
     $('#online-status').innerHTML = `Verbunden mit <b>${escapeHtml(remoteName)}</b> · du bist ${role === 'host' ? 'Gastgeber' : 'Gast'}`;
     speaker.phrase('connected', remoteName);
     if (role === 'host') {
-      const cfg = { ...settings.game, players: [settings.myName || 'Spieler 1', remoteName] };
+      const cfg = { ...settings.game, players: [settings.myName || 'Player 1', remoteName] };
       this.newLocalGame(cfg);
       this.prevTurnCount = 0;
       this.online.send({ t: 'game', game: this.game.toJSON() });
