@@ -277,13 +277,18 @@ export class CameraNode {
     let tipN = ev.tip;
     let refined = false;
     let pxErr = this.fw / this.aw; // Unsicherheit der Grobstufe ≈ 1 Analysepixel
+    let tipHidden = false;
     if (prevFull && prevFull.length === full.length) {
+      const pxPerMm = 1 / Math.max(1e-6, this.mmPerPixel(ev.tip));
       const r = refineTip(prevFull, full, this.fw, this.fh,
-        { x: ev.tip.x * this.fw, y: ev.tip.y * this.fh }, { x: ev.tail.x * this.fw, y: ev.tail.y * this.fh });
-      if (r && Math.hypot(r.tip.x / this.fw - ev.tip.x, r.tip.y / this.fh - ev.tip.y) < 0.05) {
+        { x: ev.tip.x * this.fw, y: ev.tip.y * this.fh }, { x: ev.tail.x * this.fw, y: ev.tail.y * this.fh }, 22, pxPerMm);
+      // Verfeinerung darf die Spitze entlang des Darts verschieben (bis ca. Dartlänge), sonst verwerfen
+      const coarseLen = Math.hypot((ev.tip.x - ev.tail.x) * this.fw, (ev.tip.y - ev.tail.y) * this.fh);
+      if (r && Math.hypot(r.tip.x - ev.tip.x * this.fw, r.tip.y - ev.tip.y * this.fh) < Math.max(20, coarseLen)) {
         tipN = { x: r.tip.x / this.fw, y: r.tip.y / this.fh };
         refined = true;
-        pxErr = Math.max(1, 0.5 + r.spread);
+        pxErr = r.errPx;
+        tipHidden = r.tipHidden;
       }
     }
     const tip = applyHomography(this.H, tipN);
@@ -302,6 +307,7 @@ export class CameraNode {
       errMm: +(pxErr * mmPx).toFixed(2),
       mmPerPx: +mmPx.toFixed(3),
       cameraMoved: this.moved,
+      tipHidden,
       motionAt: this.lastMotionAt,
       detectedAt: now,
       imgTip: tipN,

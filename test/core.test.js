@@ -176,3 +176,41 @@ test('Kandidaten für unsichere Darts', () => {
   assert.equal(r.candidates[0], 'S20');
   assert.ok(r.candidates.includes('T20'));
 });
+
+test('Beginner, Summen-Eingabe, Statistik', () => {
+  const g = new X01Game({ startScore: 141, players: ['A', 'B'], firstPlayer: 1 });
+  assert.equal(g.state.current, 1, 'B beginnt nach dem Ausbullen');
+  assert.equal(g.total(179), false, 'unmögliche Summe');
+  assert.ok(g.total(100));
+  assert.equal(g.state.players[1].score, 41);
+  g.next();
+  g.total(180); g.next();   // A: Bust? 141-180 <0 → Bust
+  assert.equal(g.state.players[0].score, 141);
+  g.total(41, { checkoutDarts: 1 });  // 41 mit 1 Dart unmöglich → Bust
+  assert.ok(g.state.turn.bust);
+  g.undo();
+  g.total(41, { checkoutDarts: 2 });
+  assert.ok(g.state.finished);
+  assert.equal(g.state.winner, 1);
+  const st = g.playerStats(1);
+  assert.equal(st.darts, 5);
+  assert.equal(st.highestCheckout, 41);
+  assert.equal(st.average, +((141 / 5) * 3).toFixed(2));
+  assert.equal(g.playerStats(0).s180, 0);
+  // zweites Leg beginnt der andere Spieler
+  const g2 = new X01Game({ startScore: 40, players: ['A', 'B'], firstPlayer: 1, legsToWin: 2 });
+  g2.dart(parseSegment('D20')); g2.next();
+  assert.equal(g2.state.current, 0);
+});
+
+test('Darts auf ein Finish und Checkout-Quote', () => {
+  const g = new X01Game({ startScore: 40, players: ['A'] });
+  g.dart(parseSegment('S20'));   // Rest 40 → Dart aufs Finish
+  g.dart(parseSegment('S10'));   // Rest 20 → Dart aufs Finish
+  g.dart(parseSegment('D5'));    // Rest 10 → Finish
+  assert.ok(g.state.finished);
+  const st = g.playerStats(0);
+  assert.equal(st.dartsAtDouble, 3);
+  assert.equal(st.checkoutPct, 33.3);
+  assert.equal(st.first9, 40);
+});

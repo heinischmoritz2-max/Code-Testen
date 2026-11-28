@@ -233,3 +233,38 @@ table.measure td:first-child, table.measure th:first-child { text-align: left; w
 .commit-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .commit-row span { flex: 1; min-width: 160px; }
 #uncertain-choices .btn { min-width: 64px; }
+
+/* ---------- Dart-Zähler: Teilnehmer, Ausbullen, Statistik ---------- */
+.home-players { margin-top: 18px; }
+.dlg.wide { width: min(760px, 96vw); }
+.dlg h4 { margin: 16px 0 6px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.participants { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.participants li { display: flex; align-items: center; gap: 8px; background: var(--panel-2); border-radius: 10px; padding: 6px 8px; color: var(--text); }
+.participants li span { flex: 1; }
+.participants li button { min-height: 34px; padding: 4px 10px; }
+.participants .tag { font-size: 12px; color: var(--muted); }
+.bulloff h3 { margin: 6px 0 10px; }
+.bulloff-status { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+.bulloff-status.win { color: var(--accent); }
+.bulloff-status.tie { color: var(--warn); }
+.bulloff-list { list-style: none; padding: 0; margin: 0 0 8px; }
+.bulloff-list li { display: flex; justify-content: space-between; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); margin-bottom: 6px; }
+.bulloff-list li.now { outline: 2px solid var(--accent); }
+.bulloff-list li.best { background: var(--active); }
+.bulloff-list b { font-variant-numeric: tabular-nums; }
+.match-stats { margin: 8px 0; }
+.match-stats table { width: 100%; }
+.seg-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--bg); padding: 4px; border-radius: 12px; margin-bottom: 10px; }
+.seg-toggle button { font: inherit; font-weight: 600; color: var(--muted); background: none; border: 0; border-radius: 9px; padding: 10px; cursor: pointer; }
+.seg-toggle button.active { background: var(--panel-2); color: var(--text); }
+.total-display { font-size: 48px; font-weight: 800; text-align: center; padding: 8px; background: var(--bg); border-radius: 12px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.total-display.bad { color: var(--danger); }
+.numpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.numpad button { font: inherit; font-size: 22px; font-weight: 700; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; min-height: 56px; cursor: pointer; }
+.numpad button.ok { background: var(--accent-2); border-color: var(--accent-2); }
+.p-name .bot { font-size: 12px; color: var(--muted); }
+.b-hit.bull circle { fill: #ff8c00; }
+.score-panel.bulloff-mode .turn, .score-panel.bulloff-mode .actions, .score-panel.bulloff-mode #checkout,
+.score-panel.bulloff-mode #uncertain-bar, .score-panel.bulloff-mode #commit-bar, .score-panel.bulloff-mode #players { display: none !important; }
+#checkout-darts { margin-top: 10px; align-items: center; }

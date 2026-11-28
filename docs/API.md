@@ -50,7 +50,9 @@ oder eigene Online-Plattformen anbinden.
 | `type` | Wann | `payload` |
 |---|---|---|
 | `hello` | Verbindung aufgebaut | `{ app, protocol }` |
-| `game_started` | neues Spiel | `{ config }` |
+| `game_started` | neues Spiel | `{ config, participants? }` (`participants`: `{name, profileId?, bot?}` je Platz) |
+| `bull_throw` | Wurf beim Ausbullen | `{ player, distanceMm, source }` (`distanceMm` = `null` bei daneben) |
+| `bull_decided` | Ausbullen entschieden | `{ winner, manual }` |
 | `dart_detected` | ein Dart wurde erkannt oder eingetragen (vorläufig). Bei **nicht sicher erkannten** Darts ist `segment` = `null`, `uncertain` = `true` und `candidates` nennt mögliche Felder | Dart-Objekt (s. u.) |
 | `dart_confirmed` | Wert steht fest – **erst nach Ablauf der Korrekturzeit** (Standard 5 s, abschaltbar; jede Korrektur startet sie neu). Für nicht erkannte Darts kommt es erst, nachdem der Spieler den Wert eingetragen hat | Dart-Objekt |
 | `dart_corrected` | Spieler hat einen Dart korrigiert oder einen nicht erkannten Dart eingetragen (`previous` = `null`) | Dart-Objekt + `previous` |
@@ -123,7 +125,7 @@ Per WebSocket als JSON-Nachricht, per Bridge als `POST /api/command`:
 { "cmd": "undo" }
 { "cmd": "commit" }                      // Korrekturzeit überspringen („Jetzt werten“)
 { "cmd": "correct", "index": 1, "segment": "D16" }
-{ "cmd": "newGame", "config": { "startScore": 301, "outMode": "double", "players": ["Anna","Ben"] } }
+{ "cmd": "newGame", "config": { "startScore": 301, "outMode": "double", "players": ["Anna","Ben"] }, "starter": "bull" }
 { "cmd": "setMode", "mode": "detect" }
 { "cmd": "resetReference" }
 { "cmd": "getState" }

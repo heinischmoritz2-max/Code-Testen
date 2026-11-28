@@ -12,12 +12,18 @@ node test/e2e/gen-video-normal.cjs /tmp/dartcam-e2e/board.y4m       # T20, D12, 
 node test/e2e/gen-video-schwierig.cjs /tmp/dartcam-e2e/board2.y4m   # Draht, Abpraller, Kamera verschoben
 node test/e2e/normal.cjs /tmp/dartcam-e2e
 node test/e2e/schwierig.cjs /tmp/dartcam-e2e
+node test/e2e/gen-video-bulloff.cjs /tmp/dartcam-e2e/board3.y4m
+node test/e2e/bulloff.cjs /tmp/dartcam-e2e          # Ausbullen per Kamera
+node test/e2e/zaehler-bot.cjs /tmp/dartcam-e2e      # Spieler anlegen, Ausbullen per Tippen, Spiel gegen Profi-Bot
 ```
 
 Erwartet:
-* `normal` → T20 und 25 sicher; D12 liegt 2,8 mm vom Draht und wird **nicht** gewertet („Punkte nicht
-  erkannt“, Auswahl D12/S12). Nach Auswahl von D12 läuft die Korrekturzeit (5 s), dann wird
-  `T20,D12,25=109` gewertet. Optional 3. Argument `'{"speechLang":"en","commitDelay":false}'`.
+* `normal` → Das Testvideo hat nur 640 px Breite (≈ 1,2 px/mm). Mit der ehrlichen Messunsicherheit
+  (≈ ±1,8 mm) liegen T20 (4 mm vom Draht) und D12 (2,8 mm) unter der Sicherheitsschwelle und werden
+  **nicht** gewertet („Punkte nicht erkannt“, Auswahl angeboten); die 25 wird gewertet. Mit echter
+  1080p-Kamera ist der Maßstab 2–3× feiner. Optional 3. Argument `'{"speechLang":"en","commitDelay":false}'`.
+* `bulloff` (Video `gen-video-bulloff.cjs`) → Runde 1 beide im 25er-Ring → neu werfen (umgekehrte
+  Reihenfolge); Runde 2: Ben ≈ 30 mm, Anna ≈ 20 mm → „Anna beginnt“.
 * `schwierig` → beide Darts am Draht nicht gewertet, Ziehen blockiert, nach Auswahl
   Aufnahme `S20,Miss=20`, Warnung „Kamera bewegt“.
 Benötigt Playwright mit Chromium.

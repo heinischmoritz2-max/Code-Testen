@@ -12,6 +12,11 @@ export const PHRASES = {
     enterDart: 'Bitte Dart eingeben',
     cameraMoved: 'Kamera bewegt. Bitte neu kalibrieren.',
     connected: (name) => `Verbunden mit ${name}`,
+    starts: (name) => `${name} beginnt`,
+    throwAgain: 'Zu knapp. Bitte neu werfen.',
+    bullDistance: (name, mm) => `${name}: ${mm} Millimeter`,
+    bullMiss: (name) => `${name}: daneben`,
+    botTurn: (name) => `${name} wirft`,
   },
   en: {
     notIdentified: 'Score not identified',
@@ -22,6 +27,11 @@ export const PHRASES = {
     enterDart: 'Please enter the dart',
     cameraMoved: 'Camera moved. Please recalibrate.',
     connected: (name) => `Connected to ${name}`,
+    starts: (name) => `${name} to throw first`,
+    throwAgain: 'Too close to call. Throw again.',
+    bullDistance: (name, mm) => `${name}: ${mm} millimetres`,
+    bullMiss: (name) => `${name}: missed`,
+    botTurn: (name) => `${name} to throw`,
   },
 };
 

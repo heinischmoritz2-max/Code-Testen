@@ -88,10 +88,10 @@ export class BoardView {
     });
     darts.forEach((d, i) => {
       if (!d.point) return;
-      const g = el('g', { class: 'b-hit' + (i === selected ? ' sel' : '') + (d.uncertain ? ' unc' : '') });
+      const g = el('g', { class: 'b-hit' + (i === selected ? ' sel' : '') + (d.uncertain ? ' unc' : '') + (d.bull ? ' bull' : '') });
       g.appendChild(el('circle', { cx: d.point.x, cy: d.point.y, r: 6 }));
       const t = el('text', { x: d.point.x, y: d.point.y - 10 });
-      t.textContent = i + 1;
+      t.textContent = d.label ?? i + 1;
       g.appendChild(t);
       this.markers.appendChild(g);
     });

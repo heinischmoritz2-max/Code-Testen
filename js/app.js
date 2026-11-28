@@ -1,7 +1,7 @@
 // DartCam – App-Steuerung (Hauptgerät, Zusatzkamera, Online, Schnittstelle)
 
 import { scoreAt, seg, parseSegment, centerOf } from './board.js';
-import { X01Game, newId } from './game.js';
+import { X01Game, newId, isPossibleTotal } from './game.js';
 import { MeasureLog } from './measure.js';
 import { BoardView } from './boardview.js';
 import { CameraNode } from './camera.js';
@@ -11,6 +11,9 @@ import { DeviceHub, CameraLink, OnlineMatch } from './net.js';
 import { ExternalApi } from './api.js';
 import { Speaker } from './speech.js';
 import { CommitManager } from './commit.js';
+import { BOT_LEVELS, botLevel, botName, botDart, bullThrow } from './bot.js';
+import { BullOff } from './bulloff.js';
+import { PlayerStore } from './players.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -35,9 +38,14 @@ const DEFAULT_SETTINGS = {
   myName: '',
   peerHost: '', peerPort: '', peerPath: '',
   wsUrl: '', webhookUrl: '', token: '', detectOnly: false,
-  game: { startScore: 501, outMode: 'double', inMode: 'single', legsToWin: 1, players: ['Spieler 1', 'Spieler 2'] },
+  game: {
+    startScore: 501, outMode: 'double', inMode: 'single', legsToWin: 1, players: ['Spieler 1', 'Spieler 2'],
+    participants: [{ name: 'Spieler 1' }, { name: 'Spieler 2' }], starter: 'bull',
+  },
 };
 const settings = { ...DEFAULT_SETTINGS, ...store.get('settings', {}) };
+settings.game = { ...DEFAULT_SETTINGS.game, ...settings.game };
+if (!settings.game.participants) settings.game.participants = settings.game.players.map((name) => ({ name }));
 const saveSettings = () => store.set('settings', settings);
 
 let deviceId = store.get('deviceId', null);
@@ -173,9 +181,15 @@ const master = {
       onStatus: (s) => { $('#api-status').textContent = s; const c = $('#chip-api'); c.hidden = s === 'aus'; c.classList.toggle('ok', s === 'verbunden'); },
     });
     this.api.configure({ wsUrl: settings.wsUrl, webhookUrl: settings.webhookUrl, token: settings.token }, deviceId);
+    this.playerStore = new PlayerStore({ load: () => store.get('players', null), save: (d) => store.set('players', d) });
     this.mode = settings.detectOnly ? 'detect' : 'local';
+    this.phase = 'game';
+    this.participants = settings.game.participants;
+    this.matchCfg = settings.game;
     this.newLocalGame(settings.game);
     this.bindUi();
+    this.bindNewGame();
+    this.bindPlayers();
     this.openHub();
     fillCameraSelect($('#local-cam-select'), store.get('localCamId', ''));
     this.render();
@@ -183,11 +197,35 @@ const master = {
 
   // ---------- UI ----------
   bindUi() {
-    $('#btn-undo').onclick = () => this.action({ kind: 'undo' });
     $('#btn-next').onclick = () => this.action({ kind: 'next' });
-    $('#btn-keypad').onclick = () => keypad.open(this.selected >= 0 ? `Dart ${this.selected + 1} korrigieren` : 'Dart eintragen', (s) => this.manualDart(s));
+    $('#btn-keypad').onclick = () => {
+      if (this.isBotTurn()) return toast('Der Bot ist am Wurf');
+      keypad.open(this.selected >= 0 ? `Dart ${this.selected + 1} korrigieren` : 'Dart eintragen', (s) => this.manualDart(s), {
+        allowTotal: this.selected < 0 && this.mode !== 'detect',
+        remaining: () => this.game.currentPlayer.score,
+        minCheckoutDarts: (score) => this.game.minCheckoutDarts(score),
+        onTotal: (t, d) => this.enterTotal(t, d),
+      });
+    };
+    $('#btn-undo').onclick = () => {
+      if (this.isBotTurn() && this.phase === 'game') return toast('Der Bot ist am Wurf – Rückgängig nach seinem Zug');
+      this.action({ kind: 'undo' });
+    };
     $('#btn-new-game').onclick = () => this.openNewGame();
     $('#btn-settings').onclick = () => openSettings();
+    $('#btn-players').onclick = () => this.openPlayers();
+    $('#btn-bull-miss').onclick = () => { if (!this.isBotTurn()) this.bullRecord({ point: null, source: 'manual' }); };
+    $('#btn-bull-undo').onclick = () => { clearTimeout(this.bullStartTimer); if (this.bull?.undo()) this.afterChange(); };
+    $('#btn-bull-again').onclick = () => this.bullRethrow();
+    $('#btn-bull-manual').onclick = () => {
+      const box = $('#bulloff-choose');
+      box.hidden = !box.hidden;
+      box.innerHTML = this.participants.map((p, i) => `<button type="button" class="btn small" data-first="${i}">${escapeHtml(p.name)} beginnt</button>`).join('');
+    };
+    $('#bulloff-choose').onclick = (e) => {
+      const b = e.target.closest('[data-first]');
+      if (b) { $('#bulloff-choose').hidden = true; this.bullDecided(Number(b.dataset.first), false); }
+    };
     $$('#turn-darts .dart-box').forEach((b) => {
       b.onclick = () => {
         const i = Number(b.dataset.i);
@@ -280,9 +318,9 @@ const master = {
       $('#leg-label').textContent = `${sum.config.startScore} · ${{ double: 'Double Out', master: 'Master Out', single: 'Single Out' }[sum.config.outMode]} · Leg ${sum.legNo}`;
       playersEl.innerHTML = sum.players.map((p, i) => `
         <div class="player ${i === sum.current && !sum.finished ? 'active' : ''} ${sum.winner === i ? 'winner' : ''}">
-          <div class="p-name">${escapeHtml(p.name)}${this.mode === 'online' && i === this.myIndex ? ' <small>(du)</small>' : ''}</div>
+          <div class="p-name">${escapeHtml(p.name)}${this.mode === 'online' && i === this.myIndex ? ' <small>(du)</small>' : ''}${this.participant(i)?.bot ? ` <span class="bot">🤖 Ø ~${botLevel(this.participant(i).bot).average}</span>` : ''}</div>
           <div class="p-score">${p.score}</div>
-          <div class="p-stats"><span>Legs ${p.legs}</span><span>Ø ${p.average.toFixed(1)}</span><span>Darts ${p.darts}</span></div>
+          <div class="p-stats"><span>Legs ${p.legs}</span><span>Ø ${p.average.toFixed(1)}</span><span>First 9 ${this.game.playerStats(i).first9.toFixed(1)}</span><span>Darts ${p.darts}</span></div>
         </div>`).join('');
     }
 
@@ -327,10 +365,14 @@ const master = {
     else if (sum.turn.bust) msg += '💥 Überworfen (Bust) – Darts ziehen';
     else if (sum.turn.complete) msg += 'Darts ziehen …';
     else if (this.mode === 'online' && sum.current !== this.myIndex) msg += `${escapeHtml(sum.players[sum.current]?.name || 'Gegner')} ist am Wurf`;
+    else if (this.isBotTurn()) msg += `🤖 ${escapeHtml(sum.players[sum.current].name)} wirft …`;
     $('#message').innerHTML = msg;
     $('#checkout').textContent = sum.checkout ? `Checkout: ${sum.checkout.join(' · ')}` : '';
 
+    if (sum.turn.total != null) $('#turn-darts .dart-box').innerHTML = `${sum.turn.total}<em>Summe</em>`;
     this.board.setDarts(darts.map((d) => ({ ...d, uncertain: d.unknown, point: d.point || (d.unknown ? null : centerOf(d.number, d.multiplier)) })), this.selected);
+    this.renderBullOff();
+    this.renderMatchStats();
 
     // Kameras
     const n = [...this.cams.values()].filter((c) => c.calibrated).length;
@@ -392,13 +434,13 @@ const master = {
     }
     return {
       key,
-      signature: t.darts.map((d) => d.name).join(',') + (t.bust ? '|bust' : '') + (t.checkout ? '|checkout' : ''),
+      signature: (t.total != null ? `total:${t.total}` : t.darts.map((d) => d.name).join(',')) + (t.bust ? '|bust' : '') + (t.checkout ? '|checkout' : ''),
       complete: !!t.complete,
       hasUnknown: t.darts.some((d) => d.unknown),
       mine: detect || this.mode !== 'online' || t.player === this.myIndex,
       dartKeys: t.darts.map((d, i) => this.dartKey(key, d, i)),
       payload: {
-        player, score: t.score, bust: !!t.bust, checkout: !!t.checkout, darts: t.darts.map((d) => d.name),
+        player, score: t.score, bust: !!t.bust, checkout: !!t.checkout, darts: t.darts.map((d) => d.name), total: t.total ?? null,
         remaining: detect ? null : sum.players[t.player]?.score, leg: sum.legNo,
       },
       extra,
@@ -420,56 +462,27 @@ const master = {
   },
 
   // ---------- Spiel ----------
-  newLocalGame(cfg) {
-    const { id, ...rest } = cfg; // jedes neue Spiel bekommt eine neue ID
+  newLocalGame(cfg, { silent = false } = {}) {
+    const { id, participants, starter, ...rest } = cfg; // jedes neue Spiel bekommt eine neue ID
+    clearTimeout(this.botTimer); this.botTimer = null;
+    this.matchRecorded = false;
     this.commits?.reset();
     this.game = new X01Game(rest);
     this.selected = -1;
     this.detectTurn = [];
     this.detectMatchId = newId();
     this.detectSeq = 1;
-    this.api?.send('game_started', { config: this.game.config });
-  },
-
-  openNewGame() {
-    if (this.mode === 'online') {
-      if (this.online?.role !== 'host') return toast('Nur der Gastgeber kann ein neues Spiel starten');
-    }
-    const f = $('#form-newgame');
-    const g = settings.game;
-    f.startScore.value = String(g.startScore);
-    f.outMode.value = g.outMode;
-    f.inMode.value = g.inMode;
-    f.legsToWin.value = g.legsToWin;
-    f.players.value = (this.mode === 'online' ? this.game.config.players : g.players).join('\n');
-    f.players.disabled = this.mode === 'online';
-    const dlg = $('#dlg-newgame');
-    dlg.onclose = () => {
-      if (dlg.returnValue !== 'ok') return;
-      const cfg = {
-        startScore: Number(f.startScore.value), outMode: f.outMode.value, inMode: f.inMode.value,
-        legsToWin: Math.max(1, Number(f.legsToWin.value) || 1),
-        players: f.players.value.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 8),
-      };
-      if (!cfg.players.length) cfg.players = ['Spieler 1'];
-      if (this.mode === 'online') {
-        cfg.players = this.game.config.players;
-        settings.game = { ...settings.game, ...cfg, players: settings.game.players };
-        this.newLocalGame(cfg);
-        this.online.send({ t: 'game', game: this.game.toJSON() });
-      } else {
-        settings.game = cfg;
-        if (this.mode === 'detect') { this.mode = 'local'; settings.detectOnly = false; $('#api-detect-only').checked = false; }
-        this.newLocalGame(cfg);
-      }
-      saveSettings();
-      this.resetCameras(false);
-      this.afterChange();
-    };
-    dlg.showModal();
+    if (!silent) this.api?.send('game_started', { config: this.game.config, participants: this.mode === 'local' ? this.participants : undefined });
   },
 
   onBoardTap(segment, point) {
+    if (this.phase === 'bulloff') {
+      if (this.isBotTurn()) return toast('Der Bot ist am Wurf');
+      // Antippen ist ungenauer als die Kamera: ±3 mm Messunsicherheit
+      this.bullRecord({ point, errMm: 3, source: 'manual' });
+      return;
+    }
+    if (this.isBotTurn()) return toast('Der Bot ist am Wurf');
     this.manualDart(segment, point);
   },
 
@@ -523,6 +536,11 @@ const master = {
       return;
     }
     if (!this.isMyTurn()) { toast('Der Gegner ist am Wurf'); return; }
+    if (this.phase === 'bulloff') return;
+    if (this.isBotTurn() !== (meta.source === 'bot')) {
+      if (meta.source !== 'bot') toast('Der Bot ist am Wurf');
+      return;
+    }
     if (!this.game.canThrow()) {
       if (meta.source === 'camera') toast('Aufnahme beendet – bitte Darts ziehen');
       return;
@@ -640,6 +658,9 @@ const master = {
     const cams = a.k ? Array(a.k).fill(0) : undefined;
     if (a.kind === 'dart') {
       ok = g.dart(seg(a.n, a.m), { point: a.p, source: a.src, reasons: a.why, rid: a.rid, confidence: a.c, errMm: a.e, method: a.mt, cams });
+    } else if (a.kind === 'total') {
+      ok = g.total(a.s, { checkoutDarts: a.d, source: a.src });
+      if (!ok) toast('Diese Summe ist nicht möglich');
     } else if (a.kind === 'unknown') {
       ok = g.unknownDart({ guesses: a.g, reasons: a.why, point: a.p, rid: a.rid, source: a.src, confidence: a.c, errMm: a.e, cams });
     } else if (a.kind === 'next') {
@@ -747,6 +768,7 @@ const master = {
   afterChange() {
     this.render();
     this.publishState();
+    this.maybeBot();
   },
 
   // ---------- Kamera-Ereignisse ----------
@@ -779,6 +801,14 @@ const master = {
   },
 
   onFusedDart(res, dets) {
+    if (this.phase === 'bulloff' && this.mode === 'local') {
+      if (this.isBotTurn()) return;
+      // Für den Abstand zur Mitte zählt nur, ob die Spitze sicher gefunden wurde – nicht die Drahtnähe
+      const doubt = res.reasons.filter((r) => r !== 'nahe am Draht' && r !== 'Kameras sehen verschiedene Felder');
+      this.bullRecord({ point: res.point, errMm: res.errMm, source: 'camera', uncertain: doubt.length > 0 });
+      return;
+    }
+    if (this.isBotTurn()) { this.logApi('Kamera-Dart ignoriert: Bot ist am Wurf'); return; }
     // Latenz: erste Bewegung vor dem Wurf (Kamerauhr → iPad-Uhr umgerechnet) bis jetzt
     const starts = dets.map((d) => (d.motionAt ? d.motionAt - (this.clockOffset.get(d.camId) || 0) : NaN)).filter(Number.isFinite);
     const latencyMs = starts.length ? Date.now() - Math.min(...starts) : NaN;
@@ -817,6 +847,11 @@ const master = {
     if (now - this.lastTakeout < 2500) return;
     this.lastTakeout = now;
     this.fusion.flush();
+    if (this.phase === 'bulloff') {
+      if (this.bull?.result && !this.bull.result.decided) this.bullRethrow();
+      return;
+    }
+    if (this.isBotTurn()) return;
     this.api.send('takeout_detected', {});
     this.logApi('Darts gezogen');
     const sum = this.summary();
@@ -884,6 +919,365 @@ const master = {
       this.hub?.broadcast({ t: 'cmd', cmd: 'reset' });
     }, manual ? 0 : 600);
     if (manual) toast('Neue Referenz – Scheibe sollte leer sein');
+  },
+
+  // ======================================================================
+  // Dart-Zähler: Teilnehmer, Ausbullen, Bot, Statistik
+  // ======================================================================
+
+  /** Teilnehmer des aktuellen Spielerplatzes (lokale Spiele). */
+  participant(i = this.game?.state.current) {
+    return this.mode === 'local' ? this.participants?.[i] || null : null;
+  },
+
+  isBotTurn() {
+    if (this.mode !== 'local') return false;
+    if (this.phase === 'bulloff') return this.bull?.current != null && !!this.participants[this.bull.current]?.bot;
+    return !!this.participant()?.bot;
+  },
+
+  /** Neues lokales Spiel mit Teilnehmern; optional mit Ausbullen. */
+  startMatch(cfg, participants, starter = 'order') {
+    clearTimeout(this.botTimer); this.botTimer = null;
+    clearTimeout(this.bullStartTimer);
+    this.mode = 'local';
+    this.participants = participants.map((p) => ({ ...p }));
+    const base = { ...cfg, players: this.participants.map((p) => p.name) };
+    this.matchCfg = base;
+    this.matchRecorded = false;
+    this.selected = -1;
+    if (starter === 'bull' && this.participants.length > 1) {
+      this.newLocalGame({ ...base, firstPlayer: 0 }, { silent: true });
+      this.phase = 'bulloff';
+      this.bull = new BullOff(this.participants);
+      this.resetCameras(false);
+      this.afterChange();
+      return;
+    }
+    const first = starter === 'random' ? Math.floor(Math.random() * this.participants.length) : 0;
+    this.phase = 'game';
+    this.bull = null;
+    this.newLocalGame({ ...base, firstPlayer: first });
+    if (starter === 'random' && this.participants.length > 1) {
+      toast(`${this.participants[first].name} beginnt (zufällig)`);
+      this.speaker.phrase('starts', this.participants[first].name);
+    }
+    this.resetCameras(false);
+    this.afterChange();
+  },
+
+  /** Ein Wurf beim Ausbullen (Kamera, Antippen, Bot oder „Daneben“). */
+  bullRecord(t) {
+    const b = this.bull;
+    if (!b || b.current == null) return;
+    const i = b.current;
+    const name = this.participants[i].name;
+    const r = b.record(t);
+    if (!r.ok) {
+      toast(r.reason, 4000);
+      this.speaker.phrase('notIdentified');
+      return;
+    }
+    const th = b.throws.get(i);
+    if (Number.isFinite(th.dist)) this.speaker.phrase('bullDistance', name, Math.round(th.dist));
+    else this.speaker.phrase('bullMiss', name);
+    this.api.send('bull_throw', { player: { id: i, name }, distanceMm: Number.isFinite(th.dist) ? +th.dist.toFixed(1) : null, source: th.source });
+    if (r.result) {
+      if (r.result.decided) this.bullDecided(r.result.winner, true);
+      else this.speaker.phrase('throwAgain');
+    }
+    this.afterChange();
+  },
+
+  bullDecided(winner, auto) {
+    const name = this.participants[winner].name;
+    this.speaker.phrase('starts', name);
+    this.api.send('bull_decided', { winner: { id: winner, name }, manual: !auto });
+    clearTimeout(this.bullStartTimer);
+    // kurz anzeigen, dann geht es los
+    this.bullStartTimer = setTimeout(() => this.startAfterBull(winner), auto ? 2500 : 300);
+  },
+
+  startAfterBull(winner) {
+    if (this.phase !== 'bulloff') return;
+    this.phase = 'game';
+    this.bull = null;
+    this.newLocalGame({ ...this.matchCfg, firstPlayer: winner });
+    toast(`${this.participants[winner].name} beginnt`);
+    this.afterChange();
+  },
+
+  bullRethrow() {
+    if (!this.bull?.rethrow()) return;
+    this.resetCameras(false);
+    this.afterChange();
+  },
+
+  renderBullOff() {
+    const panel = $('.score-panel');
+    const on = this.phase === 'bulloff' && !!this.bull;
+    panel.classList.toggle('bulloff-mode', on);
+    $('#bulloff').hidden = !on;
+    if (!on) return;
+    const b = this.bull;
+    const res = b.result;
+    const cur = b.current;
+    const best = res?.decided ? res.winner : null;
+    const fmt = (d) => (Number.isFinite(d) ? `${d.toFixed(1).replace('.', ',')} mm` : 'daneben');
+    $('#bulloff-list').innerHTML = b.order.map((i) => {
+      const p = this.participants[i];
+      const th = b.throws.get(i);
+      const val = th ? fmt(th.dist) : i === cur ? 'wirft …' : '–';
+      return `<li class="${i === cur ? 'now' : ''} ${i === best ? 'best' : ''}"><span>${escapeHtml(p.name)}${p.bot ? ' <small class="muted">Bot</small>' : ''}</span><b>${val}</b></li>`;
+    }).join('');
+    const st = $('#bulloff-status');
+    st.className = 'bulloff-status';
+    if (res?.decided) {
+      st.classList.add('win');
+      st.textContent = `🎯 ${this.participants[res.winner].name} beginnt${res.margin != null && Number.isFinite(res.margin) ? ` (${res.margin.toFixed(1).replace('.', ',')} mm näher)` : ''}`;
+    } else if (res) {
+      st.classList.add('tie');
+      st.textContent = `${res.reason} – ${res.tie.map((i) => this.participants[i].name).join(' und ')} werfen neu (umgekehrte Reihenfolge). Darts ziehen oder „Neu werfen“.`;
+    } else {
+      st.textContent = `Runde ${b.round}: ${this.participants[cur].name} wirft auf die Mitte`;
+    }
+    $('#btn-bull-again').hidden = !(res && !res.decided);
+    $('#btn-bull-miss').disabled = cur == null || this.isBotTurn();
+    // Treffer auf der Scheibe anzeigen
+    const marks = [];
+    for (const [i, th] of b.throws) if (th.point) marks.push({ point: th.point, label: this.participants[i].name.slice(0, 2), bull: true });
+    this.board.setDarts(marks, -1);
+  },
+
+  /** Bot wirft (beim Ausbullen und im Spiel) – mit Pausen, damit man zusehen kann. */
+  maybeBot() {
+    if (this.botTimer || this.mode !== 'local') return;
+    if (this.phase === 'bulloff') {
+      const b = this.bull;
+      if (!b || b.current == null || !this.participants[b.current]?.bot) return;
+      const lvl = botLevel(this.participants[b.current].bot);
+      this.botTimer = setTimeout(() => {
+        this.botTimer = null;
+        if (this.phase !== 'bulloff' || !this.isBotTurn()) return;
+        const t = bullThrow(lvl.sigma);
+        this.bullRecord({ point: Math.hypot(t.point.x, t.point.y) > 225 ? null : t.point, errMm: 0, source: 'bot' });
+      }, 1400);
+      return;
+    }
+    const st = this.game.state;
+    const part = this.participant();
+    if (!part?.bot || st.finished) return;
+    const delay = st.legOver ? 3000 : st.turn.complete ? 2200 : st.turn.darts.length ? 1100 : 1600;
+    this.botTimer = setTimeout(() => {
+      this.botTimer = null;
+      const s2 = this.game.state;
+      if (this.mode !== 'local' || this.phase !== 'game' || !this.participant()?.bot || s2.finished) return;
+      if (s2.legOver || s2.turn.complete) { this.action({ kind: 'next' }); return; }
+      const t = botDart(this.game, this.participant().bot);
+      this.addDart(t.segment, { point: t.point, source: 'bot' });
+    }, delay);
+  },
+
+  /** Am Spielende: Statistik anzeigen und (lokal) in den Spielerprofilen speichern. */
+  renderMatchStats() {
+    const box = $('#match-stats');
+    const g = this.game;
+    if (!g || !g.state.finished || this.mode === 'detect') { box.hidden = true; return; }
+    if (this.mode === 'local' && !this.matchRecorded) {
+      this.matchRecorded = true;
+      const parts = g.config.players.map((_, i) => ({ profileId: this.participants?.[i]?.profileId || null, bot: this.participants?.[i]?.bot || null }));
+      this.playerStore.recordMatch(g, parts);
+    }
+    const rows = [['Average', 'average'], ['First 9', 'first9'], ['Darts', 'darts'], ['180er', 's180'], ['140+', 's140'], ['100+', 's100'], ['Höchstes Checkout', 'highestCheckout'], ['Checkout-%', 'checkoutPct']];
+    const stats = g.state.players.map((_, i) => g.playerStats(i));
+    box.hidden = false;
+    box.innerHTML = `<table class="measure"><tr><th>Statistik</th>${g.state.players.map((p) => `<th>${escapeHtml(p.name)}</th>`).join('')}</tr>`
+      + rows.map(([label, k]) => `<tr><td>${label}</td>${stats.map((s) => `<td>${fmtStat(k, s[k])}</td>`).join('')}</tr>`).join('') + '</table>';
+  },
+
+  /** Aufnahme als Summe eintragen (Tastenfeld „Aufnahme“). */
+  enterTotal(total, checkoutDarts) {
+    const g = this.game;
+    if (this.mode === 'detect') return toast('Im Modus „Nur Erkennung“ nicht möglich');
+    const check = () => {
+      if (this.isBotTurn()) return 'Der Bot ist am Wurf';
+      if (!this.isMyTurn()) return 'Der Gegner ist am Wurf';
+      return null;
+    };
+    let err = check();
+    if (err) return toast(err);
+    const seqBefore = g.state.turn.seq;
+    if (g.state.turn.complete && !g.state.finished && !g.state.legOver) this.action({ kind: 'next' });
+    // Nach dem Weiterschalten erneut prüfen – die Summe darf nie beim nächsten Spieler (oder Bot) landen
+    err = check();
+    if (err) return toast(err);
+    if (g.state.turn.seq !== seqBefore && this.mode === 'online') return;
+    if (g.state.turn.darts.length) return toast('In dieser Aufnahme sind schon Darts eingetragen');
+    this.action({ kind: 'total', s: total, d: checkoutDarts });
+  },
+
+  // ---------- Neues Spiel ----------
+  openNewGame() {
+    if (this.mode === 'online') {
+      if (this.online?.role !== 'host') return toast('Nur der Gastgeber kann ein neues Spiel starten');
+    }
+    const f = $('#form-newgame');
+    const g = settings.game;
+    f.startScore.value = String(g.startScore);
+    f.outMode.value = g.outMode;
+    f.inMode.value = g.inMode;
+    f.legsToWin.value = g.legsToWin;
+    f.starter.value = g.starter || 'bull';
+    const online = this.mode === 'online';
+    // Namen geänderter Profile übernehmen, gelöschte Profile als Gast behalten
+    this.ngParts = (g.participants || g.players.map((name) => ({ name }))).map((p) => {
+      const prof = p.profileId ? this.playerStore.get(p.profileId) : null;
+      return prof ? { ...p, name: prof.name } : { ...p, profileId: null };
+    });
+    $$('#form-newgame .row, #form-newgame .participants').forEach((el) => { if (el.querySelector('#ng-profile, #ng-guest, #ng-bot') || el.id === 'ng-participants') el.hidden = online; });
+    f.starter.closest('label').hidden = online;
+    $('#ng-bot').innerHTML = BOT_LEVELS.map((l) => `<option value="${l.id}">Bot: ${l.name} (Ø ~${l.average})</option>`).join('');
+    $('#ng-bot').value = '3';
+    this.renderNgParts();
+    const dlg = $('#dlg-newgame');
+    dlg.onclose = () => {
+      if (dlg.returnValue !== 'ok') return;
+      const cfg = {
+        startScore: Number(f.startScore.value), outMode: f.outMode.value, inMode: f.inMode.value,
+        legsToWin: Math.max(1, Number(f.legsToWin.value) || 1),
+      };
+      if (online) {
+        cfg.players = this.game.config.players;
+        settings.game = { ...settings.game, ...cfg };
+        saveSettings();
+        this.newLocalGame(cfg);
+        this.online.send({ t: 'game', game: this.game.toJSON() });
+        this.resetCameras(false);
+        this.afterChange();
+        return;
+      }
+      if (!this.ngParts.length) return;
+      const starter = f.starter.value;
+      settings.game = { ...settings.game, ...cfg, players: this.ngParts.map((p) => p.name), participants: this.ngParts, starter };
+      if (this.mode === 'detect') { settings.detectOnly = false; $('#api-detect-only').checked = false; }
+      saveSettings();
+      this.startMatch(cfg, this.ngParts, starter);
+    };
+    dlg.showModal();
+  },
+
+  renderNgParts() {
+    const parts = this.ngParts;
+    $('#ng-participants').innerHTML = parts.map((p, i) => `
+      <li><span>${i + 1}. ${escapeHtml(p.name)} <span class="tag">${p.bot ? 'Bot' : p.profileId ? 'Profil' : 'Gast'}</span></span>
+        <button type="button" class="btn small ghost" data-ng="up" data-i="${i}" ${i ? '' : 'disabled'} aria-label="nach oben">↑</button>
+        <button type="button" class="btn small ghost" data-ng="down" data-i="${i}" ${i < parts.length - 1 ? '' : 'disabled'} aria-label="nach unten">↓</button>
+        <button type="button" class="btn small ghost" data-ng="del" data-i="${i}" aria-label="entfernen">✕</button></li>`).join('')
+      || '<li class="muted">Noch niemand – Spieler, Gast oder Bot hinzufügen</li>';
+    const avail = this.playerStore.list().filter((p) => !parts.some((x) => x.profileId === p.id));
+    $('#ng-profile').innerHTML = avail.length
+      ? avail.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')
+      : '<option value="">– keine weiteren Profile (unter 👥 anlegen) –</option>';
+    $('#ng-add-profile').disabled = !avail.length || parts.length >= 8;
+    $('#ng-add-guest').disabled = parts.length >= 8;
+    $('#ng-add-bot').disabled = parts.length >= 8;
+    $('#ng-start').disabled = this.mode !== 'online' && !parts.length;
+    $('#ng-error').textContent = '';
+  },
+
+  bindNewGame() {
+    const uniqueName = (name) => {
+      let n = name, k = 2;
+      while (this.ngParts.some((p) => p.name.toLowerCase() === n.toLowerCase())) n = `${name} ${k++}`;
+      return n;
+    };
+    $('#ng-participants').onclick = (e) => {
+      const b = e.target.closest('[data-ng]');
+      if (!b) return;
+      const i = Number(b.dataset.i);
+      const p = this.ngParts;
+      if (b.dataset.ng === 'del') p.splice(i, 1);
+      if (b.dataset.ng === 'up' && i > 0) [p[i - 1], p[i]] = [p[i], p[i - 1]];
+      if (b.dataset.ng === 'down' && i < p.length - 1) [p[i + 1], p[i]] = [p[i], p[i + 1]];
+      this.renderNgParts();
+    };
+    $('#ng-add-profile').onclick = () => {
+      const prof = this.playerStore.get($('#ng-profile').value);
+      if (prof) this.ngParts.push({ name: uniqueName(prof.name), profileId: prof.id });
+      this.renderNgParts();
+    };
+    $('#ng-add-guest').onclick = () => {
+      const name = $('#ng-guest').value.trim();
+      if (!name) { $('#ng-error').textContent = 'Bitte einen Namen für den Gast eingeben'; return; }
+      this.ngParts.push({ name: uniqueName(name.slice(0, 20)) });
+      $('#ng-guest').value = '';
+      this.renderNgParts();
+    };
+    $('#ng-add-bot').onclick = () => {
+      const lvl = Number($('#ng-bot').value);
+      this.ngParts.push({ name: uniqueName(botName(lvl)), bot: lvl });
+      this.renderNgParts();
+    };
+  },
+
+  // ---------- Spielerverwaltung ----------
+  openPlayers() {
+    this.renderPlayers();
+    $('#pl-detail').hidden = true;
+    $('#dlg-players').showModal();
+  },
+
+  renderPlayers() {
+    const list = this.playerStore.list();
+    $('#pl-table').innerHTML = '<tr><th>Spieler</th><th>Spiele</th><th>Siege</th><th>Average</th><th>First 9</th><th>180er</th><th>Höchstes Checkout</th><th>Checkout-%</th><th></th></tr>'
+      + (list.map((p) => {
+        const s = this.playerStore.summary(p.id);
+        return `<tr><td><a href="#" data-pl="show" data-id="${p.id}">${escapeHtml(p.name)}</a></td><td>${s.matches}</td><td>${s.wins}</td><td>${s.average || '–'}</td><td>${s.first9 || '–'}</td><td>${s.s180}</td><td>${s.highestCheckout || '–'}</td><td>${s.checkoutPct ?? '–'}</td>
+          <td><button type="button" class="btn small ghost" data-pl="rename" data-id="${p.id}">Umbenennen</button> <button type="button" class="btn small ghost" data-pl="delete" data-id="${p.id}">Löschen</button></td></tr>`;
+      }).join('') || '<tr><td colspan="9" class="muted">Noch keine Spieler angelegt.</td></tr>');
+    const modeName = (h) => `${h.startScore} ${h.outMode === 'double' ? 'DO' : h.outMode === 'master' ? 'MO' : 'SO'}${h.legsToWin > 1 ? ` · First to ${h.legsToWin}` : ''}`;
+    $('#pl-history').innerHTML = '<tr><th>Datum</th><th>Modus</th><th>Spieler (Average, Legs)</th><th>Sieger</th></tr>'
+      + (this.playerStore.history.slice(0, 30).map((h) => `<tr><td>${new Date(h.date).toLocaleDateString('de-DE')} ${new Date(h.date).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</td><td>${modeName(h)}</td>
+        <td>${h.players.map((p) => `${escapeHtml(p.name)} (${p.average}, ${p.legs})`).join(' · ')}</td><td>${escapeHtml(h.players[h.winner]?.name || '–')}</td></tr>`).join('')
+        || '<tr><td colspan="4" class="muted">Noch keine abgeschlossenen Spiele.</td></tr>');
+  },
+
+  bindPlayers() {
+    $('#pl-create').onclick = () => {
+      try {
+        this.playerStore.create($('#pl-new').value);
+        $('#pl-new').value = '';
+        $('#pl-error').textContent = '';
+        this.renderPlayers();
+      } catch (e) { $('#pl-error').textContent = e.message; }
+    };
+    $('#pl-new').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#pl-create').click(); } };
+    $('#pl-table').onclick = (e) => {
+      const b = e.target.closest('[data-pl]');
+      if (!b) return;
+      e.preventDefault();
+      const id = b.dataset.id;
+      const p = this.playerStore.get(id);
+      if (!p) return;
+      if (b.dataset.pl === 'rename') {
+        const name = prompt('Neuer Name', p.name);
+        if (name == null) return;
+        try { this.playerStore.rename(id, name); $('#pl-error').textContent = ''; } catch (err) { $('#pl-error').textContent = err.message; }
+      }
+      if (b.dataset.pl === 'delete' && confirm(`Spieler „${p.name}“ und seine Gesamtstatistik löschen? (Der Spielverlauf bleibt erhalten.)`)) this.playerStore.remove(id);
+      if (b.dataset.pl === 'show') {
+        const s = this.playerStore.summary(id);
+        const d = $('#pl-detail');
+        d.hidden = false;
+        d.innerHTML = `<h4>${escapeHtml(s.name)}</h4>
+          <p class="small">Spiele ${s.matches} · Siege ${s.wins}${s.winRate != null ? ` (${s.winRate} %)` : ''} · Legs gewonnen ${s.legsWon} · Average ${s.average} · bester Spiel-Average ${s.bestAverage} · First 9 ${s.first9} · 180er ${s.s180} · 140+ ${s.s140} · 100+ ${s.s100} · Höchstes Checkout ${s.highestCheckout || '–'} · Checkout-% ${s.checkoutPct ?? '–'} (${s.checkouts}/${s.dartsAtDouble} Darts aufs Finish)</p>`;
+        return;
+      }
+      this.renderPlayers();
+    };
+    $('#pl-clear-history').onclick = () => {
+      if (confirm('Gesamten Spielverlauf löschen? Die Spielerstatistik bleibt erhalten.')) { this.playerStore.clearHistory(); this.renderPlayers(); }
+    };
   },
 
   // ---------- Lokale Kamera ----------
@@ -1031,7 +1425,10 @@ const master = {
   },
 
   onOnlineConnected(role, remoteName) {
+    clearTimeout(this.botTimer); this.botTimer = null;
     this.mode = 'online';
+    this.phase = 'game';
+    this.bull = null;
     this.myIndex = role === 'host' ? 0 : 1;
     $('#chip-online').hidden = false;
     $('#chip-online').classList.add('ok');
@@ -1082,6 +1479,8 @@ const master = {
     $('#remote-video').srcObject = null;
     if (this.mode === 'online') {
       this.mode = settings.detectOnly ? 'detect' : 'local';
+      this.participants = settings.game.participants;
+      this.phase = 'game';
       this.newLocalGame(settings.game);
       this.afterChange();
     }
@@ -1109,11 +1508,9 @@ const master = {
       case 'newGame':
         if (this.mode === 'online') break;
         settings.game = { ...settings.game, ...(cmd.config || {}) };
+        if (cmd.config?.players) settings.game.participants = settings.game.players.map((name) => ({ name: String(name).slice(0, 20) }));
         saveSettings();
-        this.mode = 'local';
-        this.newLocalGame(settings.game);
-        this.prevTurnCount = 0;
-        this.afterChange();
+        this.startMatch(settings.game, settings.game.participants, cmd.starter || 'order');
         break;
       case 'setMode':
         if (this.mode === 'online') break;
@@ -1262,34 +1659,97 @@ const camView = {
 // ===========================================================================
 const keypad = {
   mult: 1,
-  open(title, cb) {
+  /**
+   * @param {string} title
+   * @param {(s)=>void} cb Einzel-Dart
+   * @param {{allowTotal?:boolean, remaining?:()=>number, minCheckoutDarts?:(n)=>number|null, onTotal?:(t,d)=>void}} opts
+   */
+  open(title, cb, opts = {}) {
     const dlg = $('#dlg-keypad');
     $('#keypad-title').textContent = title;
     this.title = title;
     this.cb = cb;
+    this.opts = opts;
     this.setMult(1);
-    if (!this.built) {
-      const keys = $('#keys');
-      for (let n = 1; n <= 20; n++) keys.appendChild(Object.assign(document.createElement('button'), { type: 'button', textContent: n, value: n }));
-      for (const [label, val] of [['25', '25'], ['Bull', 'B'], ['Daneben', '0']]) {
-        keys.appendChild(Object.assign(document.createElement('button'), { type: 'button', textContent: label, value: val, className: 'wide' }));
-      }
-      keys.onclick = (e) => {
-        const b = e.target.closest('button');
-        if (!b) return;
-        let s;
-        if (b.value === 'B') s = seg(25, 2);
-        else if (b.value === '25') s = seg(25, 1);
-        else if (b.value === '0') s = seg(0, 0);
-        else s = seg(Number(b.value), this.mult);
-        this.cb?.(s);
-        this.setMult(1);
-        if (this.title.includes('korrigieren') || master.summary().turn.darts.length >= 3) dlg.close();
-      };
-      $$('#dlg-keypad .mult button').forEach((b) => { b.onclick = () => this.setMult(Number(b.dataset.mult)); });
-      this.built = true;
-    }
+    if (!this.built) this.build(dlg);
+    $('#keypad-mode').hidden = !opts.allowTotal;
+    this.setMode(opts.allowTotal && store.get('keypadMode', 'dart') === 'total' ? 'total' : 'dart');
+    this.setTotal('');
     dlg.showModal();
+  },
+  build(dlg) {
+    const keys = $('#keys');
+    for (let n = 1; n <= 20; n++) keys.appendChild(Object.assign(document.createElement('button'), { type: 'button', textContent: n, value: n }));
+    for (const [label, val] of [['25', '25'], ['Bull', 'B'], ['Daneben', '0']]) {
+      keys.appendChild(Object.assign(document.createElement('button'), { type: 'button', textContent: label, value: val, className: 'wide' }));
+    }
+    keys.onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      let s;
+      if (b.value === 'B') s = seg(25, 2);
+      else if (b.value === '25') s = seg(25, 1);
+      else if (b.value === '0') s = seg(0, 0);
+      else s = seg(Number(b.value), this.mult);
+      this.cb?.(s);
+      this.setMult(1);
+      if (this.title.includes('korrigieren') || master.summary().turn.darts.length >= 3) dlg.close();
+    };
+    $$('#dlg-keypad .mult button').forEach((b) => { b.onclick = () => this.setMult(Number(b.dataset.mult)); });
+    $$('#keypad-mode button').forEach((b) => {
+      b.onclick = () => { this.setMode(b.dataset.kmode); store.set('keypadMode', b.dataset.kmode); };
+    });
+    const pad = $('#numpad');
+    for (const k of ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'OK']) {
+      const label = k === 'del' ? '⌫' : k;
+      pad.appendChild(Object.assign(document.createElement('button'), { type: 'button', textContent: label, value: k, className: k === 'OK' ? 'ok' : '' }));
+    }
+    pad.onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.value === 'del') { this.setTotal(this.total.slice(0, -1)); return; }
+      if (b.value === 'OK') { this.submitTotal(dlg); return; }
+      if (this.total.length < 3) this.setTotal(this.total + b.value);
+    };
+    $('#checkout-darts').onclick = (e) => {
+      const b = e.target.closest('[data-darts]');
+      if (!b) return;
+      this.opts.onTotal?.(Number(this.total), Number(b.dataset.darts));
+      dlg.close();
+    };
+    this.built = true;
+  },
+  setMode(m) {
+    this.mode = m;
+    $$('#keypad-mode button').forEach((b) => b.classList.toggle('active', b.dataset.kmode === m));
+    $('#keypad-total').hidden = m !== 'total';
+    $('#keypad-darts').hidden = m === 'total';
+  },
+  setTotal(v) {
+    this.total = v.replace(/^0+(?=\d)/, '');
+    const n = Number(this.total || 0);
+    $('#total-display').textContent = this.total || '0';
+    $('#total-display').classList.toggle('bad', !isPossibleTotal(n));
+    $('#checkout-darts').hidden = true;
+  },
+  submitTotal(dlg) {
+    const n = Number(this.total || 0);
+    if (!isPossibleTotal(n)) {
+      toast(n > 180 ? 'Mehr als 180 geht nicht' : `${n} ist mit drei Darts nicht möglich`);
+      return;
+    }
+    const rest = this.opts.remaining?.();
+    const min = n === rest ? this.opts.minCheckoutDarts?.(rest) : null;
+    if (min) {
+      // Checkout: mit wie vielen Darts? (für Average und Statistik)
+      const box = $('#checkout-darts');
+      box.hidden = false;
+      box.innerHTML = '<span class="small">Checkout – mit wie vielen Darts?</span>'
+        + [1, 2, 3].filter((d) => d >= min).map((d) => `<button type="button" class="btn small primary" data-darts="${d}">${d}</button>`).join('');
+      return;
+    }
+    this.opts.onTotal?.(n);
+    dlg.close();
   },
   setMult(m) {
     this.mult = m;
@@ -1347,8 +1807,14 @@ function deviceLabel() {
 /** Prüft Aktionen des Online-Gegners, bevor der Gastgeber sie anwendet. */
 function sanitizeRemoteAction(a) {
   if (!a || typeof a !== 'object') return null;
-  if (!['dart', 'unknown', 'next', 'undo', 'correct', 'flag'].includes(a.kind)) return null;
+  if (!['dart', 'unknown', 'next', 'undo', 'correct', 'flag', 'total'].includes(a.kind)) return null;
   const out = { kind: a.kind };
+  if (a.kind === 'total') {
+    if (!isPossibleTotal(a.s)) return null;
+    out.s = a.s;
+    if ([1, 2, 3].includes(a.d)) out.d = a.d;
+    return out;
+  }
   if (a.kind === 'dart' || a.kind === 'correct') {
     const validSeg = (a.n === 25 && (a.m === 1 || a.m === 2)) || (a.n === 0 && a.m === 0) || (Number.isInteger(a.n) && a.n >= 1 && a.n <= 20 && [1, 2, 3].includes(a.m));
     if (!validSeg) return null;
@@ -1371,6 +1837,13 @@ function sanitizeRemoteAction(a) {
   return out;
 }
 
+/** Kennzahlen einheitlich formatieren (Averages und Quoten mit einer Nachkommastelle). */
+function fmtStat(key, v) {
+  if (v == null || v === '') return '–';
+  if (['average', 'first9', 'checkoutPct', 'bestAverage'].includes(key)) return Number(v).toFixed(1).replace('.', ',') + (key === 'checkoutPct' ? ' %' : '');
+  return String(v);
+}
+
 function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -1380,6 +1853,7 @@ function escapeHtml(s) {
 // ===========================================================================
 function boot() {
   $$('[data-go]').forEach((b) => { b.addEventListener('click', () => showView(b.dataset.go)); });
+  $('#btn-home-players').addEventListener('click', () => { showView('master'); master.openPlayers(); });
   if (!window.isSecureContext) $('#https-warning').hidden = false;
   const params = new URLSearchParams(location.search);
   const hash = location.hash.replace('#', '');

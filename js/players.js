@@ -1,0 +1,128 @@
+// Spielerprofile, Gesamtstatistik und Spielverlauf (lokal auf dem Gerät gespeichert).
+
+const MAX_HISTORY = 200;
+const EMPTY_STATS = {
+  matches: 0, wins: 0, legsWon: 0, darts: 0, points: 0, s180: 0, s140: 0, s100: 0,
+  highestCheckout: 0, checkouts: 0, dartsAtDouble: 0, first9Points: 0, first9Darts: 0, bestAverage: 0,
+};
+
+const newId = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+
+export class PlayerStore {
+  /** @param {{load:()=>any, save:(d:any)=>void}} storage */
+  constructor(storage) {
+    this.storage = storage;
+    const d = storage?.load() || {};
+    this.players = d.players || [];
+    this.history = d.history || [];
+  }
+
+  persist() { this.storage?.save({ players: this.players, history: this.history }); }
+
+  list() { return [...this.players].sort((a, b) => a.name.localeCompare(b.name, 'de')); }
+  get(id) { return this.players.find((p) => p.id === id) || null; }
+
+  validateName(name, exceptId) {
+    const n = String(name || '').trim();
+    if (!n) return 'Bitte einen Namen eingeben';
+    if (n.length > 20) return 'Name ist zu lang (max. 20 Zeichen)';
+    if (/^bot\b/i.test(n)) return '„Bot“ ist für Computergegner reserviert';
+    if (this.players.some((p) => p.id !== exceptId && p.name.toLowerCase() === n.toLowerCase())) return 'Diesen Namen gibt es schon';
+    return null;
+  }
+
+  create(name) {
+    const err = this.validateName(name);
+    if (err) throw new Error(err);
+    const p = { id: newId(), name: String(name).trim(), createdAt: new Date().toISOString(), stats: { ...EMPTY_STATS } };
+    this.players.push(p);
+    this.persist();
+    return p;
+  }
+
+  rename(id, name) {
+    const p = this.get(id);
+    if (!p) return false;
+    const err = this.validateName(name, id);
+    if (err) throw new Error(err);
+    p.name = String(name).trim();
+    this.persist();
+    return true;
+  }
+
+  remove(id) {
+    const before = this.players.length;
+    this.players = this.players.filter((p) => p.id !== id);
+    this.persist();
+    return this.players.length < before;
+  }
+
+  /**
+   * Abgeschlossenes Spiel übernehmen (einmal pro Spiel-ID).
+   * @param {import('./game.js').X01Game} game
+   * @param {{profileId?:string|null, bot?:number|null}[]} participants je Spielerplatz
+   */
+  recordMatch(game, participants = []) {
+    const s = game.state;
+    if (!s.finished || this.history.some((h) => h.id === game.config.id)) return false;
+    const entry = {
+      id: game.config.id,
+      date: new Date().toISOString(),
+      startScore: game.config.startScore,
+      outMode: game.config.outMode,
+      legsToWin: game.config.legsToWin,
+      winner: s.winner,
+      players: s.players.map((p, i) => {
+        const st = game.playerStats(i);
+        const part = participants[i] || {};
+        return {
+          name: p.name, profileId: part.profileId || null, bot: part.bot || null,
+          legs: st.legs, average: st.average, first9: st.first9, darts: st.darts, s180: st.s180,
+          highestCheckout: st.highestCheckout, checkoutPct: st.checkoutPct,
+        };
+      }),
+    };
+    this.history.unshift(entry);
+    if (this.history.length > MAX_HISTORY) this.history.length = MAX_HISTORY;
+    s.players.forEach((p, i) => {
+      const prof = this.get(participants[i]?.profileId);
+      if (!prof) return;
+      const st = game.playerStats(i);
+      const a = (prof.stats = { ...EMPTY_STATS, ...prof.stats });
+      a.matches++;
+      if (s.winner === i) a.wins++;
+      a.legsWon += st.legs;
+      a.darts += st.darts;
+      a.points += st.points;
+      a.s180 += st.s180; a.s140 += st.s140; a.s100 += st.s100;
+      a.highestCheckout = Math.max(a.highestCheckout, st.highestCheckout);
+      a.checkouts += st.checkouts;
+      a.dartsAtDouble += st.dartsAtDouble;
+      a.first9Points += st.first9Points; a.first9Darts += st.first9Darts;
+      a.bestAverage = Math.max(a.bestAverage, st.average);
+    });
+    this.persist();
+    return true;
+  }
+
+  /** Abgeleitete Kennzahlen eines Profils. */
+  summary(id) {
+    const p = this.get(id);
+    if (!p) return null;
+    const a = { ...EMPTY_STATS, ...p.stats };
+    return {
+      ...a,
+      name: p.name,
+      average: a.darts ? +((a.points / a.darts) * 3).toFixed(2) : 0,
+      first9: a.first9Darts ? +((a.first9Points / a.first9Darts) * 3).toFixed(2) : 0,
+      winRate: a.matches ? +((a.wins / a.matches) * 100).toFixed(0) : null,
+      checkoutPct: a.dartsAtDouble ? +((a.checkouts / a.dartsAtDouble) * 100).toFixed(1) : null,
+      recent: this.history.filter((h) => h.players.some((x) => x.profileId === id)).slice(0, 10),
+    };
+  }
+
+  clearHistory() {
+    this.history = [];
+    this.persist();
+  }
+}

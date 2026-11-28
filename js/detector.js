@@ -260,56 +260,156 @@ export class DartDetector {
 
 /**
  * Zweite Stufe der Spitzenlokalisierung in voller Kameraauflösung.
- * Vergleicht nur einen Ausschnitt um die grob gefundene Spitze (Vorher/Nachher) und sucht entlang
- * der Dart-Achse den äußersten veränderten Punkt in Richtung Spitze.
+ *
+ * 1. Entlang der grob bestimmten Dart-Achse wird ein Korridor ausgewertet (Vorher/Nachher).
+ * 2. Die Achse wird an die deutlich veränderten Pixel angepasst (Geradenausgleich).
+ * 3. Spitzenverfolgung: Hinter dem deutlich sichtbaren Ende wird entlang der Achse nach einem
+ *    schwachen, aber durchgehenden Signal gesucht. Die dünne Metallspitze hat auf hellen Feldern
+ *    oft kaum Kontrast und würde sonst übersehen.
+ * 4. Ist das gefundene Ende so breit wie der Barrel und findet sich keine Fortsetzung, ist die
+ *    Spitze vermutlich verdeckt → tipHidden = true und eine große Unsicherheit.
  *
  * @param {Uint8Array} ref  Graustufenbild vor dem Wurf (volle Auflösung)
  * @param {Uint8Array} cur  Graustufenbild nach dem Wurf
  * @param {number} W Breite, @param {number} H Höhe
  * @param {{x,y}} tip  grobe Spitze in Pixeln (volle Auflösung)
  * @param {{x,y}} tail grobes Dart-Ende in Pixeln
- * @returns {{tip:{x,y}, spread:number, pixels:number}|null}
+ * @param {number} [threshold] Grauwert-Schwelle für deutlich veränderte Pixel
+ * @param {number} [pxPerMm] Maßstab an der Spitze (für die Breite einer Dartspitze)
+ * @returns {{tip:{x,y}, spread:number, pixels:number, extendedPx:number, tipHidden:boolean, errPx:number}|null}
  */
-export function refineTip(ref, cur, W, H, tip, tail, threshold = 22) {
+export function refineTip(ref, cur, W, H, tip, tail, threshold = 22, pxPerMm = 0) {
   let ux = tip.x - tail.x, uy = tip.y - tail.y;
   const len = Math.hypot(ux, uy);
   if (len < 4) return null;
   ux /= len; uy /= len;
-  const R = Math.max(16, Math.round(len * 0.35));
-  const x0 = Math.max(1, Math.floor(tip.x - R)), x1 = Math.min(W - 2, Math.ceil(tip.x + R));
-  const y0 = Math.max(1, Math.floor(tip.y - R)), y1 = Math.min(H - 2, Math.ceil(tip.y + R));
-  if (x1 <= x0 || y1 <= y0) return null;
-  // lokale Helligkeitsverschiebung im Ausschnitt
-  const hist = new Uint32Array(511);
-  let n = 0;
-  for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x += 2) { const i = y * W + x; hist[cur[i] - ref[i] + 255]++; n++; }
-  let off = 0;
-  for (let k = 0, acc = 0; k < 511; k++) { acc += hist[k]; if (acc * 2 >= n) { off = k - 255; break; } }
+  const corridor = Math.max(5, len * 0.08);
+  const inside = (x, y) => x >= 1 && y >= 1 && x < W - 1 && y < H - 1;
+  const diffAt = (x, y, off) => {
+    const xi = Math.round(x), yi = Math.round(y);
+    if (!inside(xi, yi)) return 0;
+    const i = yi * W + xi;
+    return cur[i] - ref[i] - off;
+  };
 
-  const corridor = Math.max(4, len * 0.06);
-  const ts = [], xs = [], ys = [];
-  for (let y = y0; y <= y1; y++) {
-    for (let x = x0; x <= x1; x++) {
+  // Lokale Helligkeitsverschiebung (Median) im Bereich um die Spitze
+  const tStart = -len * 0.6, tEnd = len * 0.9; // relativ zur groben Spitze
+  const hist = new Uint32Array(511);
+  let hn = 0;
+  for (let t = tStart; t <= tEnd; t += 3) {
+    for (let p = -corridor - 8; p <= corridor + 8; p += 3) {
+      const x = Math.round(tip.x + ux * t - uy * p), y = Math.round(tip.y + uy * t + ux * p);
+      if (!inside(x, y)) continue;
       const i = y * W + x;
-      // 3x3-Mittel gegen Rauschen
-      let dc = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const j = i + dy * W + dx; dc += cur[j] - ref[j] - off; }
-      if (Math.abs(dc / 9) <= threshold) continue;
-      const rx = x - tail.x, ry = y - tail.y;
-      const t = rx * ux + ry * uy;
-      const p = -rx * uy + ry * ux;
-      if (Math.abs(p) > corridor || t < len * 0.6) continue;
-      ts.push(t); xs.push(x); ys.push(y);
+      hist[cur[i] - ref[i] + 255]++; hn++;
     }
   }
-  if (ts.length < 4) return null;
+  if (!hn) return null;
+  let off = 0;
+  for (let k = 0, acc = 0; k < 511; k++) { acc += hist[k]; if (acc * 2 >= hn) { off = k - 255; break; } }
+
+  // Rauschen neben dem Dart (für die Schwelle der Spitzenverfolgung)
+  const noise = [];
+  for (let t = tStart; t <= tEnd; t += 2) {
+    for (const p of [corridor + 4, corridor + 7, -corridor - 4, -corridor - 7]) {
+      noise.push(Math.abs(diffAt(tip.x + ux * t - uy * p, tip.y + uy * t + ux * p, off)));
+    }
+  }
+  noise.sort((a, b) => a - b);
+  const sigma = Math.max(1.5, (noise[Math.floor(noise.length / 2)] || 0) * 1.4826);
+
+  // 1) deutlich veränderte Pixel im Korridor sammeln (3x3-Mittel gegen Rauschen)
+  const xs = [], ys = [];
+  for (let t = tStart; t <= tEnd; t += 0.7) {
+    for (let p = -corridor; p <= corridor; p += 0.7) {
+      const x = Math.round(tip.x + ux * t - uy * p), y = Math.round(tip.y + uy * t + ux * p);
+      if (!inside(x, y)) continue;
+      let dc = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const j = (y + dy) * W + x + dx; dc += cur[j] - ref[j] - off; }
+      if (Math.abs(dc / 9) > threshold) { xs.push(x); ys.push(y); }
+    }
+  }
+  if (xs.length < 4) return null;
+
+  // 2) Achse an die Pixel anpassen (Hauptachse), Richtung zur Spitze beibehalten
+  let mx = 0, my = 0;
+  for (let i = 0; i < xs.length; i++) { mx += xs[i]; my += ys[i]; }
+  mx /= xs.length; my /= xs.length;
+  let sxx = 0, syy = 0, sxy = 0;
+  for (let i = 0; i < xs.length; i++) { const dx = xs[i] - mx, dy = ys[i] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+  const theta = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  let ax = Math.cos(theta), ay = Math.sin(theta);
+  if (ax * ux + ay * uy < 0) { ax = -ax; ay = -ay; }
+  // nur übernehmen, wenn die Richtung plausibel ist (< 15° Abweichung)
+  if (ax * ux + ay * uy < Math.cos((15 * Math.PI) / 180)) { ax = ux; ay = uy; mx = tip.x; my = tip.y; }
+
+  // Profil entlang der Achse: deutlich sichtbares Ende und Breite
+  const ts = xs.map((x, i) => (x - mx) * ax + (ys[i] - my) * ay);
+  const ps = xs.map((x, i) => -(x - mx) * ay + (ys[i] - my) * ax);
   const order = ts.map((_, i) => i).sort((a, b) => ts[b] - ts[a]);
   const k = Math.max(3, Math.round(order.length * 0.02));
-  let sx = 0, sy = 0, st = 0, st2 = 0;
-  for (let j = 0; j < k; j++) { const i = order[j]; sx += xs[i]; sy += ys[i]; st += ts[i]; st2 += ts[i] * ts[i]; }
-  const mt = st / k;
-  const spread = Math.sqrt(Math.max(0, st2 / k - mt * mt));
-  return { tip: { x: sx / k + 0.5, y: sy / k + 0.5 }, spread, pixels: ts.length };
+  let tEndStrong = 0, pEnd = 0;
+  for (let j = 0; j < k; j++) { tEndStrong += ts[order[j]]; pEnd += ps[order[j]]; }
+  tEndStrong /= k; pEnd /= k;
+  let st = 0, st2 = 0;
+  for (let j = 0; j < k; j++) { st += ts[order[j]]; st2 += ts[order[j]] ** 2; }
+  const spread = Math.sqrt(Math.max(0, st2 / k - (st / k) ** 2));
+  const widthAt = (t0, t1) => {
+    let c = 0;
+    for (let i = 0; i < ts.length; i++) if (ts[i] >= t0 && ts[i] < t1) c++;
+    return c / Math.max(1, (t1 - t0) / 0.7);
+  };
+  const endWidth = widthAt(tEndStrong - 6, tEndStrong + 1);
+  const tMin = Math.min(...ts);
+  const midWidth = widthAt(tMin + (tEndStrong - tMin) * 0.35, tMin + (tEndStrong - tMin) * 0.65);
+
+  // 3) Spitzenverfolgung entlang der Achse (schwaches, aber durchgehendes Signal)
+  const weakThr = Math.max(7, 3 * sigma);
+  const lineSignal = (t) => {
+    let best = 0;
+    for (const dp of [-1.5, -0.75, 0, 0.75, 1.5]) {
+      const p = pEnd + dp;
+      let s = 0;
+      for (const dt of [-0.5, 0, 0.5]) s += Math.abs(diffAt(mx + ax * (t + dt) - ay * p, my + ay * (t + dt) + ax * p, off));
+      best = Math.max(best, s / 3);
+    }
+    return best;
+  };
+  // Lücken sind erlaubt (z. B. Barrel in Hintergrundfarbe), aber nach einer Lücke muss das Signal
+  // mindestens 3 px durchgehend auf der Achse liegen, sonst ist es Rauschen.
+  let tTip = tEndStrong;
+  let gap = 0, run = 0;
+  const maxExt = len * 0.8;
+  const maxGap = Math.max(8, len * 0.35);
+  for (let t = tEndStrong + 1; t <= tEndStrong + maxExt; t += 1) {
+    if (lineSignal(t) > weakThr) {
+      run++;
+      if (gap <= 1 || run >= 3) { tTip = t; gap = 0; }
+    } else {
+      run = 0;
+      if (++gap > maxGap) break;
+    }
+  }
+  const extendedPx = tTip - tEndStrong;
+
+  // 4) Verdeckte Spitze? Das gefundene Ende ist breiter als eine Dartspitze (≈ 3,5 mm inkl. Unschärfe)
+  //    und so breit wie der Barrel – und hinter dem Ende fand sich keine Fortsetzung.
+  const thinLimit = pxPerMm > 0 ? 3.5 * pxPerMm + 2 : 6;
+  const tipHidden = extendedPx < 2 && endWidth > thinLimit && endWidth >= 0.7 * midWidth;
+  // Mindestens 1,5 px: an synthetischen Bildern lag der echte Fehler sonst teils über der Angabe
+  let errPx = Math.max(1.5, 0.5 + spread + (extendedPx >= 2 ? 1 : 0));
+  if (tipHidden) errPx += Math.max(6, len * 0.12);
+
+  return {
+    tip: { x: mx + ax * tTip - ay * pEnd + 0.5, y: my + ay * tTip + ax * pEnd + 0.5 },
+    spread,
+    pixels: xs.length,
+    extendedPx,
+    tipHidden,
+    errPx,
+    endWidth: +endWidth.toFixed(2),  // Diagnose: Breite am gefundenen Ende …
+    midWidth: +midWidth.toFixed(2),  // … und in der Dart-Mitte
+  };
 }
 
 /**

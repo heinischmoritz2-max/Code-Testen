@@ -10,7 +10,12 @@ export const DEFAULT_CONFIG = {
   inMode: 'single',    // 'single' | 'double'
   legsToWin: 1,
   players: ['Spieler 1', 'Spieler 2'],
+  firstPlayer: 0,      // wer das erste Leg beginnt (z. B. nach dem Ausbullen)
 };
+
+/** Mit drei Darts unmögliche Aufnahmen. */
+export const IMPOSSIBLE_TOTALS = new Set([163, 166, 169, 172, 173, 175, 176, 178, 179]);
+export const isPossibleTotal = (t) => Number.isInteger(t) && t >= 0 && t <= 180 && !IMPOSSIBLE_TOTALS.has(t);
 
 const isFinisher = (s, outMode) =>
   outMode === 'single' ? s.score > 0 : outMode === 'master' ? s.multiplier >= 2 : s.multiplier === 2;
@@ -76,6 +81,27 @@ export class X01Game {
   /** Indizes der nicht erkannten Darts in der laufenden Aufnahme. */
   unknownDarts() {
     return this.state.turn.darts.map((d, i) => (d.unknown ? i : -1)).filter((i) => i >= 0);
+  }
+
+  /**
+   * Aufnahme als Summe eintragen (wie bei üblichen Zähler-Apps), nur bei leerer Aufnahme.
+   * @param {number} total 0–180
+   * @param {{checkoutDarts?:1|2|3}} meta Anzahl Darts beim Checkout (sonst 3)
+   */
+  total(total, meta = {}) {
+    if (!this.canThrow() || this.state.turn.darts.length || !isPossibleTotal(total)) return false;
+    const action = { type: 'total', s: total };
+    if (meta.checkoutDarts) action.d = meta.checkoutDarts;
+    if (meta.source) action.src = meta.source;
+    this.actions.push(action);
+    this.applyAction(action);
+    return true;
+  }
+
+  /** Mindestanzahl Darts, mit der ein Rest ausgecheckt werden kann (null = nicht möglich). */
+  minCheckoutDarts(score = this.currentPlayer.score) {
+    for (let d = 1; d <= 3; d++) if (checkoutRoute(score, d, this.config.outMode)) return d;
+    return null;
   }
 
   /** Aufnahme beenden (fehlende Darts zählen als 0) bzw. nächstes Leg beginnen. */
@@ -171,10 +197,11 @@ export class X01Game {
         legDarts: 0,
         best: 0,
         checkouts: [],
+        dartsAtDouble: 0,
         lastTurn: null,
       })),
-      legStarter: 0,
-      current: 0,
+      legStarter: Math.min(Math.max(0, cfg.firstPlayer | 0), cfg.players.length - 1),
+      current: Math.min(Math.max(0, cfg.firstPlayer | 0), cfg.players.length - 1),
       legNo: 1,
       legOver: false,
       finished: false,
@@ -185,6 +212,7 @@ export class X01Game {
     this.startTurn();
     for (const a of actions) {
       if (a.type === 'dart' && !this.canThrow()) continue;
+      if (a.type === 'total' && (!this.canThrow() || this.state.turn.darts.length)) continue;
       this.actions.push(a);
       this.applyAction(a);
     }
@@ -210,6 +238,7 @@ export class X01Game {
   applyAction(a) {
     const s = this.state;
     if (a.type === 'dart') return this.applyDart(a);
+    if (a.type === 'total') return this.applyTotal(a);
     if (a.type === 'next') {
       if (s.legOver) return this.startNextLeg();
       this.finishTurn();
@@ -252,6 +281,9 @@ export class X01Game {
       return;
     }
 
+    // Darts auf ein Finish (für die Checkout-Quote): Rest mit einem Dart auscheckbar
+    if (p.opened && checkoutRoute(p.score, 1, cfg.outMode)) p.dartsAtDouble++;
+
     if (!p.opened) {
       if (d.multiplier === 2) p.opened = true;
       else { d.counted = 0; if (turn.darts.length >= 3) turn.complete = true; return; }
@@ -280,6 +312,44 @@ export class X01Game {
     if (turn.darts.length >= 3) turn.complete = true;
   }
 
+  applyTotal(a) {
+    const s = this.state;
+    const cfg = this.config;
+    const turn = s.turn;
+    const p = s.players[s.current];
+    turn.total = a.s;
+    turn.complete = true;
+    turn.actionIndices.push(this.actions.length - 1);
+    const rest = p.score - a.s;
+    if (rest === 0) {
+      // Checkout nur, wenn der Rest mit der angegebenen Dartzahl überhaupt auscheckbar ist
+      const darts = a.d || this.minCheckoutDarts(p.score);
+      if (darts && checkoutRoute(p.score, darts, cfg.outMode)) {
+        turn.dartsUsed = darts;
+        p.darts += darts; p.legDarts += darts;
+        p.dartsAtDouble++;
+        p.opened = true;
+        p.score = 0;
+        turn.checkout = true;
+        this.finishTurn();
+        p.legs++;
+        p.checkouts.push(turn.startScore);
+        s.legOver = true;
+        if (p.legs >= cfg.legsToWin) { s.finished = true; s.winner = s.current; }
+        return;
+      }
+    }
+    turn.dartsUsed = 3;
+    p.darts += 3; p.legDarts += 3;
+    if (!p.opened && a.s > 0) p.opened = true; // bei Double-In: Summe > 0 heißt, das Doppel wurde getroffen
+    if (rest < 0 || rest === 0 || (rest === 1 && cfg.outMode !== 'single')) {
+      turn.bust = true;
+      p.opened = turn.openedBefore;
+      return;
+    }
+    p.score = rest;
+  }
+
   finishTurn() {
     const s = this.state;
     const t = s.turn;
@@ -290,7 +360,11 @@ export class X01Game {
     p.points += pts;
     if (pts > p.best) p.best = pts;
     p.lastTurn = { score: pts, bust: t.bust, darts: t.darts.map((d) => d.name) };
-    s.turns.push({ leg: s.legNo, player: t.player, score: pts, bust: t.bust, checkout: t.checkout, darts: t.darts.map((d) => d.name) });
+    s.turns.push({
+      leg: s.legNo, player: t.player, score: pts, bust: t.bust, checkout: t.checkout,
+      darts: t.total !== undefined ? [String(t.total)] : t.darts.map((d) => d.name),
+      dartsUsed: t.dartsUsed ?? t.darts.length, total: t.total !== undefined,
+    });
   }
 
   startNextLeg() {
@@ -318,6 +392,34 @@ export class X01Game {
     // laufende (noch nicht verbuchte) Aufnahme mitzählen
     const running = t && t.player === i && !t.recorded && !t.bust ? t.startScore - p.score : 0;
     return p.darts ? ((p.points + running) / p.darts) * 3 : 0;
+  }
+
+  /** Statistik eines Spielers im laufenden Spiel. */
+  playerStats(i) {
+    const s = this.state;
+    const p = s.players[i];
+    const turns = s.turns.filter((t) => t.player === i);
+    const perLeg = new Map();
+    for (const t of turns) { const l = perLeg.get(t.leg) || []; l.push(t); perLeg.set(t.leg, l); }
+    let f9p = 0, f9d = 0;
+    for (const l of perLeg.values()) for (const t of l.slice(0, 3)) { f9p += t.score; f9d += t.dartsUsed || 3; }
+    return {
+      average: +this.average(i).toFixed(2),
+      first9: f9d ? +((f9p / f9d) * 3).toFixed(2) : 0,
+      first9Points: f9p,
+      first9Darts: f9d,
+      darts: p.darts,
+      points: p.points,
+      legs: p.legs,
+      s180: turns.filter((t) => t.score === 180).length,
+      s140: turns.filter((t) => t.score >= 140).length,
+      s100: turns.filter((t) => t.score >= 100).length,
+      best: p.best,
+      highestCheckout: p.checkouts.length ? Math.max(...p.checkouts) : 0,
+      checkouts: p.checkouts.length,
+      dartsAtDouble: p.dartsAtDouble,
+      checkoutPct: p.dartsAtDouble ? +((p.checkouts.length / p.dartsAtDouble) * 100).toFixed(1) : null,
+    };
   }
 
   /** Aktueller Restwert inkl. noch nicht abgeschlossener Aufnahme. */
@@ -356,6 +458,7 @@ export class X01Game {
         unknown: s.turn.darts.filter((d) => d.unknown).length,
         legNo: s.legNo,
         seq: s.turn.seq,
+        total: s.turn.total ?? null,
         score: s.turn.bust ? 0 : s.turn.startScore - s.players[s.turn.player].score,
       },
       checkout: this.checkoutHint(),

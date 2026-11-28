@@ -17,3 +17,9 @@ test('Ansagen Deutsch und Englisch', () => {
   assert.equal(turnPhrase('de', { checkout: true }, true), 'Spiel gewonnen');
   assert.equal(phrase('en', 'connected', 'Ben'), 'Connected to Ben');
 });
+
+test('Ansagen beim Ausbullen', () => {
+  assert.equal(phrase('de', 'starts', 'Anna'), 'Anna beginnt');
+  assert.equal(phrase('en', 'starts', 'Anna'), 'Anna to throw first');
+  assert.equal(phrase('de', 'bullDistance', 'Ben', 12), 'Ben: 12 Millimeter');
+});

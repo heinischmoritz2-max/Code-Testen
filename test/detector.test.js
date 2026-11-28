@@ -144,3 +144,48 @@ test('Spitze in voller Auflösung genauer als grobe Stufe', () => {
   const err = Math.hypot(r.tip.x - tip.x, r.tip.y - tip.y);
   assert.ok(err < 1.5, `Fehler ${err.toFixed(2)} px`);
 });
+
+function fullDart(cur, FW, tip, tail, { thinVal = 230, barrelVal = 230, flightVal = 230, gapFrom = -1, gapTo = -1, noThin = false } = {}) {
+  const len = Math.hypot(tail.x - tip.x, tail.y - tip.y);
+  const ux = (tail.x - tip.x) / len, uy = (tail.y - tip.y) / len;
+  for (let t = 0; t <= len; t += 0.25) {
+    const f = t / len;
+    if (noThin && f < 0.25) continue;
+    if (f >= gapFrom && f < gapTo) continue; // Barrel in Hintergrundfarbe (unsichtbar)
+    const wdt = f < 0.25 ? 0.75 : f < 0.7 ? 3 : 10;
+    const val = f < 0.25 ? thinVal : f < 0.7 ? barrelVal : flightVal;
+    for (let s = -wdt; s <= wdt; s += 0.25) {
+      const x = Math.round(tip.x + ux * t - uy * s), y = Math.round(tip.y + uy * t + ux * s);
+      cur[y * FW + x] = val;
+    }
+  }
+}
+
+test('Spitzenverfolgung: schwache Spitze und unsichtbares Barrel-Stück werden überbrückt', () => {
+  const FW = 640, FH = 480;
+  const ref = new Uint8Array(FW * FH).fill(200);
+  for (let i = 0; i < ref.length; i++) ref[i] += ((i * 7919) % 5) - 2;
+  const cur = ref.slice();
+  const tip = { x: 300, y: 250 }, tail = { x: 380, y: 160 };
+  // Spitze nur 25 Grauwerte heller, 25–40 % der Länge unsichtbar
+  fullDart(cur, FW, tip, tail, { thinVal: 225, barrelVal: 40, flightVal: 40, gapFrom: 0.25, gapTo: 0.4 });
+  const len = Math.hypot(80, 90);
+  const coarse = { x: tip.x + (80 / len) * len * 0.42, y: tip.y - (90 / len) * len * 0.42 }; // grob: Barrel-Anfang
+  const r = refineTip(ref, cur, FW, FH, coarse, tail, 22, 1.2);
+  const err = Math.hypot(r.tip.x - tip.x, r.tip.y - tip.y);
+  assert.ok(err < 2.5, `Fehler ${err.toFixed(1)} px`);
+  assert.equal(r.tipHidden, false);
+});
+
+test('Verdeckte Spitze wird erkannt und bekommt große Unsicherheit', () => {
+  const FW = 640, FH = 480;
+  const ref = new Uint8Array(FW * FH).fill(120);
+  const cur = ref.slice();
+  const tip = { x: 300, y: 250 }, tail = { x: 380, y: 160 };
+  fullDart(cur, FW, tip, tail, { noThin: true, barrelVal: 230, flightVal: 230 });
+  const len = Math.hypot(80, 90);
+  const visibleStart = { x: tip.x + (80 / len) * len * 0.25, y: tip.y - (90 / len) * len * 0.25 };
+  const r = refineTip(ref, cur, FW, FH, visibleStart, tail, 22, 1.2);
+  assert.equal(r.tipHidden, true);
+  assert.ok(r.errPx > 6);
+});

@@ -42,6 +42,7 @@ Jede Reihe mit **mindestens 100 Darts**, insgesamt ≥ 300 Darts pro Kamera-Konf
 | H | Abpraller provozieren (alte Spitzen, Draht) | Abpraller-Erkennung |
 | I | Kamera leicht anstoßen, dann weiterwerfen | Warnung „Kamera verschoben“ |
 | J | Reihen A–E mit **zwei Kameras** wiederholen | Nutzen der zweiten Kamera |
+| K | Ausbullen: 30 Paare, Abstand beider Darts zur Mitte mit Lineal/Messschieber nachmessen | Stimmt „wer beginnt“? Wie oft „zu knapp“? |
 
 Für Reihe I: Es zählt, ob die Warnung erscheint – danach neu kalibrieren.
 

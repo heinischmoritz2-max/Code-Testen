@@ -83,6 +83,8 @@ export function assess(res, dets = []) {
     if (names.size > 1) reasons.push('Kameras sehen verschiedene Felder');
   }
   if (dets.some((d) => d.cameraMoved)) reasons.push('Kamera verschoben');
+  // Spitze in keiner Kamera sicher sichtbar → kein Wert (mit 2 Kameras reicht eine sichtbare)
+  if (dets.length && dets.every((d) => d.tipHidden)) reasons.push('Spitze verdeckt');
   return { uncertain: reasons.length > 0, reasons, margin };
 }
 

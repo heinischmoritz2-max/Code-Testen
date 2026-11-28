@@ -25,9 +25,9 @@
       <p class="muted">Automatisches Punktezählen mit den Kameras von iPad und iPhone – lokal, gegen Freunde oder online gegen Fremde.</p>
       <div class="home-cards">
         <button class="card-btn" data-go="master">
-          <span class="ico">📋</span>
-          <strong>Hauptgerät (Scorer)</strong>
-          <small>Zeigt Spielstand, zählt Punkte, nutzt optional die eigene Kamera. Ideal: iPad.</small>
+          <span class="ico">🎯</span>
+          <strong>Dart-Zähler (Hauptgerät)</strong>
+          <small>Spielen gegen Freunde oder den Bot, mit Ausbullen, Statistik und optional Kamera-Erkennung. Ideal: iPad.</small>
         </button>
         <button class="card-btn" data-go="camera">
           <span class="ico">📷</span>
@@ -35,6 +35,7 @@
           <small>Filmt die Scheibe aus einem zweiten Winkel und sendet Treffer ans Hauptgerät. Ideal: iPhone.</small>
         </button>
       </div>
+      <button class="btn ghost home-players" id="btn-home-players">👥 Spieler &amp; Statistik</button>
       <p class="muted small" id="https-warning" hidden>⚠️ Kamera benötigt HTTPS. Bitte die App über eine https://-Adresse öffnen.</p>
     </div>
   </section>
@@ -49,6 +50,7 @@
         <span class="chip" id="chip-online" hidden>🌐</span>
         <span class="chip" id="chip-api" hidden>🔌</span>
       </div>
+      <button class="icon-btn" id="btn-players" aria-label="Spieler und Statistik">👥</button>
       <button class="icon-btn" id="btn-settings" aria-label="Einstellungen">⚙︎</button>
     </header>
 
@@ -59,7 +61,21 @@
           <span id="leg-label" class="muted small"></span>
           <button class="btn small ghost" id="btn-new-game">Neues Spiel</button>
         </div>
+        <div id="bulloff" class="bulloff" hidden>
+          <h3>Ausbullen <small class="muted">– wer näher an der Mitte ist, beginnt</small></h3>
+          <div id="bulloff-status" class="bulloff-status"></div>
+          <ol id="bulloff-list" class="bulloff-list"></ol>
+          <p class="muted small">Auf die Mitte werfen – die Kamera misst den Abstand. Ohne Kamera: auf der Scheibe rechts die Stelle des Darts antippen. Ist es zu knapp für eine sichere Entscheidung, wird neu geworfen.</p>
+          <div class="row wrap">
+            <button class="btn small" id="btn-bull-miss">Daneben</button>
+            <button class="btn small ghost" id="btn-bull-undo">↶ Rückgängig</button>
+            <button class="btn small primary" id="btn-bull-again" hidden>Neu werfen</button>
+            <button class="btn small ghost" id="btn-bull-manual">Beginner selbst wählen</button>
+          </div>
+          <div class="row wrap" id="bulloff-choose" hidden></div>
+        </div>
         <div id="players" class="players"></div>
+        <div id="match-stats" class="match-stats" hidden></div>
         <div class="turn">
           <div class="turn-darts" id="turn-darts">
             <button class="dart-box" data-i="0">–</button>
@@ -219,12 +235,24 @@
   <dialog id="dlg-keypad" class="dlg">
     <form method="dialog">
       <h3 id="keypad-title">Dart eintragen</h3>
+      <div class="seg-toggle" id="keypad-mode">
+        <button type="button" data-kmode="dart" class="active">Einzelne Darts</button>
+        <button type="button" data-kmode="total">Aufnahme (Summe)</button>
+      </div>
+      <div id="keypad-total" hidden>
+        <div class="total-display" id="total-display">0</div>
+        <div class="numpad" id="numpad"></div>
+        <div id="checkout-darts" class="row wrap" hidden></div>
+        <p class="muted small">Die Punkte der ganzen Aufnahme eingeben (wie bei üblichen Zähler-Apps). Geht nur, solange in der Aufnahme noch kein Dart eingetragen ist.</p>
+      </div>
+      <div id="keypad-darts">
       <div class="mult">
         <button type="button" data-mult="1" class="active">Single</button>
         <button type="button" data-mult="2">Double</button>
         <button type="button" data-mult="3">Triple</button>
       </div>
       <div class="keys" id="keys"></div>
+      </div>
       <div class="row end"><button class="btn ghost" value="cancel">Schließen</button></div>
     </form>
   </dialog>
@@ -232,24 +260,65 @@
   <dialog id="dlg-newgame" class="dlg">
     <form method="dialog" id="form-newgame">
       <h3>Neues Spiel</h3>
-      <label class="field">Modus
-        <select name="startScore">
-          <option>101</option><option>301</option><option selected>501</option><option>701</option><option>1001</option>
+      <div class="field">Teilnehmer <small class="muted">(Reihenfolge = Wurfreihenfolge)</small>
+        <ol id="ng-participants" class="participants"></ol>
+      </div>
+      <div class="row wrap">
+        <select id="ng-profile" aria-label="Spieler hinzufügen"></select>
+        <button type="button" class="btn small" id="ng-add-profile">+ Spieler</button>
+      </div>
+      <div class="row wrap">
+        <input id="ng-guest" placeholder="Gast (Name)" maxlength="20">
+        <button type="button" class="btn small" id="ng-add-guest">+ Gast</button>
+      </div>
+      <div class="row wrap">
+        <select id="ng-bot" aria-label="Bot-Stärke"></select>
+        <button type="button" class="btn small" id="ng-add-bot">+ Bot</button>
+      </div>
+      <label class="field">Wer beginnt?
+        <select name="starter">
+          <option value="bull">Ausbullen – näher an der Mitte beginnt</option>
+          <option value="order">Reihenfolge wie oben</option>
+          <option value="random">Zufällig</option>
         </select>
       </label>
-      <label class="field">Check-Out
-        <select name="outMode"><option value="double">Double Out</option><option value="master">Master Out</option><option value="single">Single Out</option></select>
-      </label>
-      <label class="field">Check-In
-        <select name="inMode"><option value="single">Straight In</option><option value="double">Double In</option></select>
-      </label>
-      <label class="field">Legs zum Sieg <input type="number" name="legsToWin" min="1" max="21" value="1"></label>
-      <label class="field">Spieler (ein Name pro Zeile)
-        <textarea name="players" rows="4"></textarea>
-      </label>
+      <div class="grid2">
+        <label class="field">Modus
+          <select name="startScore">
+            <option>101</option><option>301</option><option selected>501</option><option>701</option><option>901</option><option>1001</option>
+          </select>
+        </label>
+        <label class="field">Legs zum Sieg <input type="number" name="legsToWin" min="1" max="21" value="1"></label>
+        <label class="field">Check-Out
+          <select name="outMode"><option value="double">Double Out</option><option value="master">Master Out</option><option value="single">Single Out</option></select>
+        </label>
+        <label class="field">Check-In
+          <select name="inMode"><option value="single">Straight In</option><option value="double">Double In</option></select>
+        </label>
+      </div>
+      <p class="muted small" id="ng-error"></p>
       <div class="row end">
         <button class="btn ghost" value="cancel">Abbrechen</button>
-        <button class="btn primary" value="ok">Starten</button>
+        <button class="btn primary" value="ok" id="ng-start">Starten</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-players" class="dlg wide">
+    <form method="dialog">
+      <h3>Spieler &amp; Statistik</h3>
+      <div class="row">
+        <input id="pl-new" placeholder="Name des neuen Spielers" maxlength="20">
+        <button type="button" class="btn small primary" id="pl-create">Anlegen</button>
+      </div>
+      <p class="muted small" id="pl-error"></p>
+      <div class="table-wrap"><table class="measure" id="pl-table"></table></div>
+      <div id="pl-detail" hidden></div>
+      <h4>Letzte Spiele</h4>
+      <div class="table-wrap"><table class="measure" id="pl-history"></table></div>
+      <div class="row end">
+        <button type="button" class="btn small danger" id="pl-clear-history">Verlauf löschen</button>
+        <button class="btn ghost" value="cancel">Schließen</button>
       </div>
     </form>
   </dialog>

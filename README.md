@@ -15,6 +15,25 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
 
 ## Funktionen
 
+### Eigener Dart-Zähler
+* **Spieler anlegen** (👥): Profile mit Gesamtstatistik – Spiele, Siege, Average, First 9, 180er, 140+,
+  100+, höchstes Checkout, Checkout-Quote – und **Spielverlauf** der letzten Spiele.
+* **Neues Spiel** mit bis zu 8 Teilnehmern: Profile, Gäste und **Bots** beliebig gemischt,
+  Reihenfolge per ↑/↓. 101–1001 (inkl. 901), Double/Master/Single Out, Double In, Legs.
+* **Ausbullen – wer beginnt?** Jeder wirft einen Dart auf die Mitte; die Kamera misst den Abstand zur
+  Mitte in mm, der Nähere beginnt. Ohne Kamera: Stelle auf der Scheibe antippen (±3 mm).
+  Gleiches Bull-Feld (beide 25 oder beide 50) oder ein Unterschied kleiner als die Messunsicherheit
+  → **neu werfen** in umgekehrter Reihenfolge. Unsicher erkannte Würfe zählen nicht.
+  Alternativ: Reihenfolge wie gewählt, zufällig oder Beginner von Hand wählen.
+* **Bot-Gegner** in 6 Stärken von *Anfänger* (Ø ~30) bis *Profi* (Ø ~105). Der Bot zielt wie ein
+  Spieler (Punkten auf T20, Stellen, Checkout-Wege) und streut normalverteilt; die Streuung jeder
+  Stufe ist per Simulation auf ihren Average kalibriert. Er wirft auch beim Ausbullen mit.
+* **Eingabe als Summe** (Tastenfeld → *Aufnahme (Summe)*) wie bei üblichen Zähler-Apps, inklusive
+  Rückfrage „mit wie vielen Darts?“ beim Checkout; unmögliche Summen (z. B. 179) werden abgelehnt.
+* **Statistik am Spielende** und automatische Übernahme in die Spielerprofile.
+
+### Kamera und Verbindung
+
 * **Kamera-Erkennung** auf jedem Gerät: erkennt neue Darts per Vorher/Nachher-Vergleich, findet die
   **Spitze** (nicht Barrel oder Flight) und rechnet sie über eine Kalibrierung (Homographie) auf die Scheibe um.
   Zweistufig: grob in kleiner Auflösung, dann fein in voller Kameraauflösung um die Spitze.
@@ -202,8 +221,10 @@ Bridge, Messmodus.
 | Messung an echter Scheibe | **offen – nur vor Ort möglich** ([Testplan](docs/TESTPLAN.md)) |
 | Automatische Scheibenerkennung (ohne 4 Punkte setzen) | nicht umgesetzt – Kalibrierung ist manuell |
 | Belichtung sperren in Safari/iOS | Knopf vorhanden; ob iOS es erlaubt, ist nicht verifiziert |
-| Cricket, Around the Clock, 901, Sets, First-9, Checkout-%, 180er-Statistik, Spielhistorie | nicht umgesetzt (Phase 4 – erst nach bestandener Genauigkeitsmessung) |
-| Spielerkonten, Ranglisten, unveränderliches Ereignisprotokoll (Hash-Kette) | nicht umgesetzt |
+| Cricket, Around the Clock, Sets | nicht umgesetzt (X01 inkl. 901, Legs, First 9, Checkout-%, 180er, Spielverlauf sind umgesetzt) |
+| Checkout-% bei Eingabe als Summe | nur grob (1 Dart aufs Finish je Checkout); genau nur bei Eingabe einzelner Darts |
+| Online-Konten, Ranglisten, unveränderliches Ereignisprotokoll (Hash-Kette) | nicht umgesetzt – Spielerprofile liegen lokal auf dem Gerät |
+| Bot im Online-Modus | nicht vorgesehen – Bots spielen nur lokal |
 | Lernen aus Korrekturen | nur Datensammlung (Messexport); kein Training |
 | Native iOS-App (Swift) | nicht begonnen; Entscheidung nach der Messung, braucht Mac + Xcode |
 | DartCounter-/Darts-Scorer-180-Adapter | bewusst nicht gebaut – keine offizielle Schnittstelle |
@@ -227,6 +248,9 @@ Aufbau:
 | `js/measure.js` | Messmodus: Protokoll und Kennzahlen |
 | `js/commit.js` | Wertung mit Korrekturzeit (nie mit nicht erkanntem Dart) |
 | `js/speech.js` | Ansagen Deutsch/Englisch |
+| `js/bot.js` | Bot-Gegner (Zielwahl, Streuung, Stärkestufen) |
+| `js/bulloff.js` | Ausbullen: wer beginnt |
+| `js/players.js` | Spielerprofile, Gesamtstatistik, Spielverlauf |
 | `js/net.js` | Gerätekopplung und Online-Spiele (WebRTC) |
 | `js/api.js` | Schnittstelle (WebSocket, Webhook, postMessage) |
 | `bridge/` | Bridge-Server und Userscript |
