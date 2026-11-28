@@ -1,7 +1,7 @@
-# DartCam-Schnittstelle (Protokoll v2)
+# DartKamm-Schnittstelle (Protokoll v2)
 
-DartCam meldet jeden erkannten Dart live an andere Programme und nimmt Befehle entgegen.
-Damit lässt sich DartCam z. B. an eigene Scoreboards, Stream-Overlays, Smart-Home-Lichter
+DartKamm meldet jeden erkannten Dart live an andere Programme und nimmt Befehle entgegen.
+Damit lässt sich DartKamm z. B. an eigene Scoreboards, Stream-Overlays, Smart-Home-Lichter
 oder eigene Online-Plattformen anbinden.
 
 > **Keine Integration in DartCounter oder Darts Scorer 180:** Für beide Apps wurde keine
@@ -13,9 +13,9 @@ oder eigene Online-Plattformen anbinden.
 
 | Weg | Richtung | Einrichtung |
 |---|---|---|
-| **WebSocket** | Ereignisse raus, Befehle rein | In der App unter *Schnittstelle → WebSocket-URL* (z. B. die [Bridge](../bridge/server.js): `wss://<pc>:8787/ws`). DartCam verbindet sich als `role=scorer`. |
+| **WebSocket** | Ereignisse raus, Befehle rein | In der App unter *Schnittstelle → WebSocket-URL* (z. B. die [Bridge](../bridge/server.js): `wss://<pc>:8787/ws`). DartKamm verbindet sich als `role=scorer`. |
 | **Webhook** | nur raus | *Schnittstelle → Webhook-URL*. Jedes Ereignis wird als HTTP-POST geschickt (Body = JSON, Content-Type `text/plain`, damit kein CORS-Preflight nötig ist). |
-| **postMessage / BroadcastChannel** | beides | Wenn DartCam in einer anderen Web-App eingebettet (iframe) oder per `window.open` geöffnet ist. Kanalname `dartcam`. Befehle brauchen das Feld `"dartcam": true`. |
+| **postMessage / BroadcastChannel** | beides | Wenn DartKamm in einer anderen Web-App eingebettet (iframe) oder per `window.open` geöffnet ist. Kanalname `dartcam`. Befehle brauchen das Feld `"dartcam": true`. |
 | **Bridge-REST/SSE** | beides | `GET /api/state`, `GET /api/throws`, `GET /api/events` (Server-Sent Events), `POST /api/command` |
 
 > **Hinweis HTTPS:** Safari auf iPad/iPhone erlaubt aus einer `https://`-Seite nur `wss://`-Verbindungen.
@@ -40,7 +40,7 @@ oder eigene Online-Plattformen anbinden.
 
 | Feld | Bedeutung |
 |---|---|
-| `eventId` | weltweit eindeutig (UUID). **Empfänger müssen bereits gesehene IDs verwerfen** – nach einem Verbindungsabbruch sendet DartCam alle zwischengespeicherten Ereignisse erneut (bis zu 500). |
+| `eventId` | weltweit eindeutig (UUID). **Empfänger müssen bereits gesehene IDs verwerfen** – nach einem Verbindungsabbruch sendet DartKamm alle zwischengespeicherten Ereignisse erneut (bis zu 500). |
 | `seq` | pro Gerät fortlaufend; Lücken zeigen verlorene Ereignisse, Sortierung bei verspäteter Zustellung |
 | `ts` | Zeitstempel des sendenden Geräts (ISO 8601) |
 | `matchId` | eindeutige ID des laufenden Spiels (bei Online-Spielen auf beiden Geräten gleich) |
@@ -89,8 +89,8 @@ oder eigene Online-Plattformen anbinden.
 
 * `coordinates`: Millimeter auf der Scheibe (Mittelpunkt 0/0, x nach rechts, y nach unten, 20 oben).
 * `confidence`: 0–1, Formqualität der Erkennung. `errMm`: geschätzte Messunsicherheit der Spitze.
-* `uncertain`/`reasons`/`candidates`: Ist sich DartCam nicht sicher (z. B. `"nahe am Draht"`, `"Kameras uneinig"`,
-  `"abgeprallt?"`, `"Kamera verschoben"`), wird **kein Wert** gemeldet (`segment: null`) – DartCam rät nie.
+* `uncertain`/`reasons`/`candidates`: Ist sich DartKamm nicht sicher (z. B. `"nahe am Draht"`, `"Kameras uneinig"`,
+  `"abgeprallt?"`, `"Kamera verschoben"`), wird **kein Wert** gemeldet (`segment: null`) – DartKamm rät nie.
   `candidates` sind nur Vorschläge für die Anzeige, keine Wertung.
 * **Endgültig sind nur `dart_confirmed` und `turn_completed`.** `dart_detected` ist vorläufig (Korrekturzeit).
 * `method`: `single` (1 Kamera), `average` (2 Kameras einig), `intersection` (Schnitt der Dart-Achsen), `best` (Kameras uneinig).
@@ -118,10 +118,10 @@ oder eigene Online-Plattformen anbinden.
 }
 ```
 
-`mode` ist `local`, `online` oder `detect` (*Nur Erkennung*: DartCam führt kein eigenes Spiel,
+`mode` ist `local`, `online` oder `detect` (*Nur Erkennung*: DartKamm führt kein eigenes Spiel,
 sondern leitet nur Würfe weiter).
 
-## Befehle (an DartCam)
+## Befehle (an DartKamm)
 
 Per WebSocket als JSON-Nachricht, per Bridge als `POST /api/command`:
 
@@ -184,5 +184,5 @@ while True:
   Seiten oder Seiten, deren Nutzungsbedingungen automatisierte Eingaben erlauben** – es ist keine
   offizielle Integration einer Dart-App.
 * **DartCounter, Darts Scorer 180 und andere native Apps:** Keine offizielle Schnittstelle gefunden
-  (Stand 28.11.2026). DartCam überträgt dorthin nichts. Für Online-Spiele den eingebauten
+  (Stand 28.11.2026). DartKamm überträgt dorthin nichts. Für Online-Spiele den eingebauten
   Online-Modus nutzen.

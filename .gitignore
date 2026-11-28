@@ -2,3 +2,5 @@ node_modules/
 bridge/node_modules/
 *.pem
 .DS_Store
+.netlify
+dist/

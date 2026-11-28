@@ -1,13 +1,13 @@
 // ==UserScript==
-// @name         DartCam → Web-Dart-App
+// @name         DartKamm → Web-Dart-App
 // @namespace    dartcam
 // @version      1.0
-// @description  Trägt die von DartCam erkannten Aufnahmen automatisch in das Score-Eingabefeld einer Web-Dart-App ein.
+// @description  Trägt die von DartKamm erkannten Aufnahmen automatisch in das Score-Eingabefeld einer Web-Dart-App ein.
 // @match        *://*/*
 // @grant        none
 // ==/UserScript==
 //
-// Funktionsweise: verbindet sich mit der DartCam-Bridge (WebSocket) und tippt nach jeder
+// Funktionsweise: verbindet sich mit der DartKamm-Bridge (WebSocket) und tippt nach jeder
 // abgeschlossenen Aufnahme die Punktzahl in das Eingabefeld und bestätigt mit Enter.
 //
 // Anpassen: @match auf die gewünschte Seite einschränken und INPUT_SELECTOR auf das
@@ -29,7 +29,7 @@
   let ws;
   const badge = document.createElement('div');
   badge.style.cssText = 'position:fixed;right:8px;bottom:8px;z-index:2147483647;padding:4px 10px;border-radius:12px;font:12px system-ui;background:#333;color:#fff;opacity:.85';
-  badge.textContent = 'DartCam: …';
+  badge.textContent = 'DartKamm: …';
   document.documentElement.appendChild(badge);
 
   function setValue(input, value) {
@@ -49,15 +49,15 @@
 
   function enter(value) {
     const input = document.querySelector(INPUT_SELECTOR);
-    if (!input) { badge.textContent = 'DartCam: Eingabefeld nicht gefunden'; return; }
+    if (!input) { badge.textContent = 'DartKamm: Eingabefeld nicht gefunden'; return; }
     setValue(input, value);
-    badge.textContent = `DartCam: ${value} eingetragen`;
+    badge.textContent = `DartKamm: ${value} eingetragen`;
   }
 
   function connect() {
     ws = new WebSocket(BRIDGE_URL);
-    ws.onopen = () => { badge.textContent = 'DartCam: verbunden'; badge.style.background = '#1e8f4e'; };
-    ws.onclose = () => { badge.textContent = 'DartCam: getrennt'; badge.style.background = '#a33'; setTimeout(connect, 3000); };
+    ws.onopen = () => { badge.textContent = 'DartKamm: verbunden'; badge.style.background = '#1e8f4e'; };
+    ws.onclose = () => { badge.textContent = 'DartKamm: getrennt'; badge.style.background = '#a33'; setTimeout(connect, 3000); };
     ws.onmessage = (e) => {
       let msg;
       try { msg = JSON.parse(e.data); } catch { return; }

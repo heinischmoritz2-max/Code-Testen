@@ -1,0 +1,22 @@
+# Hosting der DartKamm-Web-App (statische Dateien, kein Build-Server nötig)
+[build]
+  command = "node scripts/build-web.mjs"
+  publish = "dist"
+
+# Kamera und Mikrofon nur für diese Seite erlauben; Service Worker immer frisch laden
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Permissions-Policy = "camera=(self), microphone=()"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Content-Type = "application/manifest+json"

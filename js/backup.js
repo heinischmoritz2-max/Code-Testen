@@ -1,4 +1,4 @@
-// Datensicherung: alle DartCam-Daten (Spieler, Statistik, Verlauf, Kalibrierungen, Einstellungen,
+// Datensicherung: alle DartKamm-Daten (Spieler, Statistik, Verlauf, Kalibrierungen, Einstellungen,
 // Messdaten) als eine Datei exportieren und wieder einspielen – ersetzen oder zusammenführen.
 
 export const BACKUP_FORMAT = 'dartcam-backup-v1';
@@ -7,15 +7,15 @@ const DEVICE_KEYS = new Set(['deviceId']);
 
 /** @param {Record<string, any>} data alle Einträge (Schlüssel ohne Präfix „dartcam.“, Werte bereits geparst) */
 export function createBackup(data, meta = {}) {
-  return { format: BACKUP_FORMAT, app: 'DartCam', createdAt: new Date().toISOString(), ...meta, data };
+  return { format: BACKUP_FORMAT, app: 'DartKamm', createdAt: new Date().toISOString(), ...meta, data };
 }
 
 /** Datei prüfen und Inhalt zusammenfassen. Wirft bei ungültigen Dateien eine verständliche Meldung. */
 export function parseBackup(text) {
   let b;
-  try { b = JSON.parse(text); } catch { throw new Error('Die Datei ist keine gültige DartCam-Sicherung (kein JSON).'); }
+  try { b = JSON.parse(text); } catch { throw new Error('Die Datei ist keine gültige DartKamm-Sicherung (kein JSON).'); }
   if (!b || b.format !== BACKUP_FORMAT || typeof b.data !== 'object' || !b.data) {
-    throw new Error('Die Datei ist keine DartCam-Sicherung.');
+    throw new Error('Die Datei ist keine DartKamm-Sicherung.');
   }
   return { backup: b, summary: summarize(b.data) };
 }

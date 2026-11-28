@@ -1,4 +1,4 @@
-# DartCam – Machbarkeit, Integrationen, Architektur, Risiken, MVP und Plan
+# DartKamm – Machbarkeit, Integrationen, Architektur, Risiken, MVP und Plan
 
 Stand: 28.11.2026. Grundlage ist der Master-Prompt („AI-powered automatic steel-dart scoring system“).
 Fakten, Annahmen und Empfehlungen sind jeweils gekennzeichnet:
@@ -93,7 +93,7 @@ markiert. Vor einer Produktentscheidung sollte eine schriftliche Anfrage an beid
 | Gegner braucht meine App? | Für eine DartCounter-Integration **nicht anwendbar**, solange es keine Schnittstelle gibt |
 | Erlaubnis nötig? | Ja – eine Integration wäre nur über eine **Partnerschaft mit DartCounter** legitim |
 | Technische Grenzen | Integration ist herstellerseitig in der App gebaut (Omni). Es gibt eine Funktion „Externe Kamera“ (darts.camera im Browser eines Zweitgeräts) – laut Beschreibung zum **Streamen** des Boards, nicht zum automatischen Zählen. Die Feedback-Seite enthält Nutzerwünsche zu Kamera-Autoscoring (Autodarts) – das ist **keine** Ankündigung. |
-| Empfohlene Methode | **[Empfehlung]** Partnerschaftsanfrage an DartCounter stellen. Bis dahin **keine** Automatisierung (kein Reverse-Engineering, keine UI-Automatisierung). DartCam nutzt den eigenen Online-Modus. |
+| Empfohlene Methode | **[Empfehlung]** Partnerschaftsanfrage an DartCounter stellen. Bis dahin **keine** Automatisierung (kein Reverse-Engineering, keine UI-Automatisierung). DartKamm nutzt den eigenen Online-Modus. |
 
 ### B. Darts Scorer 180
 
@@ -115,7 +115,7 @@ markiert. Vor einer Produktentscheidung sollte eine schriftliche Anfrage an beid
 * Über DartCounter/Darts Scorer 180 ist das **derzeit nicht legitim erreichbar**, weil keine
   offizielle Schnittstelle gefunden wurde.
 * **Erreichbar über die eigene Plattform:** Der Gegner öffnet einen **Link im Browser** – die
-  DartCam-Web-App läuft ohne Installation. Er braucht dort keine Kamera: Er kann manuell zählen
+  DartKamm-Web-App läuft ohne Installation. Er braucht dort keine Kamera: Er kann manuell zählen
   (Tastenfeld) und sieht das Live-Video. Siehe Architektur.
 * Das bisher mitgelieferte **Userscript** für Web-Dart-Seiten ist eine generische Hilfe für eigene
   oder ausdrücklich erlaubte Seiten. **Es darf nicht für Plattformen verwendet werden, deren
@@ -218,7 +218,7 @@ Der Spielkern (`js/game.js`) kennt keine externe App. Adapter hängen nur am Ere
 * **Grenze:** Kamera-Erkennung **kann Betrug nicht verhindern** (Kamera umdrehen, Video manipulieren,
   manuelle Korrektur). Für **Freizeit- und Privatspiele** reicht das; für **Ranglisten** wären
   zusätzlich serverseitige Plausibilitätsprüfungen und Videoaufzeichnung nötig; für **Turniere**
-  ein unabhängiges Kalibrier-/Messprotokoll und Aufsicht. DartCam ist **nicht turniertauglich**.
+  ein unabhängiges Kalibrier-/Messprotokoll und Aufsicht. DartKamm ist **nicht turniertauglich**.
 
 ### Datenschutz (Abschnitt 17)
 
@@ -255,7 +255,7 @@ Der Spielkern (`js/game.js`) kennt keine externe App. Adapter hängen nur am Ere
 
 * **Hardware:** Sisal-Steeldartscheibe, 3 Steeldarts, iPad (Rückkamera), optional iPhone,
   zwei Halterungen/Stative, gleichmäßiges Licht (LED-Ring empfohlen).
-* **Software:** DartCam-Web-App (diese), Safari, HTTPS-Hosting.
+* **Software:** DartKamm-Web-App (diese), Safari, HTTPS-Hosting.
 * **Funktionen:** 1 Kamera, Kalibrierung, Erkennung, Spitzenverfeinerung, Feldberechnung,
   Unsicherheitsmarkierung, manuelle Korrektur, 501, **Messmodus mit Export**.
 * **Testszenarien** (Details in [TESTPLAN.md](TESTPLAN.md)): T20, D20, Bull, 25, Darts an Drähten,

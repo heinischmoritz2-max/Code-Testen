@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// DartCam Bridge – verteilt die Ereignisse der DartCam-App an andere Programme.
+// DartKamm Bridge – verteilt die Ereignisse der DartKamm-App an andere Programme.
 //
-//   WebSocket  /ws?role=scorer   ← die DartCam-App (Hauptgerät) verbindet sich hierher
+//   WebSocket  /ws?role=scorer   ← die DartKamm-App (Hauptgerät) verbindet sich hierher
 //   WebSocket  /ws?role=client   ← andere Apps / Overlays / Skripte empfangen Ereignisse und senden Befehle
 //   GET        /api/state        aktueller Spielstand
 //   GET        /api/throws       letzte Würfe
 //   GET        /api/events       Server-Sent Events (Live-Stream für einfache Clients)
-//   POST       /api/command      Befehl an DartCam, z. B. {"cmd":"next"}
+//   POST       /api/command      Befehl an DartKamm, z. B. {"cmd":"next"}
 //   POST       /webhook          Empfang für die Webhook-Funktion der App
 //   GET        /userscript.user.js  Browser-Userscript zum Eintragen in Web-Dart-Apps
-//   GET        /app/…            (optional, --serve-app) liefert die DartCam-App selbst aus
+//   GET        /app/…            (optional, --serve-app) liefert die DartKamm-App selbst aus
 //
 // Umgebungsvariablen: PORT (Standard 8787), DARTCAM_TOKEN, TLS_CERT, TLS_KEY
 
@@ -126,7 +126,7 @@ async function onRequest(req, res) {
 
   if (url.pathname === '/' && !SERVE_APP) {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-    return res.end(`DartCam Bridge läuft.\nWebSocket: /ws   REST: /api/state, /api/throws, /api/events, /api/command\nVerbundene Scorer: ${[...wss.clients].filter((c) => c.role === 'scorer').length}\n`);
+    return res.end(`DartKamm Bridge läuft.\nWebSocket: /ws   REST: /api/state, /api/throws, /api/events, /api/command\nVerbundene Scorer: ${[...wss.clients].filter((c) => c.role === 'scorer').length}\n`);
   }
   if (url.pathname === '/userscript.user.js') return serveFile(res, path.join(here, 'userscript.user.js'));
   if (SERVE_APP && (url.pathname === '/' || url.pathname.startsWith('/app'))) {
@@ -188,7 +188,7 @@ server.on('upgrade', (req, socket, head) => {
   }
   wss.handleUpgrade(req, socket, head, (ws) => {
     ws.role = url.searchParams.get('role') === 'scorer' ? 'scorer' : 'client';
-    log(`${ws.role === 'scorer' ? 'DartCam' : 'Client'} verbunden (${req.socket.remoteAddress})`);
+    log(`${ws.role === 'scorer' ? 'DartKamm' : 'Client'} verbunden (${req.socket.remoteAddress})`);
     if (ws.role === 'client' && lastState) ws.send(JSON.stringify({ dartcam: true, v: 2, type: 'score_updated', ts: new Date().toISOString(), payload: lastState }));
     ws.on('message', (raw) => {
       let msg;
@@ -196,13 +196,13 @@ server.on('upgrade', (req, socket, head) => {
       if (ws.role === 'scorer') handleEvent(msg, ws);
       else if (typeof msg.cmd === 'string') sendCommand(msg);
     });
-    ws.on('close', () => log(`${ws.role === 'scorer' ? 'DartCam' : 'Client'} getrennt`));
+    ws.on('close', () => log(`${ws.role === 'scorer' ? 'DartKamm' : 'Client'} getrennt`));
   });
 });
 
 server.listen(PORT, () => {
   const proto = tls ? 'https' : 'http';
-  log(`DartCam Bridge auf ${proto}://0.0.0.0:${PORT}  (WebSocket: ${tls ? 'wss' : 'ws'}://<IP>:${PORT}/ws)`);
+  log(`DartKamm Bridge auf ${proto}://0.0.0.0:${PORT}  (WebSocket: ${tls ? 'wss' : 'ws'}://<IP>:${PORT}/ws)`);
   if (TOKEN) log('Token-Schutz aktiv');
   if (SERVE_APP) log(`App: ${proto}://<IP>:${PORT}/app/`);
 });

@@ -1,10 +1,10 @@
 // Offene Schnittstelle für andere Dart-Apps. Protokoll: siehe docs/API.md
 //
 // Transportwege:
-//  • WebSocket  – die App verbindet sich als Client zu einer URL (z. B. der DartCam-Bridge
+//  • WebSocket  – die App verbindet sich als Client zu einer URL (z. B. der DartKamm-Bridge
 //                 oder einem eigenen Server). Ereignisse raus, Befehle rein.
 //  • Webhook    – jedes Ereignis wird per HTTP-POST (JSON als text/plain) verschickt.
-//  • postMessage/BroadcastChannel – wenn DartCam in eine andere Web-App eingebettet ist.
+//  • postMessage/BroadcastChannel – wenn DartKamm in eine andere Web-App eingebettet ist.
 
 export const PROTOCOL_VERSION = 2;
 
@@ -69,7 +69,7 @@ export class ExternalApi {
       const restored = this.wasConnected;
       this.wasConnected = true;
       this.onStatus('verbunden');
-      this.send('hello', { app: 'DartCam', protocol: PROTOCOL_VERSION });
+      this.send('hello', { app: 'DartKamm', protocol: PROTOCOL_VERSION });
       if (restored) this.send('connection_restored', { component: 'api' });
       // Nachsenden: Empfänger erkennen Duplikate an der eventId
       const pending = this.outbox.splice(0);

@@ -1,4 +1,4 @@
-// DartCam – App-Steuerung (Hauptgerät, Zusatzkamera, Online, Schnittstelle)
+// DartKamm – App-Steuerung (Hauptgerät, Zusatzkamera, Online, Schnittstelle)
 
 import { scoreAt, seg, parseSegment, centerOf, CALIBRATION_TARGETS } from './board.js';
 import { computeHomography, invertHomography, applyHomography } from './homography.js';
@@ -952,7 +952,7 @@ const master = {
     const blob = new Blob([this.measure.exportJSON()], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `dartcam-messung-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
+    a.download = `dartkamm-messung-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -2215,7 +2215,7 @@ function saveBackup() {
   const blob = new Blob([JSON.stringify(createBackup(readAllData()), null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `dartcam-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `dartkamm-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);

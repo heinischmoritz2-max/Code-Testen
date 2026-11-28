@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-  <title>DartCam – Punkte zählen per Kamera</title>
+  <title>DartKamm – Punkte zählen per Kamera</title>
   <meta name="theme-color" content="#0f1115">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="DartCam">
+  <meta name="apple-mobile-web-app-title" content="DartKamm">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -21,7 +21,7 @@
   <!-- ===================== Startbildschirm ===================== -->
   <section id="view-home" class="view active">
     <div class="home">
-      <div class="logo"><span class="logo-mark">◎</span> DartCam</div>
+      <div class="logo"><span class="logo-mark">◎</span> DartKamm</div>
       <p class="muted">Automatisches Punktezählen mit den Kameras von iPad und iPhone – lokal, gegen Freunde oder online gegen Fremde.</p>
       <div class="home-cards">
         <button class="card-btn" data-go="master">
@@ -44,7 +44,7 @@
   <section id="view-master" class="view">
     <header class="topbar">
       <button class="icon-btn" data-go="home" aria-label="Zurück">‹</button>
-      <div class="title">DartCam</div>
+      <div class="title">DartKamm</div>
       <div class="chips">
         <span class="chip" id="chip-cams">📷 0</span>
         <span class="chip" id="chip-online" hidden>🌐</span>
@@ -147,7 +147,7 @@
           <div class="pairing">
             <div>
               <strong>Zusatzkamera koppeln</strong>
-              <p class="muted small">Auf dem iPhone DartCam öffnen → „Zusatzkamera“ → Code eingeben, oder QR-Code mit der iPhone-Kamera scannen.</p>
+              <p class="muted small">Auf dem iPhone DartKamm öffnen → „Zusatzkamera“ → Code eingeben, oder QR-Code mit der iPhone-Kamera scannen.</p>
               <div class="code" id="pair-code">…</div>
             </div>
             <div class="qr" id="pair-qr"></div>
@@ -392,7 +392,7 @@
     <form method="dialog">
       <h3>Sicherung laden</h3>
       <div id="restore-summary" class="small"></div>
-      <p class="muted small"><b>Zusammenführen</b>: Vorhandenes bleibt, Neues aus der Sicherung kommt dazu.<br><b>Ersetzen</b>: Alle DartCam-Daten auf diesem Gerät werden durch die Sicherung ersetzt.</p>
+      <p class="muted small"><b>Zusammenführen</b>: Vorhandenes bleibt, Neues aus der Sicherung kommt dazu.<br><b>Ersetzen</b>: Alle DartKamm-Daten auf diesem Gerät werden durch die Sicherung ersetzt.</p>
       <div class="row end wrap">
         <button class="btn ghost" value="cancel">Abbrechen</button>
         <button class="btn" value="replace">Ersetzen</button>

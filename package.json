@@ -6,7 +6,8 @@
   "private": true,
   "scripts": {
     "test": "node --test test/*.test.js",
-    "start": "npx --yes http-server -p 8080 -c-1 ."
+    "start": "npx --yes http-server -p 8080 -c-1 .",
+    "build:web": "node scripts/build-web.mjs"
   },
   "license": "MIT"
 }

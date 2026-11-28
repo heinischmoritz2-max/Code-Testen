@@ -32,7 +32,7 @@ test('Sicherung erstellen und prüfen', () => {
   assert.equal(summary.calibrations, 2);
   assert.equal(summary.measureRecords, 2);
   assert.throws(() => parseBackup('kein json'), /kein JSON/);
-  assert.throws(() => parseBackup('{"format":"x"}'), /keine DartCam-Sicherung/);
+  assert.throws(() => parseBackup('{"format":"x"}'), /keine DartKamm-Sicherung/);
 });
 
 test('Zusammenführen verliert nichts', () => {

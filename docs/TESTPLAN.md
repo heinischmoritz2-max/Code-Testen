@@ -1,6 +1,6 @@
 # Testplan: Messung an der echten Scheibe
 
-Bisher wurde DartCam nur mit **synthetischen Bildern** getestet (gerenderte Scheibe, gezeichnete
+Bisher wurde DartKamm nur mit **synthetischen Bildern** getestet (gerenderte Scheibe, gezeichnete
 Darts). Ob die Erkennung mit echten Steeldarts, echter Sisalscheibe und echtem Licht genau genug
 ist, zeigt erst diese Messung. Sie entscheidet auch, ob die Kamera-Komponente nativ (Swift)
 gebaut werden muss (siehe [MACHBARKEIT.md](MACHBARKEIT.md), Aufgabe 3).

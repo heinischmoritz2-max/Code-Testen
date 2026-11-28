@@ -124,7 +124,7 @@ export class MeasureLog {
 
   exportJSON() {
     return JSON.stringify({
-      app: 'DartCam', format: 'messprotokoll-v1', exportedAt: new Date().toISOString(),
+      app: 'DartKamm', format: 'messprotokoll-v1', exportedAt: new Date().toISOString(),
       userAgent: globalThis.navigator?.userAgent || '', stats: this.stats(), records: this.records,
     }, null, 2);
   }

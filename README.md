@@ -1,10 +1,10 @@
-# 🎯 DartCam
+# 🎯 DartKamm
 
 Automatisches Punktezählen beim Steeldart mit den Kameras von **iPad und iPhone** –
 für Spiele zu Hause, gegen Freunde online und gegen Fremde im Schnellspiel.
 Mit offener **Schnittstelle**, um andere Dart-Apps, Overlays oder eigene Programme live anzubinden.
 
-DartCam ist eine Web-App (PWA): keine Installation aus dem App Store nötig, sie läuft in Safari
+DartKamm ist eine Web-App (PWA): keine Installation aus dem App Store nötig, sie läuft in Safari
 und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet werden.
 
 📄 **Analyse & Planung:** [Machbarkeit, Integrationen, Architektur, Risiken, MVP](docs/MACHBARKEIT.md) ·
@@ -49,7 +49,7 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
   dazu die Gruppierung ums Bull und die häufigsten Felder. Aufrufbar im Spiel (🎯 Heatmap, nur dieses
   Spiel) und im Spielerprofil (alle bzw. letzte 100/300 Darts). Korrekturen und Rückgängig werden
   berücksichtigt.
-* **Datensicherung** (⚙︎ oder 👥): Alle DartCam-Daten – Spieler, Statistik, Heatmaps, Verlauf,
+* **Datensicherung** (⚙︎ oder 👥): Alle DartKamm-Daten – Spieler, Statistik, Heatmaps, Verlauf,
   Kalibrierungen, Einstellungen, Messprotokoll – als Datei speichern und wieder laden. Beim Laden:
   **Zusammenführen** (Vorhandenes bleibt, Neues kommt dazu; Namensdoppel werden als „… (Import)“
   übernommen) oder **Ersetzen**. Die Geräte-ID wird nie überschrieben.
@@ -96,9 +96,13 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
   (REST, Server-Sent Events). Ereignisse mit eindeutiger ID (keine Doppelzählung), Nachsenden nach
   Verbindungsabbruch. Modus *Nur Erkennung* leitet Würfe nur weiter. → [API-Dokumentation](docs/API.md)
 * **DartCounter / Darts Scorer 180:** Für beide wurde **keine offizielle Schnittstelle** gefunden;
-  DartCam überträgt dorthin nichts (Begründung und Quellen in [MACHBARKEIT.md](docs/MACHBARKEIT.md)).
+  DartKamm überträgt dorthin nichts (Begründung und Quellen in [MACHBARKEIT.md](docs/MACHBARKEIT.md)).
 
 ## 1. App bereitstellen (HTTPS ist Pflicht)
+
+**Live-Version: https://dartkamm.netlify.app** – auf iPad und iPhone in Safari öffnen, dann
+*Teilen → Zum Home-Bildschirm*. Neu veröffentlichen: `npm run build:web` erstellt den Ordner `dist/`,
+`netlify.toml` enthält die Hosting-Einstellungen.
 
 Safari gibt die Kamera nur auf `https://`-Seiten frei. Möglichkeiten:
 
@@ -157,7 +161,7 @@ Die Kalibrierung wird pro Gerät gespeichert. Nur wenn ein Gerät verschoben wur
 Tab **Online**: Namen eintragen, dann
 
 * *Privates Spiel erstellen* → Code an den Gegner schicken, er gibt ihn bei *Beitreten* ein, oder
-* *Schnellspiel gegen Fremde* → DartCam sucht automatisch einen wartenden Spieler mit gleichem Modus.
+* *Schnellspiel gegen Fremde* → DartKamm sucht automatisch einen wartenden Spieler mit gleichem Modus.
 
 Jede Seite zählt ihre eigenen Würfe mit der eigenen Kamera; der Spielstand wird synchronisiert,
 und das Kamerabild wird live zum Gegner übertragen, damit beide die Würfe sehen. Gespielt wird
@@ -188,7 +192,7 @@ npm install
 npm start                      # http/ws auf Port 8787
 ```
 
-In DartCam unter *Schnittstelle → WebSocket-URL* die Adresse der Bridge eintragen.
+In DartKamm unter *Schnittstelle → WebSocket-URL* die Adresse der Bridge eintragen.
 Andere Programme bekommen die Würfe dann über `ws://<pc>:8787/ws?role=client`,
 `http://<pc>:8787/api/events` (SSE) oder `GET /api/state` – Details in der [API-Dokumentation](docs/API.md).
 

@@ -1,6 +1,6 @@
 {
-  "name": "DartCam – Dart-Punkte per Kamera",
-  "short_name": "DartCam",
+  "name": "DartKamm – Dart-Punkte per Kamera",
+  "short_name": "DartKamm",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
