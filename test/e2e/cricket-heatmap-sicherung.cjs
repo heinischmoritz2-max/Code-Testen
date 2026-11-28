@@ -19,7 +19,12 @@ const { chromium } = require('playwright');
   console.log('Kopf:', await p.textContent('#leg-label'), '|', await p.textContent('#checkout'));
   const box = await p.locator('#board svg').boundingBox();
   const SEG = [20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
-  const tapAt = (x, y) => p.mouse.click(box.x + box.width * (x + 205) / 410, box.y + box.height * (y + 205) / 410);
+  const tapAt = async (x, y) => {
+    // Position jedes Mal neu bestimmen – Klicks auf Knöpfe scrollen die Seite
+    await p.locator('#board svg').scrollIntoViewIfNeeded();
+    const bb = await p.locator('#board svg').boundingBox();
+    await p.mouse.click(bb.x + bb.width * (x + 205) / 410, bb.y + bb.height * (y + 205) / 410);
+  };
   const tapTriple = (n, jx = 0, jy = 0) => { const a = SEG.indexOf(n) * 18 * Math.PI / 180; return tapAt(Math.sin(a) * 103 + jx, -Math.cos(a) * 103 + jy); };
   // Moritz: T20, T20 (60 Punkte), S20 – mit leichter Streuung links unten
   await tapTriple(20, -3, 2); await tapTriple(20, -4, 3);
