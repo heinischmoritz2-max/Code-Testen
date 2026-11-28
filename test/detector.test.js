@@ -189,3 +189,24 @@ test('Verdeckte Spitze wird erkannt und bekommt große Unsicherheit', () => {
   assert.equal(r.tipHidden, true);
   assert.ok(r.errPx > 6);
 });
+
+test('Langsamer Lichtwechsel (Schatten wandert) verschluckt keinen Dart', () => {
+  const det = new DartDetector(W, H);
+  const base = background(11);
+  feed(det, base);
+  // über 20 s (300 Bilder) wird ein Bereich langsam um 60 Grauwerte dunkler – ohne sichtbare Bewegung
+  let img = base;
+  for (let k = 1; k <= 300; k++) {
+    img = base.slice();
+    for (let y = 10; y < 70; y++) for (let x = 90; x < 150; x++) img[y * W + x] = Math.max(0, img[y * W + x] - Math.round((60 * k) / 300));
+    const ev = feed(det, img, 1);
+    assert.ok(!ev.some((e) => e.type === 'dart'), `Kein Phantom-Dart bei Bild ${k}`);
+  }
+  // jetzt ein echter Dart
+  const withDart = img.slice();
+  drawDart(withDart, { x: 40, y: 80 }, { x: 15, y: 105 });
+  feed(det, brighten(withDart, 40), 1);
+  const ev = feed(det, withDart).filter((e) => e.type === 'dart');
+  assert.equal(ev.length, 1, 'Dart wird erkannt');
+  assert.ok(Math.hypot(ev[0].tip.x * W - 40, ev[0].tip.y * H - 80) < 3);
+});

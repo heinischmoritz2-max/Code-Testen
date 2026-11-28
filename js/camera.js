@@ -67,10 +67,19 @@ export class CameraNode {
       throw new Error('Kamera nicht verfügbar. Die App muss über HTTPS geöffnet werden (Safari).');
     }
     this.stop();
-    const video = deviceId
-      ? { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
-      : { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } };
-    this.stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+    const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+    const fallback = { facingMode: { ideal: 'environment' }, ...size };
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId }, ...size } : fallback, audio: false });
+    } catch (err) {
+      // gespeicherte Kamera gibt es nicht mehr (anderes Gerät, neue Kennung) → Standardkamera
+      if (!deviceId || !['OverconstrainedError', 'NotFoundError'].includes(err?.name)) throw err;
+      this.stream = await navigator.mediaDevices.getUserMedia({ video: fallback, audio: false });
+      this.usedFallback = true;
+    }
+    const track = this.stream.getVideoTracks()[0];
+    // iOS beendet die Kamera z. B. beim App-Wechsel – dann neu starten (siehe App)
+    track?.addEventListener('ended', () => { if (this.running) this.onEvent({ type: 'ended', camId: this.camId }); });
     this.video.srcObject = this.stream;
     this.video.setAttribute('playsinline', '');
     this.video.muted = true;
@@ -82,7 +91,29 @@ export class CameraNode {
     this.setupAnalysis();
     this.running = true;
     this.loop();
+    // Bildgröße ändert sich → Analyse neu aufsetzen. Anderes Seitenverhältnis (Gerät gedreht)
+    // heißt: Kalibrierung passt nicht mehr. Nur andere Auflösung: Kalibrierung bleibt gültig.
+    this.video.onresize = () => {
+      const nw = this.video.videoWidth, nh = this.video.videoHeight;
+      if (!this.running || !nw || (nw === this.vw && nh === this.vh)) return;
+      const rotated = Math.abs(nw / nh - this.vw / this.vh) > 0.02;
+      const calibRef = this.detector?.calibRef;
+      this.setupAnalysis();
+      if (!this.H) return;
+      if (rotated) {
+        this.moved = true;
+        this.onEvent({ type: 'moved', camId: this.camId, pixels: 0, reason: 'Bildformat geändert (Gerät gedreht?)' });
+      } else if (calibRef && calibRef.length === this.aw * this.ah) {
+        this.detector.setCalibrationReference(calibRef);
+      }
+    };
     return this.stream;
+  }
+
+  /** Läuft die Kamera wirklich noch? (iOS kann die Spur beim App-Wechsel beenden) */
+  get alive() {
+    const t = this.stream?.getVideoTracks()[0];
+    return !!t && t.readyState === 'live';
   }
 
   stop() {
@@ -114,6 +145,8 @@ export class CameraNode {
   setupAnalysis() {
     const vw = this.video.videoWidth || 1280;
     const vh = this.video.videoHeight || 720;
+    this.vw = vw;
+    this.vh = vh;
     this.aw = ANALYSIS_WIDTH;
     this.ah = Math.round((ANALYSIS_WIDTH * vh) / vw);
     this.canvas.width = this.aw;
@@ -221,11 +254,13 @@ export class CameraNode {
   }
 
   loop() {
+    // Nur eine Analyse-Schleife: ein Neustart (Kamerawechsel) beendet die vorherige
+    const gen = (this.loopGen = (this.loopGen || 0) + 1);
     let frames = 0;
     let t0 = performance.now();
     let last = 0;
     const step = (now) => {
-      if (!this.running) return;
+      if (!this.running || gen !== this.loopGen) return;
       requestAnimationFrame(step);
       if (now - last < 66) return; // ~15 Bilder/s genügen und schonen den Akku
       last = now;

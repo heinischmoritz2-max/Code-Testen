@@ -103,3 +103,14 @@ test('Gezogen während ein Dart unbekannt ist: nach dem Eintragen werten und wei
   assert.deepEqual(types(), ['turn_completed']);
   assert.equal(adv(), 1);
 });
+
+test('„Weiter“-Wunsch springt nie in die nächste Aufnahme über', () => {
+  const { cm, tick, adv } = setup();
+  const unk = view({ key: 'g:1', hasUnknown: true });
+  cm.requestAdvance(unk);                     // gezogen, Dart 2 unbekannt → wartet
+  // Spieler schaltet anders weiter (z. B. Gegner-Sync); neue Aufnahme beginnt
+  const next = view({ key: 'g:2', complete: false, signature: 'S1' });
+  assert.equal(cm.update(next), 'idle', 'kein Countdown für die neue, unvollständige Aufnahme');
+  tick(10000);
+  assert.equal(adv(), 0);
+});

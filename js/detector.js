@@ -13,6 +13,7 @@ export const DEFAULT_OPTIONS = {
   maxDartFraction: 0.06,  // größer = Hand / Lichtwechsel
   stableFrames: 3,        // so viele ruhige Bilder hintereinander, bevor ausgewertet wird
   minComponent: 6,        // kleinere Pixel-Inseln werden als Rauschen verworfen
+  refreshFrames: 45,      // leere, ruhige Scheibe: Vergleichsbild alle ~3 s (bei 15 Bildern/s) nachführen
 };
 
 /** RGBA → Graustufen (Uint8Array). */
@@ -144,6 +145,7 @@ export class DartDetector {
     this.stable = 0;
     this.pending = false;
     this.dartsSinceEmpty = 0;
+    this.idle = 0;
   }
 
   /** Anzahl veränderter Pixel, Helligkeitsverschiebung bereits ausgeglichen. */
@@ -179,8 +181,21 @@ export class DartDetector {
     }
     this.stable++;
     if (this.stable < this.opt.stableFrames) return null;
-    if (!this.pending) return null;
+    if (!this.pending) {
+      // Ruhige, leere Scheibe: langsame Lichtänderungen (Tageslicht, wandernde Schatten) ins
+      // Vergleichsbild übernehmen, solange sie noch klein sind – sonst würden sie später einen
+      // Dart verschlucken oder einen falschen erzeugen.
+      if (this.dartsSinceEmpty === 0 && ++this.idle >= this.opt.refreshFrames) {
+        this.idle = 0;
+        if (this.countDiff(gray, this.ref) < this.minPixels) {
+          this.ref.set(gray);
+          this.empty.set(gray);
+        }
+      }
+      return null;
+    }
     this.pending = false;
+    this.idle = 0;
     return this.evaluate(gray);
   }
 

@@ -32,6 +32,7 @@ export class CommitManager {
     this.committed = new Map();   // Aufnahme-Schlüssel → zuletzt gewertete Signatur
     this.countdown = null;        // {key, signature, deadline, totalMs, paused, timer}
     this.advance = false;         // nach der Wertung zur nächsten Aufnahme wechseln
+    this.advanceKey = null;       // … aber nur für diese Aufnahme
     this.pendingDarts = new Map(); // Dart-Schlüssel → {timer, getPayload}
     this.confirmedDarts = new Set();
   }
@@ -96,6 +97,8 @@ export class CommitManager {
    * @returns {'idle'|'unchanged'|'committed'|'started'|'restarted'|'running'|'cancelled'|'blocked'}
    */
   update(view) {
+    // Ein „Weiter“-Wunsch aus einer anderen Aufnahme darf nie in diese übernommen werden
+    if (this.advance && this.advanceKey !== view.key) this.advance = false;
     if (!view.mine) return 'idle';
     if (this.isCommitted(view)) { this.stopCountdown(view.key); return 'unchanged'; }
     if (view.hasUnknown) {
@@ -112,9 +115,10 @@ export class CommitManager {
   requestAdvance(view) {
     // Darts sind gezogen: merken. Sobald der Spieler den unbekannten Dart eingetragen hat,
     // läuft die Korrekturzeit und danach geht es weiter.
-    if (view.hasUnknown) { this.advance = true; return 'blocked'; }
+    if (view.hasUnknown) { this.advance = true; this.advanceKey = view.key; return 'blocked'; }
     if (this.isCommitted(view)) { this.advance = false; this.onAdvance(); return 'advanced'; }
     this.advance = true;
+    this.advanceKey = view.key;
     if (this.countdown?.key === view.key && this.countdown.signature === view.signature) return 'running';
     return this.startCountdown(view);
   }

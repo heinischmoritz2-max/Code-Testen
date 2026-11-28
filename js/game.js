@@ -133,6 +133,7 @@ export class X01Game {
       return false;
     }
     const old = this.actions[actionIdx];
+    if (old.type !== 'dart') return false; // Summen-Eingabe: nur per Rückgängig änderbar
     const { u, why, unk, g, ...rest } = old;
     const { p, ...noPoint } = rest;
     // Ein angetippter Punkt ersetzt den erkannten; ohne Punkt wird die Feldmitte angezeigt

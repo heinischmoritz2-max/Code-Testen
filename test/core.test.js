@@ -214,3 +214,10 @@ test('Darts auf ein Finish und Checkout-Quote', () => {
   assert.equal(st.checkoutPct, 33.3);
   assert.equal(st.first9, 40);
 });
+
+test('Summen-Aufnahme lässt sich nicht als Einzeldart „korrigieren“', () => {
+  const g = new X01Game({ players: ['A'] });
+  g.total(60);
+  assert.equal(g.correct(0, parseSegment('T20')), false);
+  assert.equal(g.state.players[0].score, 441);
+});
