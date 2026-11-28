@@ -184,7 +184,7 @@ Spiel kommt zurück.
 | Einstellung | Standard | Wirkung |
 |---|---|---|
 | Punkte ansagen | an | Sprachausgabe für jeden Dart und jede Aufnahme |
-| Sprache der Ansagen | Deutsch | Deutsch oder English – betrifft nur die Ansagen |
+| Sprache der Ansagen | English | English oder Deutsch – betrifft nur die Ansagen (Oberfläche bleibt deutsch) |
 | Korrekturzeit vor dem Werten | an, 5 s | Wartezeit bis zur Wertung; aus = sofort werten |
 | Schnitt ansagen | nach jedem Leg | aus / nach jedem Leg / nach jeder Aufnahme |
 | Beim Ziehen fehlende Darts als 0 werten | an | weniger als 3 erkannte Darts beim Ziehen = Rest daneben |

@@ -46,7 +46,8 @@ const store = {
 
 const DEFAULT_SETTINGS = {
   speech: true,
-  speechLang: 'de',     // 'de' | 'en' – nur die Ansagen, die Oberfläche bleibt deutsch
+  speechLang: 'en',     // 'en' | 'de' – nur die Ansagen, die Oberfläche bleibt deutsch
+  speechLangV: 2,       // Stand der Voreinstellung (2 = Englisch)
   commitDelay: true,    // Korrekturfenster vor dem Werten
   avgSpeech: 'leg',     // Schnitt ansagen: 'off' | 'leg' | 'turn'
   commitSeconds: 5,
@@ -60,7 +61,11 @@ const DEFAULT_SETTINGS = {
     participants: [{ name: 'Spieler 1' }, { name: 'Spieler 2' }], starter: 'bull',
   },
 };
-const settings = { ...DEFAULT_SETTINGS, ...store.get('settings', {}) };
+const storedSettings = store.get('settings', {});
+const settings = { ...DEFAULT_SETTINGS, ...storedSettings };
+// Ansagen sind jetzt standardmäßig Englisch – einmalig auch auf Geräten mit älteren Einstellungen.
+// Wer danach in den Einstellungen Deutsch wählt, behält Deutsch.
+if (storedSettings.speechLangV !== 2) { settings.speechLang = 'en'; settings.speechLangV = 2; }
 settings.game = { ...DEFAULT_SETTINGS.game, ...settings.game };
 if (!settings.game.participants) settings.game.participants = settings.game.players.map((name) => ({ name }));
 const saveSettings = () => store.set('settings', settings);
