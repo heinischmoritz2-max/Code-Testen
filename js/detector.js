@@ -190,6 +190,7 @@ export class DartDetector {
         if (this.countDiff(gray, this.ref) < this.minPixels) {
           this.ref.set(gray);
           this.empty.set(gray);
+          return { type: 'refreshed' }; // Kamera führt ihr Referenzbild in voller Auflösung mit
         }
       }
       return null;

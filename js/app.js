@@ -675,7 +675,7 @@ const master = {
     if (!this.measure.active) return;
     if (meta.source === 'camera') {
       const predicted = d.unknown && d.point ? scoreAt(d.point.x, d.point.y) : d;
-      this.measure.detection(d.rid, { segment: predicted, point: d.point, cams: meta.cams, method: meta.method, refined: meta.refined, confidence: meta.confidence, errMm: meta.errMm, uncertain: !!meta.unknown, reasons: meta.reasons, latencyMs: meta.latencyMs });
+      this.measure.detection(d.rid, { segment: predicted, point: d.point, cams: meta.cams, setup: this.activeCamCount(), method: meta.method, refined: meta.refined, confidence: meta.confidence, errMm: meta.errMm, uncertain: !!meta.unknown, reasons: meta.reasons, latencyMs: meta.latencyMs });
     } else if (meta.source === 'manual' && this.activeCamCount() > 0) {
       this.measure.missed(d.rid, d, d.point, this.activeCamCount());
     }
@@ -2400,7 +2400,8 @@ async function loadBackup(file) {
     <ul><li>${s.players} Spieler${s.players ? ` (${s.playerNames.map(escapeHtml).join(', ')})` : ''}</li>
     <li>${s.matches} Spiele im Verlauf, ${s.throws} Darts mit Position</li>
     <li>${s.calibrations} Kamera-Kalibrierung(en)${s.hasSettings ? ', Einstellungen' : ''}</li>
-    <li>${s.measureRecords} Einträge im Messprotokoll</li></ul>`;
+    <li>${s.measureRecords} Einträge im Messprotokoll</li></ul>
+    ${s.skipped ? `<p class="small">⚠️ ${s.skipped} beschädigte Einträge werden übersprungen.</p>` : ''}`;
   const dlg = $('#dlg-restore');
   dlg.onclose = () => {
     if (!['merge', 'replace'].includes(dlg.returnValue)) return;

@@ -286,6 +286,7 @@ export class CameraNode {
     const prevFull = this.fullRef;
     const full = this.grabFull();
     this.fullRef = full;
+    if (ev.type === 'refreshed') return; // nur Referenz nachgeführt (langsame Lichtänderung)
 
     if ((ev.type === 'ready' || ev.type === 'takeout' || ev.type === 'reset') && this.pendingCalibRef === true && this.H) {
       // erstes ruhiges Bild nach der Kalibrierung = Referenz für die Bewegungserkennung

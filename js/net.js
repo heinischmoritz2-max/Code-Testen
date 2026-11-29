@@ -6,6 +6,9 @@
 
 const PREFIX = 'dartcam-v1-';
 const LOBBY_SLOTS = 10;
+// Zusatzkameras senden alle 3 s ihren Status. Bleibt er so lange aus, ist die Kamera weg
+// (Akku leer, WLAN weg, App geschlossen) – WebRTC selbst merkt das oft erst nach Minuten.
+export const CAMERA_TIMEOUT_MS = 15000;
 
 export function randomCode(len = 6) {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -81,12 +84,26 @@ export class DeviceHub extends Emitter {
       call.on('close', () => this.emit('stream', camId, null));
     });
     this.peer.on('disconnected', () => setTimeout(() => !this.peer.destroyed && this.peer.reconnect(), 2000));
+    clearInterval(this.watchdog);
+    this.watchdog = setInterval(() => this.dropSilent(), 3000);
     this.emit('open', this.code);
     return this.code;
   }
 
+  /** Kameras, von denen zu lange nichts kam, abmelden (sie verbinden sich selbst neu, sobald sie wieder da sind). */
+  dropSilent(now = Date.now()) {
+    for (const [camId, conn] of this.conns) {
+      if (now - (conn.lastSeen || 0) <= CAMERA_TIMEOUT_MS) continue;
+      this.conns.delete(camId);
+      try { conn.close(); } catch { /* egal */ }
+      this.emit('cameraLeft', camId);
+    }
+  }
+
   accept(conn) {
+    conn.lastSeen = Date.now();
     conn.on('data', (msg) => {
+      conn.lastSeen = Date.now();
       if (msg?.t === 'hello') {
         conn.camId = msg.camId;
         this.conns.set(msg.camId, conn);
@@ -126,7 +143,7 @@ export class CameraLink extends Emitter {
         this.emit('status', err.type === 'peer-unavailable' ? 'Hauptgerät nicht gefunden – Code prüfen' : `Fehler: ${err.type || err.message}`, false);
         this.retry();
       });
-      this.peer.on('disconnected', () => !this.stopped && setTimeout(() => this.peer.reconnect(), 2000));
+      this.peer.on('disconnected', () => !this.stopped && setTimeout(() => { if (!this.peer.destroyed) this.peer.reconnect(); }, 2000));
       await onceOpen(this.peer);
     }
     this.emit('status', 'Verbinde …', false);

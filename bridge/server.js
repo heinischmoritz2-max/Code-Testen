@@ -60,9 +60,14 @@ function handleEvent(msg, from) {
     throws.push({ ts: msg.ts, eventId: msg.eventId, matchId: msg.matchId, ...msg.payload });
     if (throws.length > 200) throws.shift();
   }
+  const sameDart = (x) => x.matchId === msg.matchId && x.dartNumber === msg.payload?.dartNumber && x.player?.id === msg.payload?.player?.id;
   if (msg.type === 'dart_corrected') {
-    const t = [...throws].reverse().find((x) => x.matchId === msg.matchId && x.dartNumber === msg.payload.dartNumber && x.player?.id === msg.payload.player?.id);
+    const t = [...throws].reverse().find(sameDart);
     if (t) Object.assign(t, msg.payload);
+  }
+  if (msg.type === 'dart_removed') {
+    // Rückgängig nach der Bestätigung: Dart auch aus der Wurfliste nehmen
+    for (let i = throws.length - 1; i >= 0; i--) if (sameDart(throws[i])) { throws.splice(i, 1); break; }
   }
   if (msg.type !== 'score_updated') log('Ereignis', msg.type, msg.payload?.segment?.name ?? msg.payload?.score ?? '');
   const json = JSON.stringify(msg);
@@ -113,8 +118,24 @@ function serveFile(res, file) {
   });
 }
 
+/** Fehlerhafte Anfragen (z. B. ungültige URL-Kodierung) dürfen die Bridge nie zum Absturz bringen. */
+function parseUrl(raw) {
+  try { return new URL(raw, 'http://x'); } catch { return null; }
+}
+
 async function onRequest(req, res) {
-  const url = new URL(req.url, 'http://x');
+  try {
+    await handleRequest(req, res);
+  } catch (e) {
+    log('Anfrage fehlerhaft:', e.message);
+    if (!res.headersSent) { res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }); }
+    res.end('Ungültige Anfrage');
+  }
+}
+
+async function handleRequest(req, res) {
+  const url = parseUrl(req.url);
+  if (!url) { res.writeHead(400); return res.end('Ungültige Anfrage'); }
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
@@ -181,8 +202,8 @@ const server = tls ? https.createServer(tls, onRequest) : http.createServer(onRe
 // ---------------------------------------------------------------------------
 const wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (req, socket, head) => {
-  const url = new URL(req.url, 'http://x');
-  if (url.pathname !== '/ws' || !authorized(url, req.headers)) {
+  const url = parseUrl(req.url);
+  if (!url || url.pathname !== '/ws' || !authorized(url, req.headers)) {
     socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
     return socket.destroy();
   }

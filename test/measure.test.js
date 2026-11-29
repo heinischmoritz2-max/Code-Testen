@@ -30,3 +30,17 @@ test('Messprotokoll: Kennzahlen', () => {
   assert.equal(reloaded.stats().gesamt.erkannt, 3);
   assert.ok(JSON.parse(m.exportJSON()).records.length === 5);
 });
+
+test('Messmodus: Auswertung je Anzahl aufgestellter Kameras (für den Vergleich von Aufstellungen)', () => {
+  const m = new MeasureLog();
+  m.setActive(true);
+  const seg = { name: 'T20', score: 60 };
+  m.detection('a', { segment: seg, point: { x: 0, y: -103 }, cams: ['k1', 'k2'], setup: 3, confidence: 0.9 });
+  m.detection('b', { segment: seg, point: { x: 0, y: -103 }, cams: ['k1'], setup: 3, confidence: 0.9 }); // 1 von 3 sah den Dart
+  m.detection('c', { segment: seg, point: { x: 0, y: -103 }, cams: ['k1', 'k2', 'k3', 'k4'], setup: 4, confidence: 0.9 });
+  const st = m.stats();
+  assert.equal(st['3 Kameras'].erkannt, 2);
+  assert.equal(st['4 Kameras'].erkannt, 1);
+  assert.equal(st.gesamt.erkannt, 3);
+  assert.equal(st['1 Kamera'], undefined);
+});

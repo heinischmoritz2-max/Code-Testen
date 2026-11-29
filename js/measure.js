@@ -46,6 +46,7 @@ export class MeasureLog {
       label: this.label,
       kind: 'detected',
       cams: info.cams?.length || 1,
+      setup: Number.isInteger(info.setup) && info.setup > 0 ? info.setup : undefined, // aufgestellte (kalibrierte) Kameras
       method: info.method,
       refined: !!info.refined,
       predicted: { name: info.segment.name, point: round2(info.point) },
@@ -100,7 +101,7 @@ export class MeasureLog {
   missed(rid, segment, point, cams) {
     if (!this.active || segment.score === 0) return;
     const r = {
-      rid, t: new Date().toISOString(), label: this.label, kind: 'missed', cams,
+      rid, t: new Date().toISOString(), label: this.label, kind: 'missed', cams, setup: cams,
       final: { name: segment.name, point: point ? round2(point) : null }, outcome: 'missed',
     };
     this.records.push(r);
@@ -114,11 +115,15 @@ export class MeasureLog {
     this.persist();
   }
 
-  /** Kennzahlen gesamt und getrennt nach Anzahl Kameras. */
+  /**
+   * Kennzahlen gesamt und getrennt nach Anzahl aufgestellter Kameras (1–6 …), damit sich
+   * Aufstellungen vergleichen lassen. Ältere Einträge ohne diese Angabe zählen nach den beteiligten Kameras.
+   */
   stats() {
-    const groups = { gesamt: this.records, '1 Kamera': this.records.filter((r) => r.cams === 1), '2 Kameras': this.records.filter((r) => r.cams >= 2) };
-    const out = {};
-    for (const [k, recs] of Object.entries(groups)) out[k] = computeStats(recs);
+    const out = { gesamt: computeStats(this.records) };
+    const setupOf = (r) => r.setup ?? r.cams ?? 1;
+    const counts = [...new Set(this.records.map(setupOf))].sort((a, b) => a - b);
+    for (const n of counts) out[`${n} Kamera${n === 1 ? '' : 's'}`] = computeStats(this.records.filter((r) => setupOf(r) === n));
     return out;
   }
 
