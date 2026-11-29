@@ -41,6 +41,9 @@ export const MODEL = {
   yawDeg: [0, 7],
   // feste Hindernisse (z. B. der Werfer an der Abwurflinie): Kapseln {a, b, r} und Kugeln {c, r}
   obstacles: [],
+  // Auswertebereich der App (camera.js MASK_RADIUS_MM = 240): Bildpunkte, die auf der Scheibenebene weiter
+  // außen liegen, wertet die App nicht aus. null = aus (Standard der älteren Läufe).
+  maskRadius: null,
 };
 // Dart von der Spitze aus (mm entlang der Achse) – Radius des jeweiligen Abschnitts
 const DART_PARTS = [
@@ -240,7 +243,8 @@ export function observe(cam, camId, dart, darts, rng, H = null) {
     const p = along(dart, t);
     const px = project(cam, p);
     const inFrame = px && px.u >= 0 && px.u <= CAMERA.width && px.v >= 0 && px.v <= CAMERA.height;
-    vis.push({ t, ok: !!inFrame && !occluded(cam, p, darts, dart, t) });
+    const inMask = !inFrame || !MODEL.maskRadius || (() => { const q = backProject(cam, px); return Math.hypot(q.x, q.y) < MODEL.maskRadius; })();
+    vis.push({ t, ok: !!inFrame && inMask && !occluded(cam, p, darts, dart, t) });
   }
   const shown = vis.filter((v) => v.ok).length / vis.length;
   if (shown < 0.25) return null; // kaum etwas zu sehen → diese Kamera meldet nichts

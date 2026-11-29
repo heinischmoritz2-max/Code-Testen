@@ -113,6 +113,35 @@ Ergebnis, weil ihre Abweichung die Unsicherheit der Mittelung erhöht und mehr D
 node sim/spieler-szene.mjs --darts 6000 --map 600 --json ergebnis.json   # alle Aufstellungen + Positions-Karten
 ```
 
+## 2 und 4 Kameras mit Fehlwürfen (sim/fehlwurf.mjs)
+
+Der Spieler trifft nicht immer. Würfe von 4 Spielstärken (Streuung wie die Bots: Anfänger 28 mm … Profi 6 mm)
+plus **Ausrutscher** (Annahme, nicht gemessen: Anfänger 4 %, Hobby 1,5 %, Verein 0,5 %, Profi 0,1 % der Darts mit
+20 cm Streuung). Darts neben dem Doppelring stecken im Zahlenring, im Auffangring (Ø 72 cm) oder im Schrank und
+müssen als 0 zählen; der Auswertebereich der App (24 cm um das Bull) ist berücksichtigt. Zusätzlich: Wie oft trifft
+ein Fehlwurf auf seiner Flugbahn (Bogen) eine Kamera (Telefon + Halter, 10 cm Radius)? Gerechnet mit 400.000 Würfen.
+
+Getestet: 2 Kameras in 8 Anordnungen, 4 Kameras in 4 Anordnungen, je 5 Winkel (25–65°) × 4 Abstände
+(nah, 0,8 m, 1 m, 1,5 m), 4000 Darts je Aufstellung, die besten 8 je Anzahl mit 16.000 Darts nachgerechnet:
+
+| Aufstellung | richtig (alle Darts) | falsch | Kamera-Treffer je 10.000 Darts (Anfänger / Profi) |
+|---|---|---|---|
+| 2 × links + rechts, 35°, nah | 62,3 % | 0,02 % | 3,1 (8,2 / 0,2) |
+| 2 × unten links + unten rechts, 35°, nah | 60,4 % | 0,02 % | 0,8 (2,5 / 0) |
+| 2 × rechts + oben, 45°, nah | 62,3 % | 0 % | 7,5 (20,1 / 0,8) |
+| 4 × je 2 links und rechts, 45°, nah | 66,7 % | 0 % | 2,0 (5,4 / 0,1) |
+| 4 × je 2 links und rechts, 35°, nah | 67,9 % | 0 % | 7,0 (17,3 / 0,2) |
+| 4 × je 2 links und rechts, 45°, 0,8 m | 63,7 % | 0 % | 0,3 (0,7 / 0,1) |
+
+Folgerungen: Fehlwürfe stören die Wertung kaum – 82–86 % werden automatisch als 0 gezählt, der Rest nachgefragt,
+als Feld gewertet höchstens 0,02 %. Das eigentliche Risiko ist mechanisch: nahe, flache Kameras (25–35°) und
+Kameras **über** der Scheibe (Darts fliegen im Bogen) werden von Fehlwürfen getroffen. Etwas steiler (45°) oder
+etwas weiter weg (0,8 m) senkt das Risiko deutlich bei wenigen Prozent weniger automatischer Wertung.
+
+```bash
+node sim/fehlwurf.mjs --darts 4000 --final 16000 --json ergebnis.json
+```
+
 ## Nachrechnen
 
 ```bash
