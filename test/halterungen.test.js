@@ -9,7 +9,7 @@ import { surfaces, mountCandidates, HOLDERS } from '../sim/halterungen.mjs';
 test('Alle genannten Halterungen sind als Flächen dabei', () => {
   const ids = surfaces().map((s) => s.id);
   for (const id of ['platte', 'platte-oben', 'regal-kante', 'balken-vorn', 'balken-unten', 'schrank-seite', 'schrank-oben', 'tuer-rechts', 'tuerrahmen-rechts', 'tuer-hinten']) assert.ok(ids.includes(id), id);
-  assert.deepEqual(HOLDERS.map((h) => h.L), [50, 150, 300]);
+  assert.deepEqual(HOLDERS.map((h) => h.L), [50, 150, 300, 450]);
 });
 
 test('Kamera sitzt mit dem Halter senkrecht vor der Fläche', () => {
@@ -23,13 +23,18 @@ test('Auf der Holzplatte nie auf Auffangring oder Scheibe', () => {
   for (const m of mountCandidates().filter((x) => x.surface === 'platte')) assert.ok(Math.hypot(m.at.x, m.at.y) > ROOM.surroundRadius, m.id);
 });
 
-test('Unter dem Regal (Tür hinter der Platte) verdeckt das Regal die Scheibe', () => {
+test('Unter dem Regal (Tür hinter der Platte): fast überall verdeckt das Regal – nur mit langem Arm knapp darunter frei', async () => {
+  const { armBlockedBy } = await import('../sim/halterungen.mjs');
   const ms = mountCandidates().filter((x) => x.surface === 'tuer-hinten');
   assert.ok(ms.length > 20);
-  for (const m of ms) {
+  const free = ms.filter((m) => {
     const cam = cameraAt(m.pos);
-    const bad = checkRoom(cam).reasons.length + checkCamera(cam).reasons.length;
-    assert.ok(bad > 0, `${m.id} sollte nicht möglich sein`);
+    return checkRoom(cam).reasons.length + checkCamera(cam).reasons.length + (armBlockedBy(m) ? 1 : 0) === 0;
+  });
+  assert.ok(free.length / ms.length < 0.1, `${free.length} von ${ms.length} frei`);
+  for (const m of free) {
+    assert.ok(m.L >= 450, `${m.id}: nur mit langem Arm`);
+    assert.ok(m.pos.y - ROOM.shelf.box.max.y < 100 && m.pos.z > ROOM.shelf.box.max.z + 100, `${m.id}: knapp unter dem Regal und davor`);
   }
 });
 
@@ -37,4 +42,12 @@ test('Am Türblatt bewegt sich die Kamera beim Öffnen – als eigene Art markie
   const s = surfaces().find((x) => x.id === 'tuer-rechts');
   assert.equal(s.kind, 'tuer');
   assert.ok(s.pts.every((p) => p.z > ROOM.rightDoor.from && p.z < ROOM.rightDoor.to));
+});
+
+test('Halter dürfen nicht durch Regal, Platte, Balken oder Schrank gehen', async () => {
+  const { armBlockedBy } = await import('../sim/halterungen.mjs');
+  // von der Tür unter dem Regal schräg nach oben nach vorn → durch das Regal
+  assert.equal(armBlockedBy({ at: { x: 0, y: 600, z: ROOM.wall }, pos: { x: 0, y: 200, z: 300 } }), 'Regal');
+  // von der Regalkante schräg nach vorn-oben → frei
+  assert.equal(armBlockedBy({ at: { x: 200, y: ROOM.shelf.box.min.y, z: ROOM.shelf.box.max.z }, pos: { x: 200, y: 280, z: 490 } }), null);
 });

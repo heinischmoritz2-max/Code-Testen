@@ -8,7 +8,7 @@
 //
 // Aufruf: node sim/halterungen.mjs [--screen 1500] [--final 16000] [--json ergebnis.json]
 
-import { MODEL, cameraAt } from './kamera-simulator.mjs';
+import { MODEL, cameraAt, segmentBox } from './kamera-simulator.mjs';
 import { ROOM, ROOM_OBSTACLES, evalCandidate, meritRoom } from './mein-raum.mjs';
 import { throwsWithMisses } from './fehlwurf.mjs';
 
@@ -16,10 +16,13 @@ export const HOLDERS = [
   { L: 50, name: 'direkt (Halter ≈ 5 cm)' },
   { L: 150, name: 'kurzer Halter 15 cm' },
   { L: 300, name: 'Arm 30 cm' },
+  { L: 450, name: 'langer Arm 45 cm' },
 ];
+// Richtung des Halters: senkrecht von der Fläche weg – oder schräg zur Scheibe hin (auf einen Punkt 45 cm vor dem Bull)
+export const AIM = { x: 0, y: 0, z: 450 };
 
 const norm = (v) => { const l = Math.hypot(v.x, v.y, v.z); return { x: v.x / l, y: v.y / l, z: v.z / l }; };
-const range = (a, b, step) => { const out = []; for (let v = a; v <= b + 1e-6; v += step) out.push(Math.round(v)); return out; };
+const range = (a, b, step) => { const out = []; if (step > 0) for (let v = a; v <= b + 1e-6; v += step) out.push(Math.round(v)); else for (let v = a; v >= b - 1e-6; v += step) out.push(Math.round(v)); return out; };
 
 /**
  * Befestigungsflächen mit Abtastpunkten. kind: 'platte' (wandert mit der Platte), 'fest' (am Raum),
@@ -29,6 +32,13 @@ export function surfaces() {
   const R = ROOM, P = R.panel.box, Sh = R.shelf.box, Bm = R.beam.box, C = R.cabinet?.box, wallX = R.rightWall;
   const S = [];
   const add = (id, name, kind, n, pts, holders = HOLDERS) => S.push({ id, name, kind, n: norm(n), holders, pts });
+  // aus den Fotos: Holzleiste an der Wand links (auf Regalhöhe) und Alu-Schiene oben (Plattenoberkante), beide
+  // zwischen Platte und Schrank
+  const leftEnd = C ? C.max.x + 30 : -820;
+  if (leftEnd < P.min.x - 40) {
+    add('leiste-links', 'Holzleiste an der Wand links (Regalhöhe)', 'fest', { x: 0, y: 0, z: 1 }, range(P.min.x - 40, leftEnd, -80).map((x) => ({ x, y: 410, z: R.wall + 20 })));
+    add('schiene-links', 'Alu-Schiene an der Wand links (oben)', 'fest', { x: 0, y: 0, z: 1 }, range(P.min.x - 40, leftEnd, -80).map((x) => ({ x, y: -415, z: R.wall + 15 })));
+  }
   // Holzplatte, Vorderseite (nicht auf Auffangring / Scheibe)
   add('platte', 'Holzplatte, Vorderseite', 'platte', { x: 0, y: 0, z: 1 },
     range(-450, 450, 75).flatMap((x) => range(-450, 400, 75).map((y) => ({ x, y, z: P.max.z }))).filter((p) => Math.hypot(p.x, p.y) > R.surroundRadius + 30));
@@ -59,15 +69,33 @@ export function surfaces() {
   return S;
 }
 
-/** Alle Kamera-Stellen: Fläche × Punkt × Halter. */
+/** Alle Kamera-Stellen: Fläche × Punkt × Halter × Richtung (senkrecht / schräg zur Scheibe). */
 export function mountCandidates() {
   const out = [];
   for (const s of surfaces()) for (const p of s.pts) for (const h of s.holders) {
-    const pos = { x: p.x + s.n.x * h.L, y: p.y + s.n.y * h.L, z: p.z + s.n.z * h.L };
-    out.push({ id: `${s.id}:${p.x}/${p.y}/${p.z}:${h.L}`, surface: s.id, surfaceName: s.name, kind: s.kind, holder: h.name, L: h.L, at: p, pos });
+    const dirs = [{ id: 'n', name: 'senkrecht zur Fläche', v: s.n }];
+    if (h.L >= 150 && s.id !== 'regal-oben') {
+      const v = norm({ x: AIM.x - p.x, y: AIM.y - p.y, z: AIM.z - p.z });
+      if (v.x * s.n.x + v.y * s.n.y + v.z * s.n.z > 0.25 && Math.abs(v.x * s.n.x + v.y * s.n.y + v.z * s.n.z) < 0.97) dirs.push({ id: 's', name: 'schräg zur Scheibe hin', v });
+    }
+    for (const d of dirs) {
+      const pos = { x: p.x + d.v.x * h.L, y: p.y + d.v.y * h.L, z: p.z + d.v.z * h.L };
+      out.push({ id: `${s.id}:${p.x}/${p.y}/${p.z}:${h.L}:${d.id}`, surface: s.id, surfaceName: s.name, kind: s.kind, holder: h.name + (d.id === 's' ? ', schräg zur Scheibe' : ''), L: h.L, dir: d.id, at: p, pos });
+    }
   }
   return out;
 }
+
+/** Strategien: welche Flächen dürfen benutzt werden (must = mindestens eine Kamera dort, ab 2 Kameras). */
+export const STRATEGIES = [
+  { id: 'regal', name: 'Nur Regalkante', allow: ['regal-kante'] },
+  { id: 'regal-platte', name: 'Regal + Holzplatte', allow: ['regal-kante', 'platte', 'platte-oben', 'platte-links', 'platte-rechts'], must: ['platte', 'platte-oben', 'platte-links', 'platte-rechts'] },
+  { id: 'regal-tuer', name: 'Regal + Tür rechts', allow: ['regal-kante', 'tuer-rechts', 'tuerrahmen-rechts', 'wand-rechts'], must: ['tuer-rechts', 'tuerrahmen-rechts', 'wand-rechts'] },
+  { id: 'regal-schrank', name: 'Regal + Schrank / Wand links', allow: ['regal-kante', 'schrank-seite', 'schrank-oben', 'schrank-vorn', 'leiste-links', 'schiene-links'], must: ['schrank-seite', 'schrank-oben', 'schrank-vorn', 'leiste-links', 'schiene-links'] },
+  { id: 'regal-balken', name: 'Regal + Balken', allow: ['regal-kante', 'balken-unten', 'balken-vorn'], must: ['balken-unten', 'balken-vorn'] },
+  { id: 'raum', name: 'Ohne Platte und Regal (nur Schrank, Türen, Balken, Wand)', allow: ['schrank-seite', 'schrank-oben', 'schrank-vorn', 'leiste-links', 'schiene-links', 'tuer-rechts', 'tuerrahmen-rechts', 'wand-rechts', 'balken-unten', 'balken-vorn', 'tuer-hinten'] },
+  { id: 'frei', name: 'Freie Wahl aller Flächen', allow: null },
+];
 
 const PENALTY = { tuer: 2 }; // Türblatt: nach jedem Öffnen neu kalibrieren
 const where = (m) => {
@@ -75,71 +103,101 @@ const where = (m) => {
   return `${Math.abs(x) < 3 ? 'mittig' : `${Math.abs(x)} cm ${x > 0 ? 'rechts' : 'links'}`}, ${Math.abs(y) < 3 ? 'auf Bullhöhe' : `${Math.abs(y)} cm ${y > 0 ? 'unter' : 'über'} dem Bull`}, ${z} cm vor der Scheibe`;
 };
 
+/** Geht der Halter (Befestigungspunkt → Kamera) durch Regal, Platte, Ständer, Balken oder Schrank? */
+export function armBlockedBy(m) {
+  for (const b of [ROOM.panel, ROOM.shelf, ROOM.shelfLip, ROOM.holder, ROOM.beam, ROOM.cabinet].filter(Boolean)) {
+    const t = segmentBox(m.at, m.pos, b.box.min, b.box.max);
+    if (t !== null && t > 0.02) return b.name; // t ≈ 0: Halter beginnt an dieser Fläche
+  }
+  return null;
+}
+
 function evalSet(ms, turns, seed, riskDarts) {
+  const arms = ms.map(armBlockedBy);
+  if (arms.some(Boolean)) {
+    // Halter geht durch ein Hindernis: gar nicht erst bewerten
+    return { valid: false, all: { autoAll: 0, wrongAll: 0, hitsPer10k: 0, board: { missed: 0 } }, byLevel: {}, cams: ms.map((m, i) => ({ t: 0, px: 0, notes: [], r: arms[i] ? [`Halter geht durch: ${arms[i]}`] : [] })), mounts: ms, penalty: 0, score: -999, hits: [] };
+  }
   const c = { n: ms.length, group: 'Halterung', pattern: ms.map((m) => m.surfaceName).join(' + '), tilt: null, dist: null, name: ms.map((m) => `${m.surfaceName} (${m.holder})`).join(' + '), make: () => ms.map((m) => cameraAt(m.pos)) };
   const r = evalCandidate(c, turns, seed, riskDarts);
   const pen = ms.reduce((s, m) => s + (PENALTY[m.kind] || 0), 0);
   return { ...r, mounts: ms.map((m) => ({ id: m.id, surface: m.surface, surfaceName: m.surfaceName, kind: m.kind, holder: m.holder, L: m.L, at: m.at, pos: m.pos, where: where(m) })), penalty: pen, score: +(r.valid ? meritRoom(r.all) - pen : -999).toFixed(2) };
 }
 
-export function run({ screen = 1500, final = 16000, risk = 150000, seed = 21, beam = 10, pool = 30, log = console.log } = {}) {
+const slimSet = (r) => ({ name: r.name, valid: r.valid, score: r.score, all: r.all, byLevel: r.byLevel, cams: r.cams.map((k) => ({ t: k.t, px: k.px, notes: k.notes, r: k.r })), mounts: r.mounts, hits: r.hits });
+
+/** Phase 1: jede Stelle einzeln bewerten. */
+export function runSingles({ screen = 1200, risk = 100000, seed = 21, log = console.log } = {}) {
+  MODEL.calibSigmaPx = 1.5;
+  const turns = throwsWithMisses(screen, seed);
+  const riskDarts = throwsWithMisses(risk, seed + 200).flat();
+  const cands = mountCandidates();
+  log(`${cands.length} Stellen an ${surfaces().length} Befestigungsflächen`);
+  const singles = cands.map((m, i) => {
+    const r = evalSet([m], turns, seed + 2, riskDarts);
+    if (i % 500 === 0) log(`  … ${i} / ${cands.length}`);
+    return { id: m.id, surface: m.surface, holder: m.holder, L: m.L, dir: m.dir, at: m.at, pos: m.pos, valid: r.valid, reasons: [...new Set(r.cams.flatMap((x) => x.r))], tilt: r.cams[0].t, auto: r.all.autoAll, wrong: r.all.wrongAll, hits: r.all.hitsPer10k, score: r.score };
+  });
+  log(`${singles.filter((x) => x.valid).length} davon möglich`);
+  return { singles, screen, risk };
+}
+
+/** Phase 2: Strahlsuche je Strategie für 1–6 Kameras, die besten mit vielen Darts nachrechnen. */
+export function runStrategy(strategy, singlesRes, { screen = 1200, final = 16000, risk = 100000, seed = 21, beam = 6, pool = 18, log = console.log } = {}) {
   MODEL.calibSigmaPx = 1.5;
   const turns = throwsWithMisses(screen, seed);
   const turnsFinal = throwsWithMisses(final, seed + 100);
   const riskDarts = throwsWithMisses(risk, seed + 200).flat();
-  // 1) jede Stelle einzeln
-  const cands = mountCandidates();
-  log(`${cands.length} Stellen an ${surfaces().length} Befestigungsflächen`);
-  const singles = cands.map((m) => evalSet([m], turns, seed + 2, riskDarts));
-  const valid = singles.filter((s) => s.valid);
-  log(`${valid.length} davon möglich`);
-  const bySurface = {};
-  for (const s of singles) {
-    const k = s.mounts[0].surface;
-    (bySurface[k] ||= { name: s.mounts[0].surfaceName, kind: s.mounts[0].kind, tested: 0, valid: 0, best: null, reasons: {} }).tested++;
-    const B = bySurface[k];
-    if (s.valid) { B.valid++; if (!B.best || s.score > B.best.score) B.best = s; } else for (const r of new Set(s.cams.flatMap((x) => x.r))) B.reasons[r] = (B.reasons[r] || 0) + 1;
-  }
-  for (const [k, B] of Object.entries(bySurface)) log(`  ${B.name.padEnd(42)} ${B.valid}/${B.tested} möglich · beste: ${B.best ? `${B.best.all.autoAll} % (${B.best.mounts[0].holder}, ${B.best.cams[0].t}°, Treffer ${B.best.all.hitsPer10k})` : '–'}`);
-  // 2) Kombinationen: Strahlsuche aus den besten Einzelstellen (verschiedene Stellen, mind. 15 cm auseinander)
-  const top = [...valid].sort((a, b) => b.score - a.score);
+  const cands = new Map(mountCandidates().map((c) => [c.id, c]));
+  const ok = (sid) => !strategy.allow || strategy.allow.includes(sid);
+  const isMust = (sid) => !strategy.must || strategy.must.includes(sid);
+  const valid = singlesRes.singles.filter((x) => x.valid && ok(x.surface) && cands.has(x.id)).sort((a, b) => b.score - a.score);
+  // Pool: beste Stellen, verschiedene Orte; ein Teil aus den Pflicht-Flächen, damit sie überhaupt vorkommen
   const poolMs = []; const seen = new Set();
-  for (const s of top) { const m = s.mounts[0]; const key = `${m.surface}:${Math.round(m.pos.x / 100)}:${Math.round(m.pos.y / 100)}`; if (seen.has(key)) continue; seen.add(key); poolMs.push(cands.find((c) => c.id === m.id)); if (poolMs.length >= pool) break; }
+  const take = (list, max) => { for (const x of list) { if (poolMs.length >= max) break; const key = `${x.surface}:${Math.round(x.pos.x / 100)}:${Math.round(x.pos.y / 100)}:${Math.round(x.pos.z / 100)}`; if (seen.has(key)) continue; seen.add(key); poolMs.push(cands.get(x.id)); } };
+  if (strategy.must) take(valid.filter((x) => isMust(x.surface)), Math.ceil(pool / 2));
+  take(valid, pool);
   const apart = (ms, m) => ms.every((o) => Math.hypot(o.pos.x - m.pos.x, o.pos.y - m.pos.y, o.pos.z - m.pos.z) > 150);
-  const combos = { 1: top.slice(0, beam) };
+  const hasMust = (ms) => !strategy.must || ms.some((m) => isMust(m.surface));
+  const out = {};
+  // 1 Kamera: beste Einzelstellen (bei Pflicht-Flächen: nur dort)
+  const ones = valid.filter((x) => !strategy.must || isMust(x.surface)).slice(0, 3).map((x) => [cands.get(x.id)]);
   let frontier = poolMs.map((m) => [m]);
+  const combos = { 1: ones };
   for (let n = 2; n <= 6; n++) {
     const next = new Map();
     for (const base of frontier) for (const m of poolMs) {
       if (!apart(base, m)) continue;
       const ms = [...base, m].sort((a, b) => (a.id < b.id ? -1 : 1));
-      const key = ms.map((x) => x.id).join('|');
-      if (!next.has(key)) next.set(key, ms);
+      next.set(ms.map((x) => x.id).join('|'), ms);
     }
-    const evals = [...next.values()].map((ms) => evalSet(ms, turns, seed + 2, riskDarts)).filter((r) => r.valid).sort((a, b) => b.score - a.score);
-    combos[n] = evals.slice(0, beam);
-    frontier = combos[n].map((r) => r.mounts.map((mm) => cands.find((c) => c.id === mm.id)));
-    log(`${n} Kameras: ${next.size} Kombinationen geprüft, beste: ${evals[0]?.name} → ${evals[0]?.all.autoAll} %`);
+    const evals = [...next.values()].map((ms) => evalSet(ms, turns, seed + 2, riskDarts)).filter((r) => r.valid);
+    evals.sort((a, b) => b.score - a.score);
+    // Suchfront: die besten insgesamt (auch ohne Pflicht-Fläche, sie wird später ergänzt) …
+    frontier = evals.slice(0, beam).map((r) => r.mounts.map((mm) => cands.get(mm.id)));
+    // … Ergebnis: nur Kombinationen mit Pflicht-Fläche
+    combos[n] = evals.filter((r) => hasMust(r.mounts)).slice(0, 3).map((r) => r.mounts.map((mm) => cands.get(mm.id)));
+    if (!frontier.some(hasMust)) frontier.push(...combos[n]);
+    log(`  ${strategy.id} ${n}: ${next.size} geprüft, beste: ${evals.filter((r) => hasMust(r.mounts))[0]?.all.autoAll ?? '–'} %`);
   }
-  // 3) die besten 3 je Anzahl mit eigenen, deutlich mehr Würfen nachrechnen
-  const finals = {};
   for (let n = 1; n <= 6; n++) {
-    finals[n] = combos[n].slice(0, 3).map((r) => evalSet(r.mounts.map((mm) => cands.find((c) => c.id === mm.id)), turnsFinal, seed + 5, riskDarts)).sort((a, b) => b.score - a.score);
-    log(`★ ${n}: ${finals[n][0].name}: richtig ${finals[n][0].all.autoAll} %, falsch ${finals[n][0].all.wrongAll} %, Treffer ${finals[n][0].all.hitsPer10k}`);
+    out[n] = combos[n].slice(0, 2).map((ms) => slimSet(evalSet(ms, turnsFinal, seed + 5, riskDarts))).sort((a, b) => b.score - a.score);
+    if (out[n][0]) log(`★ ${strategy.id} ${n}: ${out[n][0].all.autoAll} % richtig, ${out[n][0].all.wrongAll} % falsch, Treffer ${out[n][0].all.hitsPer10k}`);
   }
-  const slim = (r) => ({ name: r.name, valid: r.valid, score: r.score, all: r.all, byLevel: r.byLevel, cams: r.cams, mounts: r.mounts, hits: r.hits });
-  return {
-    singles: singles.map((s) => ({ id: s.mounts[0].id, surface: s.mounts[0].surface, holder: s.mounts[0].holder, L: s.mounts[0].L, at: s.mounts[0].at, pos: s.mounts[0].pos, valid: s.valid, reasons: [...new Set(s.cams.flatMap((x) => x.r))], tilt: s.cams[0].t, auto: s.all.autoAll, wrong: s.all.wrongAll, hits: s.all.hitsPer10k, score: s.score })),
-    surfaces: Object.fromEntries(Object.entries(bySurface).map(([k, B]) => [k, { name: B.name, kind: B.kind, tested: B.tested, valid: B.valid, reasons: B.reasons, best: B.best && slim(B.best) }])),
-    combos: Object.fromEntries(Object.entries(combos).map(([n, l]) => [n, l.map(slim)])),
-    finals: Object.fromEntries(Object.entries(finals).map(([n, l]) => [n, l.map(slim)])),
-    screen, final, risk, room: ROOM, obstacles: ROOM_OBSTACLES.length,
-  };
+  return { id: strategy.id, name: strategy.name, results: out };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
-  const res = run({ screen: Number(arg('--screen', 1500)), final: Number(arg('--final', 16000)), risk: Number(arg('--risk', 150000)) });
-  const file = arg('--json', null);
-  if (file) { const fs = await import('node:fs'); fs.writeFileSync(file, JSON.stringify(res)); }
+  const fs = await import('node:fs');
+  const phase = arg('--phase', 'singles');
+  if (phase === 'singles') {
+    const res = runSingles({ screen: Number(arg('--screen', 1200)), risk: Number(arg('--risk', 100000)) });
+    fs.writeFileSync(arg('--out', 'halterungen-einzeln.json'), JSON.stringify(res));
+  } else {
+    const singles = JSON.parse(fs.readFileSync(arg('--singles', 'halterungen-einzeln.json'), 'utf8'));
+    const ids = String(arg('--strategy', STRATEGIES.map((x) => x.id).join(','))).split(',');
+    const res = ids.map((id) => runStrategy(STRATEGIES.find((x) => x.id === id), singles, { screen: Number(arg('--screen', 1200)), final: Number(arg('--final', 16000)), risk: Number(arg('--risk', 100000)) }));
+    fs.writeFileSync(arg('--out', 'halterungen-strategien.json'), JSON.stringify(res));
+  }
 }
