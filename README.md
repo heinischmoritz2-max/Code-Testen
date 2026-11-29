@@ -102,7 +102,18 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
   (REST, Server-Sent Events). Ereignisse mit eindeutiger ID (keine Doppelzählung), Nachsenden nach
   Verbindungsabbruch. Modus *Nur Erkennung* leitet Würfe nur weiter. → [API-Dokumentation](docs/API.md)
 * **DartCounter / Darts Scorer 180:** Für beide wurde **keine offizielle Schnittstelle** gefunden;
-  DartKamm überträgt dorthin nichts (Begründung und Quellen in [MACHBARKEIT.md](docs/MACHBARKEIT.md)).
+  DartKamm überträgt dorthin **nichts** – die automatische Punkteübertragung an diese Apps funktioniert
+  nicht und ist ohne Zustimmung der Anbieter auch nicht zulässig. Die App zeigt das unter
+  *Schnittstelle → Ziel für die Punkte* offen an. Alternative für Spiele gegen Nutzer dieser Apps:
+  **Zuschauer-Link** (dein Gegner sieht deine Scheibe aus allen Perspektiven und den Spielstand im
+  Browser). Details, Quellen und Stand: [INTEGRATION.md](docs/INTEGRATION.md).
+* **Hintergrundbetrieb:** Auf dem iPad hält Safari die Kamera an, sobald DartKamm nicht sichtbar ist.
+  DartKamm zeigt dann „Hintergrundbetrieb eingeschränkt“ und meldet die Lücke an angeschlossene Programme.
+* **Live-Video:** Im Online-Spiel bekommt der Gegner automatisch **alle Perspektiven** (iPad + iPhone);
+  der **Zuschauer-Link** zeigt sie im Browser – mit Spielstand passend zum Bild, Warnung bei schwacher
+  Verbindung oder eingefrorenem Bild.
+* **Statusanzeigen:** fünf getrennte Anzeigen (Kamera-Erkennung, Punkteberechnung, Dart-App/Ziel,
+  Live-Video, Gegner) zeigen jederzeit, was wirklich aktiv ist.
 
 ## 1. App bereitstellen (HTTPS ist Pflicht)
 
@@ -341,7 +352,9 @@ absichtlich um ≈ 9 mm falsch kalibrierte Kamera bei jedem Dart überstimmt). A
 | Bot im Online-Modus | nicht vorgesehen – Bots spielen nur lokal |
 | Lernen aus Korrekturen | nur Datensammlung (Messexport); kein Training |
 | Native iOS-App (Swift) | nicht begonnen; Entscheidung nach der Messung, braucht Mac + Xcode |
-| DartCounter-/Darts-Scorer-180-Adapter | bewusst nicht gebaut – keine offizielle Schnittstelle |
+| Automatische Punkteübertragung an DartCounter / Darts Scorer 180 | **funktioniert nicht** – keine offizielle Schnittstelle; Adapter melden „nicht verfügbar“ ([INTEGRATION.md](docs/INTEGRATION.md)) |
+| Kamera im Hintergrund (iPad) | **nicht möglich** mit Safari; Hinweis in der App; Split View am echten iPad ungeprüft |
+| Video über das Internet (TURN), echte Geräte | **nicht getestet** – nur lokal mit simulierten Kameras |
 
 ## Entwicklung
 

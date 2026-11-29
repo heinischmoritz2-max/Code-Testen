@@ -13,6 +13,7 @@ export const EVENTS = [
   'hello', 'game_started', 'dart_detected', 'dart_confirmed', 'dart_corrected', 'dart_removed',
   'turn_completed', 'bust_detected', 'score_updated', 'leg_completed', 'set_completed', 'match_completed',
   'takeout_detected', 'camera_moved', 'connection_lost', 'connection_restored', 'online_status',
+  'detection_paused', 'detection_resumed', 'score_resync',
 ];
 
 function uuid() {
@@ -102,12 +103,26 @@ export class ExternalApi {
       v: PROTOCOL_VERSION,
       eventId: uuid(),
       seq: ++this.seq,
+      attempt: 1,
       type,
       ts: new Date().toISOString(),
       device: this.deviceId,
       matchId: this.getMatchId(),
       payload,
     };
+    return this.deliver(msg);
+  }
+
+  /** Dieselbe Nachricht (gleiche eventId) erneut senden – nur wenn der Empfänger nicht bestätigt hat. */
+  resend(msg, attempt) {
+    return this.deliver({ ...msg, attempt });
+  }
+
+  configured() { return !!(this.cfg.wsUrl || this.cfg.webhookUrl); }
+  connected() { return this.ws?.readyState === WebSocket.OPEN; }
+
+  deliver(msg) {
+    const type = msg.type;
     const json = JSON.stringify(msg);
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(json);
     else if (this.cfg.wsUrl && type !== 'score_updated') {

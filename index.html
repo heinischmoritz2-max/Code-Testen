@@ -61,6 +61,13 @@
           <span id="leg-label" class="muted small"></span>
           <button class="btn small ghost" id="btn-new-game">Neues Spiel</button>
         </div>
+        <div class="status-panel" id="status-panel" aria-live="polite">
+          <div data-st="cam"><i></i><small>Kamera-Erkennung</small><span>–</span></div>
+          <div data-st="score"><i></i><small>Punkteberechnung</small><span>–</span></div>
+          <div data-st="target"><i></i><small>Dart-App / Ziel</small><span>–</span></div>
+          <div data-st="video"><i></i><small>Live-Video</small><span>–</span></div>
+          <div data-st="opponent"><i></i><small>Gegner</small><span>–</span></div>
+        </div>
         <div id="bulloff" class="bulloff" hidden>
           <h3>Ausbullen <small class="muted">– wer näher an der Mitte ist, beginnt</small></h3>
           <div id="bulloff-status" class="bulloff-status"></div>
@@ -99,6 +106,22 @@
         </div>
         <div class="checkout" id="checkout"></div>
         <div class="message" id="message"></div>
+        <div class="sync-conflict" id="sync-conflict" hidden>
+          <b>Abweichung beim Spielstand</b> – die Übertragung ist angehalten, bis du entscheidest.
+          <p id="sync-conflict-text"></p>
+          <div class="row wrap">
+            <button class="btn small primary" data-resolve="resend">DartKamm-Stand erneut senden</button>
+            <button class="btn small" data-resolve="accept">Geprüft – DartKamm stimmt, weiter</button>
+          </div>
+        </div>
+        <div class="bg-warning" id="bg-warning" hidden>
+          <b>Hintergrundbetrieb eingeschränkt</b>
+          <p id="bg-warning-text"></p>
+          <div class="row wrap">
+            <button class="btn small primary" id="btn-bg-restart" hidden>Kamera wieder starten</button>
+            <button class="btn small ghost" id="btn-bg-ok">Verstanden</button>
+          </div>
+        </div>
         <div class="avg-box" id="avg-box" hidden>
           <div class="avg-head">
             <span><span id="avg-title">Schnitt</span> – <b id="avg-name"></b></span>
@@ -180,13 +203,27 @@
           </div>
           <div id="online-active" hidden>
             <div class="online-status" id="online-status">…</div>
-            <div class="video-box remote"><video id="remote-video" playsinline autoplay muted></video><span class="video-hint">Kamera des Gegners</span></div>
+            <div id="remote-wall"></div>
+            <div class="row wrap"><button class="btn small ghost" id="btn-remote-layout">Nebeneinander</button><span class="small muted" id="remote-quality"></span></div>
             <div class="row">
               <input id="chat-input" placeholder="Nachricht an Gegner" maxlength="120">
               <button class="btn small" id="btn-chat">Senden</button>
             </div>
             <div class="chat" id="chat"></div>
             <button class="btn danger" id="btn-leave">Online-Spiel verlassen</button>
+          </div>
+          <div class="watch-share">
+            <strong>Zuschauer-Link</strong>
+            <p class="muted small">Für einen Gegner, der in einer anderen App spielt (z. B. DartCounter): Er öffnet den Link im Browser und sieht deine Scheibe live aus allen Perspektiven, dazu den Spielstand aus DartKamm. Die Punkte trägst du in der anderen App weiterhin selbst ein – dorthin kann DartKamm nichts übertragen. Nur wer den Link hat, kann zusehen (höchstens 3 Zuschauer).</p>
+            <div class="row wrap">
+              <button class="btn small" id="btn-watch">Zuschauer-Link erstellen</button>
+              <button class="btn small ghost" id="btn-watch-stop" hidden>Link beenden</button>
+            </div>
+            <div id="watch-share" hidden>
+              <div class="row"><input id="watch-url" readonly aria-label="Zuschauer-Link"><button class="btn small" id="btn-watch-copy">Kopieren</button></div>
+              <div class="qr" id="watch-qr"></div>
+              <p class="small" id="watch-viewers">Noch kein Zuschauer</p>
+            </div>
           </div>
         </div>
 
@@ -203,7 +240,9 @@
         </div>
 
         <div class="tab-body" data-tab="api">
-          <p class="small">Über die Schnittstelle bekommen andere Apps jeden erkannten Dart live – z. B. für Privatspiele in anderen Dart-Apps oder Streams. Details: <a href="docs/API.md" target="_blank">API-Doku</a>.</p>
+          <label class="field">Ziel für die Punkte <select id="api-target"></select></label>
+          <div class="target-info small" id="target-info"></div>
+          <p class="small">Über die Schnittstelle bekommen eigene oder ausdrücklich erlaubte Programme (Scoreboards, Overlays, eigene Plattformen) jeden erkannten Dart live. Als übertragen gilt eine Aufnahme erst, wenn der Empfänger sie bestätigt. Details: <a href="docs/API.md" target="_blank">API-Doku</a>, <a href="docs/INTEGRATION.md" target="_blank">Integrationen</a>.</p>
           <label class="field">WebSocket-URL <input id="api-ws" placeholder="wss://mein-pc.local:8443/ws" autocomplete="off"></label>
           <label class="field">Webhook-URL (HTTP POST) <input id="api-webhook" placeholder="https://…" autocomplete="off"></label>
           <label class="field">Token (optional) <input id="api-token" autocomplete="off"></label>
@@ -219,6 +258,24 @@
   </section>
 
   <!-- ===================== Zusatzkamera ===================== -->
+  <section id="view-watch" class="view">
+    <header class="topbar">
+      <div class="title">DartKamm – Live zuschauen</div>
+      <span class="chip" id="watch-conn">verbinde …</span>
+    </header>
+    <main class="watch-view">
+      <div id="watch-wall"></div>
+      <div class="row wrap">
+        <button class="btn small" id="btn-watch-layout">Nebeneinander</button>
+        <span class="chip" id="watch-stream">Kein Video</span>
+        <span class="small" id="watch-quality"></span>
+      </div>
+      <div class="watch-warning" id="watch-warning" hidden></div>
+      <div class="watch-score" id="watch-score"><p class="muted">Warte auf den Spielstand …</p></div>
+      <p class="muted small" id="watch-sync"></p>
+    </main>
+  </section>
+
   <section id="view-camera" class="view">
     <header class="topbar">
       <button class="icon-btn" data-go="home" aria-label="Zurück">‹</button>
@@ -463,6 +520,9 @@
         <label class="field">Host <input name="peerHost" placeholder="peer.example.com"></label>
         <label class="field">Port <input name="peerPort" placeholder="443"></label>
         <label class="field">Pfad <input name="peerPath" placeholder="/"></label>
+        <label class="field">Eigener TURN-Server (für Video über das Internet, optional)
+          <input name="iceServers" placeholder='[{"urls":"turn:turn.example.com:3478","username":"…","credential":"…"}]' autocomplete="off"></label>
+        <p class="muted small">Ohne Eintrag werden die öffentlichen STUN/TURN-Server von PeerJS benutzt (ohne Verfügbarkeitsgarantie). Das Video ist Ende-zu-Ende verschlüsselt (DTLS-SRTP); ein TURN-Server leitet nur weiter.</p>
       </details>
       <div class="row end">
         <button class="btn ghost" value="cancel">Abbrechen</button>

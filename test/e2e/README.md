@@ -29,6 +29,12 @@ node test/e2e/gen-video-ansicht.cjs /tmp/dartcam-e2e/boardD.y4m '[0.85,0,0,1.05]
 node test/e2e/mehrere-kameras.cjs /tmp/dartcam-e2e 3              # iPad + 2 Zusatzkameras
 node test/e2e/mehrere-kameras.cjs /tmp/dartcam-e2e 4              # iPad + 3 Zusatzkameras
 BADCAM=1 node test/e2e/mehrere-kameras.cjs /tmp/dartcam-e2e 4     # eine Kamera falsch kalibriert → wird überstimmt
+
+# Übertragung, Live-Video, Hintergrund (Bridge auf :8787, PeerServer auf 127.0.0.1:9000)
+node test/e2e/uebertragung-bestaetigung.cjs                    # Bestätigung, Wiederholung, Abgleich, DartCounter „nicht verfügbar“
+node test/e2e/userscript.cjs                                   # Userscript: eigene Seite ja, DartCounter-Seite nein
+node test/e2e/live-video.cjs /tmp/dartcam-e2e                  # 2 Perspektiven an Gegner + Zuschauer-Link, Synchronisation
+node test/e2e/hintergrund.cjs /tmp/dartcam-e2e                 # App-Wechsel nachgestellt, Kamera-Neustart nur nach Tipp
 ```
 
 Erwartet:

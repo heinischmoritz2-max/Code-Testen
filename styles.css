@@ -335,3 +335,53 @@ table.measure td:first-child, table.measure th:first-child { text-align: left; w
 .cam-legend { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 6px; }
 .cam-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid; margin-right: 5px; vertical-align: -1px; }
 .cam-legend i.res { background: #00d1ff; border-color: #fff; }
+
+/* ---------- Systemstatus (5 getrennte Anzeigen) ---------- */
+.status-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px; margin: 8px 0; }
+@media (max-width: 600px) {
+  .status-panel { grid-template-columns: 1fr 1fr; gap: 4px; }
+  .status-panel > div { padding: 4px 6px; font-size: 11px; line-height: 1.25; }
+  .status-panel > div[data-st=target] { grid-column: 1 / -1; }
+}
+.status-panel > div { display: grid; grid-template-columns: 10px 1fr; column-gap: 6px; align-items: start; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; min-width: 0; }
+.status-panel i { grid-row: span 2; width: 10px; height: 10px; border-radius: 50%; margin-top: 3px; background: #666; }
+.status-panel small { color: var(--muted); }
+.status-panel span { overflow-wrap: anywhere; }
+.status-panel .st-ok i { background: #26de81; }
+.status-panel .st-warn i { background: #feca57; }
+.status-panel .st-error i { background: #ff6b6b; }
+.status-panel .st-off i { background: #555; }
+.sync-conflict, .bg-warning { border: 1px solid #ff6b6b; background: rgba(255, 107, 107, 0.1); border-radius: 10px; padding: 10px; margin: 8px 0; font-size: 14px; }
+.bg-warning { border-color: #feca57; background: rgba(254, 202, 87, 0.1); }
+.sync-conflict p, .bg-warning p { margin: 6px 0; }
+.target-info { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; }
+.target-info p { margin: 4px 0; }
+.target-info .st-ok { color: #26de81; } .target-info .st-warn { color: #feca57; } .target-info .st-error { color: #ff6b6b; }
+
+/* ---------- Mehrere Live-Videos ---------- */
+.vwall { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); margin: 8px 0; }
+.vwall.layout-main .vw-item.main { grid-column: 1 / -1; }
+.vwall.layout-side { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+.vw-item { position: relative; background: #000; border-radius: 8px; overflow: hidden; cursor: pointer; aspect-ratio: 4 / 3; min-width: 0; }
+.vw-item video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.vw-label { position: absolute; left: 6px; bottom: 6px; font-size: 11px; background: rgba(0, 0, 0, 0.6); padding: 2px 6px; border-radius: 6px; }
+.vw-empty { grid-column: 1 / -1; padding: 30px 10px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; font-size: 13px; }
+.watch-share { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.watch-share input { flex: 1; min-width: 0; }
+.watch-share .qr { max-width: 180px; margin-top: 8px; }
+
+/* ---------- Zuschauer-Ansicht ---------- */
+.watch-view { padding: 10px max(16px, var(--safe-left, 0px)); max-width: 1100px; margin: 0 auto; }
+.watch-warning { border: 1px solid #feca57; background: rgba(254, 202, 87, 0.12); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 14px; }
+.watch-score { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-top: 8px; transition: background 0.4s; }
+.watch-score.flash { background: rgba(38, 222, 129, 0.15); }
+.w-title { color: var(--muted); font-size: 13px; }
+.w-players { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; margin: 6px 0; }
+.w-player { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; }
+.w-player b { font-size: 34px; line-height: 1.1; }
+.w-player.active { border-color: #26de81; background: rgba(38, 222, 129, 0.08); }
+.w-player.winner { border-color: #feca57; }
+.w-turn, .w-last, .w-co { margin-top: 6px; font-size: 15px; }
+.w-dart { display: inline-block; min-width: 44px; text-align: center; padding: 3px 8px; margin: 0 3px; border: 1px solid var(--line); border-radius: 6px; font-weight: 700; }
+.chip.ok { border-color: #26de81; color: #26de81; }
+.q-gut { color: #26de81; } .q-schwach { color: #feca57; } .q-schlecht { color: #ff6b6b; }

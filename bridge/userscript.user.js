@@ -1,17 +1,25 @@
 // ==UserScript==
 // @name         DartKamm → Web-Dart-App
 // @namespace    dartcam
-// @version      1.0
-// @description  Trägt die von DartKamm erkannten Aufnahmen automatisch in das Score-Eingabefeld einer Web-Dart-App ein.
-// @match        *://*/*
+// @version      1.1
+// @description  Trägt die von DartKamm erkannten Aufnahmen in das Score-Eingabefeld EIGENER Web-Seiten ein.
+// @match        http://localhost/*
+// @match        http://127.0.0.1/*
+// @exclude      *://*dartcounter.net/*
+// @exclude      *://*dartsscorer.app/*
+// @exclude      *://*dartsscorer180.live/*
 // @grant        none
 // ==/UserScript==
 //
 // Funktionsweise: verbindet sich mit der DartKamm-Bridge (WebSocket) und tippt nach jeder
 // abgeschlossenen Aufnahme die Punktzahl in das Eingabefeld und bestätigt mit Enter.
 //
-// Anpassen: @match auf die gewünschte Seite einschränken und INPUT_SELECTOR auf das
-// Score-Eingabefeld der jeweiligen Web-App setzen (Rechtsklick → Untersuchen).
+// Anpassen: @match um die eigene Seite ergänzen (Standard: nur localhost) und INPUT_SELECTOR auf das
+// Score-Eingabefeld setzen (Rechtsklick → Untersuchen).
+//
+// Rückmeldung an DartKamm: Nach dem Eintragen meldet das Skript „entered“ (eingetragen). Es kann NICHT
+// prüfen, ob die Seite den Wert wirklich angenommen hat – DartKamm zeigt deshalb „Eingetragen – Ziel-App
+// bestätigt nicht“ und nie „erfolgreich“.
 //
 // WICHTIG: Nur auf eigenen Seiten oder auf Seiten verwenden, deren Nutzungsbedingungen
 // automatisierte Eingaben erlauben. Dies ist KEINE offizielle Integration irgendeiner Dart-App.
@@ -20,6 +28,10 @@
 
 (function () {
   'use strict';
+
+  // Seiten ohne Erlaubnis für automatische Eingaben – hier nie etwas tun (zusätzlich zu @exclude)
+  const BLOCKED = [/dartcounter\.net$/i, /dartsscorer\.app$/i, /dartsscorer180\.live$/i];
+  if (BLOCKED.some((re) => re.test(location.hostname))) return;
 
   const BRIDGE_URL = 'ws://localhost:8787/ws?role=client'; // ggf. &token=…
   const INPUT_SELECTOR = 'input[type="number"], input[type="tel"], input[name*="score" i]';
@@ -47,11 +59,22 @@
     }
   }
 
-  function enter(value) {
+  function enter(value, msg) {
     const input = document.querySelector(INPUT_SELECTOR);
-    if (!input) { badge.textContent = 'DartKamm: Eingabefeld nicht gefunden'; return; }
+    if (!input) {
+      badge.textContent = 'DartKamm: Eingabefeld nicht gefunden';
+      ack(msg, 'rejected', 'Eingabefeld nicht gefunden');
+      return;
+    }
     setValue(input, value);
     badge.textContent = `DartKamm: ${value} eingetragen`;
+    ack(msg, 'entered');
+  }
+
+  // Rückmeldung an DartKamm (über die Bridge). Doppelte Ereignisse (gleiche eventId) nur einmal eintragen.
+  const done = new Set();
+  function ack(msg, status, reason) {
+    if (ws?.readyState === 1 && msg?.eventId) ws.send(JSON.stringify({ cmd: 'ack', eventId: msg.eventId, matchId: msg.matchId, status, reason }));
   }
 
   function connect() {
@@ -62,8 +85,9 @@
       let msg;
       try { msg = JSON.parse(e.data); } catch { return; }
       // Nur bestätigte Werte eintragen (unsichere Darts werden erst nach Prüfung bestätigt)
-      if (MODE === 'turn' && msg.type === 'turn_completed' && !msg.payload.corrected) enter(msg.payload.bust ? 0 : msg.payload.score);
-      if (MODE === 'dart' && msg.type === 'dart_confirmed') enter(msg.payload.segment.name);
+      if (msg.eventId && done.has(msg.eventId)) { ack(msg, 'entered'); return; } // Wiederholung: nicht doppelt eintragen
+      if (MODE === 'turn' && msg.type === 'turn_completed' && !msg.payload.corrected) { done.add(msg.eventId); enter(msg.payload.bust ? 0 : msg.payload.score, msg); }
+      if (MODE === 'dart' && msg.type === 'dart_confirmed') { done.add(msg.eventId); enter(msg.payload.segment.name, msg); }
     };
   }
   connect();

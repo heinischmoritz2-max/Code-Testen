@@ -22,9 +22,24 @@ export function peerOptions(settings = {}) {
     o.host = settings.peerHost;
     o.port = Number(settings.peerPort) || 443;
     o.path = settings.peerPath || '/';
-    o.secure = settings.peerSecure ?? (location.protocol === 'https:');
+    o.secure = settings.peerSecure ?? (globalThis.location?.protocol === 'https:');
   }
+  // eigener STUN/TURN-Server (sonst die Standard-Server von PeerJS)
+  const ice = parseIceServers(settings.iceServers);
+  if (ice) o.config = { iceServers: ice };
   return o;
+}
+
+/** TURN/STUN-Angabe prüfen: JSON-Liste mit {urls, username?, credential?}. Ungültig → null. */
+export function parseIceServers(text) {
+  if (!text) return null;
+  try {
+    const list = typeof text === 'string' ? JSON.parse(text) : text;
+    if (!Array.isArray(list) || !list.length) return null;
+    const ok = list.every((s) => s && (typeof s.urls === 'string' || (Array.isArray(s.urls) && s.urls.every((u) => typeof u === 'string')))
+      && [].concat(s.urls).every((u) => /^(stun|turns?):/.test(u)));
+    return ok ? list : null;
+  } catch { return null; }
 }
 
 function makePeer(id, settings) {
@@ -209,8 +224,8 @@ export class OnlineMatch extends Emitter {
     this.name = name;
     this.role = null;
     this.conn = null;
-    this.localStream = null;
-    this.calledWith = null;
+    this.streams = [];        // eigene Perspektiven: [{id, label, stream, primary}]
+    this.calls = new Map();   // Perspektive → laufender Video-Anruf zum Gegner
   }
 
   /** Privates Spiel: eigenen Code erzeugen und auf Gegner warten */
@@ -281,7 +296,9 @@ export class OnlineMatch extends Emitter {
     });
     peer.on('call', (call) => {
       call.answer();
-      call.on('stream', (s) => this.emit('remoteStream', s));
+      const meta = call.metadata || {};
+      call.on('stream', (s) => this.emit('remoteStream', s, meta, call));
+      call.on('close', () => this.emit('remoteStreamEnded', meta));
     });
     peer.on('error', (err) => {
       if (err.type === 'peer-unavailable') return; // wird in dial() behandelt
@@ -328,7 +345,7 @@ export class OnlineMatch extends Emitter {
     const ready = (hello) => {
       this.remoteName = hello.name || 'Gegner';
       this.emit('connected', { role: this.role, remoteName: this.remoteName });
-      this.startCall();
+      this.startCalls();
     };
     conn.on('data', (msg) => {
       if (!msg || typeof msg !== 'object') return;
@@ -346,15 +363,35 @@ export class OnlineMatch extends Emitter {
     if (helloMsg) ready(helloMsg);
   }
 
+  /** Nur die eigene Kamera (ältere Aufrufe). */
   setLocalStream(stream) {
-    this.localStream = stream;
-    this.startCall();
+    this.setStreams(stream ? [{ id: 'local', label: 'Hauptkamera', stream, primary: true }] : []);
   }
 
-  startCall() {
-    if (!this.conn || !this.localStream || this.calledWith === this.localStream) return;
-    this.calledWith = this.localStream;
-    try { this.peer.call(this.conn.peer, this.localStream); } catch (e) { console.warn('Video-Anruf fehlgeschlagen', e); }
+  /**
+   * Alle Perspektiven, die der Gegner sehen soll (eigene Kamera + weitergeleitete Zusatzkameras).
+   * Neue werden angerufen, weggefallene beendet. Startet automatisch, sobald die Verbindung steht.
+   */
+  setStreams(list) {
+    this.streams = (list || []).filter((s) => s?.stream);
+    this.startCalls();
+  }
+
+  startCalls() {
+    if (!this.conn || !this.peer) return;
+    const want = new Map(this.streams.map((s) => [s.id, s]));
+    for (const [id, c] of this.calls) {
+      if (!want.has(id) || want.get(id).stream !== c.stream) { try { c.call.close(); } catch { /* egal */ } this.calls.delete(id); }
+    }
+    for (const s of this.streams) {
+      if (this.calls.has(s.id)) continue;
+      try {
+        const call = this.peer.call(this.conn.peer, s.stream, { metadata: { camId: s.id, label: s.label, primary: !!s.primary } });
+        this.calls.set(s.id, { call, stream: s.stream });
+        limitVideo(call, s.primary);
+      } catch (e) { console.warn('Video-Anruf fehlgeschlagen', e); }
+    }
+    this.emit('streaming', this.calls.size);
   }
 
   send(msg) { if (this.conn?.open) this.conn.send(msg); }
@@ -362,6 +399,8 @@ export class OnlineMatch extends Emitter {
   close() {
     this.cancelled = true;
     clearInterval(this.hbTimer);
+    for (const c of this.calls.values()) { try { c.call.close(); } catch { /* egal */ } }
+    this.calls.clear();
     try { this.conn?.close(); } catch { /* egal */ }
     this.peer?.destroy();
     this.conn = null;
@@ -369,4 +408,161 @@ export class OnlineMatch extends Emitter {
   }
 
   get connected() { return !!this.conn?.open; }
+}
+
+// ---------------------------------------------------------------------------
+// Video-Qualität: Erkennung hat Vorrang
+// ---------------------------------------------------------------------------
+
+/**
+ * Begrenzt das gesendete Video (Bitrate, Auflösung) – nur für die Übertragung. Die Erkennung arbeitet
+ * weiter mit dem vollen Kamerabild, weil der Encoder eine verkleinerte Kopie erzeugt
+ * (scaleResolutionDownBy). Bei schwachem Netz regelt WebRTC die Bitrate zusätzlich selbst herunter.
+ */
+export const VIDEO_LIMITS = { primary: { maxBitrate: 1_500_000, maxWidth: 1280 }, secondary: { maxBitrate: 600_000, maxWidth: 640 } };
+export function encodingFor(trackWidth, primary) {
+  const lim = primary ? VIDEO_LIMITS.primary : VIDEO_LIMITS.secondary;
+  return { maxBitrate: lim.maxBitrate, scaleResolutionDownBy: Math.max(1, (trackWidth || lim.maxWidth) / lim.maxWidth) };
+}
+function limitVideo(call, primary) {
+  const apply = async () => {
+    const pc = call.peerConnection;
+    if (!pc) return;
+    for (const sender of pc.getSenders()) {
+      if (sender.track?.kind !== 'video') continue;
+      try {
+        const p = sender.getParameters();
+        if (!p.encodings?.length) p.encodings = [{}];
+        Object.assign(p.encodings[0], encodingFor(sender.track.getSettings?.().width, primary));
+        p.degradationPreference = 'maintain-resolution'; // lieber weniger Bilder/s als unscharfe Darts
+        await sender.setParameters(p);
+      } catch { /* Browser unterstützt es nicht – dann regelt WebRTC allein */ }
+    }
+  };
+  setTimeout(apply, 500);
+  setTimeout(apply, 3000);
+}
+
+// ---------------------------------------------------------------------------
+// Zuschauer-Link: Gegner (ohne DartKamm) sieht Scheibe und Spielstand im Browser
+// ---------------------------------------------------------------------------
+
+export const MAX_VIEWERS = 3; // jeder Zuschauer kostet Upload-Bandbreite (alle Perspektiven einzeln)
+
+/** Läuft auf dem iPad. Events: open(code), viewers(n), status(text) */
+export class WatchHub extends Emitter {
+  constructor(settings) {
+    super();
+    this.settings = settings;
+    this.viewers = new Map(); // peerId → { conn, calls: Map }
+    this.streams = [];
+    this.lastState = null;
+  }
+
+  async open() {
+    for (let i = 0; i < 4; i++) {
+      const code = randomCode(10); // 10 Zeichen ≈ 50 Bit: nicht zu erraten
+      const peer = makePeer(PREFIX + 'watch-' + code, this.settings);
+      try {
+        await onceOpen(peer);
+        this.peer = peer;
+        this.code = code;
+        break;
+      } catch (err) { peer.destroy(); if (err.type !== 'unavailable-id') throw err; }
+    }
+    if (!this.peer) throw new Error('Kein Zuschauer-Link möglich');
+    this.peer.on('connection', (conn) => this.accept(conn));
+    this.peer.on('disconnected', () => setTimeout(() => !this.peer?.destroyed && this.peer.reconnect(), 2000));
+    this.emit('open', this.code);
+    return this.code;
+  }
+
+  accept(conn) {
+    if (this.viewers.size >= MAX_VIEWERS) {
+      conn.on('open', () => { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 300); });
+      return;
+    }
+    conn.on('open', () => {
+      const v = { conn, calls: new Map() };
+      this.viewers.set(conn.peer, v);
+      conn.send({ t: 'hello', app: 'DartKamm', v: 1, sentAt: Date.now() });
+      if (this.lastState) conn.send({ t: 'state', state: this.lastState, sentAt: Date.now() });
+      this.callViewer(v);
+      this.emit('viewers', this.viewers.size);
+    });
+    conn.on('data', (m) => { if (m?.t === 'ping') conn.send({ t: 'pong', a: m.a, b: Date.now() }); });
+    conn.on('close', () => { this.drop(conn.peer); });
+  }
+
+  drop(peerId) {
+    const v = this.viewers.get(peerId);
+    if (!v) return;
+    for (const c of v.calls.values()) { try { c.call.close(); } catch { /* egal */ } }
+    this.viewers.delete(peerId);
+    this.emit('viewers', this.viewers.size);
+  }
+
+  callViewer(v) {
+    const want = new Map(this.streams.map((s) => [s.id, s]));
+    for (const [id, c] of v.calls) if (!want.has(id) || want.get(id).stream !== c.stream) { try { c.call.close(); } catch { /* egal */ } v.calls.delete(id); }
+    for (const s of this.streams) {
+      if (v.calls.has(s.id)) continue;
+      try {
+        const call = this.peer.call(v.conn.peer, s.stream, { metadata: { camId: s.id, label: s.label, primary: !!s.primary } });
+        v.calls.set(s.id, { call, stream: s.stream });
+        limitVideo(call, s.primary);
+      } catch (e) { console.warn('Zuschauer-Video fehlgeschlagen', e); }
+    }
+  }
+
+  setStreams(list) {
+    this.streams = (list || []).filter((s) => s?.stream);
+    for (const v of this.viewers.values()) this.callViewer(v);
+  }
+
+  /** Spielstand an alle Zuschauer (mit Zeitstempel für die Synchronisation mit dem Video). */
+  publish(state) {
+    this.lastState = state;
+    for (const v of this.viewers.values()) if (v.conn.open) v.conn.send({ t: 'state', state, sentAt: Date.now() });
+  }
+
+  /** Einzelnes Ereignis (Dart, Aufnahme) an alle Zuschauer. */
+  event(ev) {
+    for (const v of this.viewers.values()) if (v.conn.open) v.conn.send({ t: 'event', ev, sentAt: Date.now() });
+  }
+
+  close() {
+    for (const id of [...this.viewers.keys()]) this.drop(id);
+    this.peer?.destroy();
+    this.peer = null;
+  }
+}
+
+/** Läuft im Browser des Zuschauers. Events: status(text, ok), state(st, msg), event(ev, msg), stream(stream, meta), streamEnded(meta), closed(reason) */
+export class WatchClient extends Emitter {
+  constructor(settings) { super(); this.settings = settings; }
+
+  async connect(code) {
+    this.peer = makePeer(null, this.settings);
+    await onceOpen(this.peer);
+    this.peer.on('call', (call) => {
+      call.answer();
+      const meta = call.metadata || {};
+      call.on('stream', (s) => this.emit('stream', s, meta, call));
+      call.on('close', () => this.emit('streamEnded', meta));
+    });
+    this.peer.on('error', (err) => this.emit('status', err.type === 'peer-unavailable' ? 'Spiel nicht gefunden – Link abgelaufen?' : `Netzwerkfehler: ${err.type || err.message}`, false));
+    const conn = this.peer.connect(PREFIX + 'watch-' + String(code).toUpperCase(), { reliable: true });
+    this.conn = conn;
+    conn.on('open', () => this.emit('status', 'Verbunden', true));
+    conn.on('data', (m) => {
+      if (!m || typeof m !== 'object') return;
+      if (m.t === 'full') this.emit('status', 'Zu viele Zuschauer – bitte später erneut versuchen', false);
+      if (m.t === 'state') this.emit('state', m.state, m);
+      if (m.t === 'event') this.emit('event', m.ev, m);
+    });
+    conn.on('close', () => this.emit('closed', 'Übertragung beendet'));
+  }
+
+  close() { try { this.conn?.close(); } catch { /* egal */ } this.peer?.destroy(); }
 }

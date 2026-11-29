@@ -54,7 +54,10 @@ function log(...a) { console.log(new Date().toISOString().slice(11, 19), ...a); 
 // ---------------------------------------------------------------------------
 function handleEvent(msg, from) {
   if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
-  if (alreadySeen(msg.eventId)) return;
+  // Duplikate (z. B. nach Wiederverbindung nachgesendet) verwerfen. Eine bewusste Wiederholung
+  // (attempt > 1, weil der Empfänger nicht bestätigt hat) wird weitergereicht – Empfänger
+  // erkennen Doppelte selbst an der eventId und bestätigen erneut.
+  if (msg.eventId && alreadySeen(`${msg.eventId}#${msg.attempt || 1}`)) return;
   if (msg.type === 'score_updated' || msg.type === 'state') lastState = msg.payload;
   if (msg.type === 'dart_confirmed') {
     throws.push({ ts: msg.ts, eventId: msg.eventId, matchId: msg.matchId, ...msg.payload });

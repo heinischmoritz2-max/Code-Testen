@@ -18,3 +18,14 @@ test('Zusatzkamera ohne Lebenszeichen wird nach dem Zeitlimit abgemeldet, aktive
   assert.ok(stumm.closed);
   assert.ok(hub.conns.has('ipad2') && !hub.conns.has('iphone'));
 });
+
+test('Eigener TURN-Server: nur gültige Angaben werden übernommen', async () => {
+  const { parseIceServers, peerOptions } = await import('../js/net.js');
+  const ok = '[{"urls":"turn:turn.example.com:3478","username":"u","credential":"p"},{"urls":["stun:stun.example.com"]}]';
+  assert.equal(parseIceServers(ok).length, 2);
+  assert.equal(parseIceServers('kein json'), null);
+  assert.equal(parseIceServers('[{"urls":"http://x"}]'), null);
+  assert.equal(parseIceServers('[]'), null);
+  assert.deepEqual(peerOptions({ iceServers: ok }).config.iceServers[0].urls, 'turn:turn.example.com:3478');
+  assert.equal(peerOptions({}).config, undefined, 'ohne Angabe: Standard von PeerJS');
+});

@@ -74,6 +74,10 @@ waren, damit wir es am echten Board **messen** statt behaupten.
 
 ## Aufgabe 2 – Kompatibilität mit DartCounter und Darts Scorer 180
 
+> **Aktualisiert am 29.11.2026:** erneute Recherche, Hintergrundbetrieb auf iPadOS, Adapter-Schicht,
+> Live-Video und Zuschauer-Link → [INTEGRATION.md](INTEGRATION.md). Ergebnis unverändert: keine
+> offizielle Schnittstelle, keine automatische Übertragung an diese Apps.
+
 **Methodik und Einschränkung:** Recherche am 28.11.2026 per Websuche. Die Originalseiten
 (dartcounter.net, apps.apple.com, play.google.com, dartsscorer.app) konnten aus der
 Entwicklungsumgebung **nicht direkt abgerufen** werden (Netzwerk gesperrt). Die Aussagen beruhen

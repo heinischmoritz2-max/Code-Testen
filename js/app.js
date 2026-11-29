@@ -12,7 +12,10 @@ import { BoardView } from './boardview.js';
 import { CameraNode } from './camera.js';
 import { calibrate } from './calibration.js';
 import { FusionCollector } from './fusion.js';
-import { DeviceHub, CameraLink, OnlineMatch } from './net.js';
+import { DeviceHub, CameraLink, OnlineMatch, WatchHub, WatchClient, MAX_VIEWERS, parseIceServers } from './net.js';
+import { TARGETS, adapterFor } from './integrations.js';
+import { VideoWall } from './videowall.js';
+import { estimateVideoDelay, connectionQuality, DelayedQueue, isFrozen } from './videosync.js';
 import { ExternalApi } from './api.js';
 import { Speaker, phrase } from './speech.js';
 import { CommitManager } from './commit.js';
@@ -56,8 +59,9 @@ const DEFAULT_SETTINGS = {
   fillMiss: true,
   sensitivity: 1,
   myName: '',
-  peerHost: '', peerPort: '', peerPath: '',
+  peerHost: '', peerPort: '', peerPath: '', iceServers: '',
   wsUrl: '', webhookUrl: '', token: '', detectOnly: false,
+  target: 'internal', // Ziel für die Punkte (siehe js/integrations.js)
   game: {
     startScore: 501, outMode: 'double', inMode: 'single', legsToWin: 1, players: ['Player 1', 'Player 2'],
     participants: [{ name: 'Player 1' }, { name: 'Player 2' }], starter: 'bull',
@@ -111,7 +115,10 @@ async function keepAwake(on) {
   } catch { /* nicht unterstützt */ }
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
+  const visible = document.visibilityState === 'visible';
+  if (master.inited) master.onVisibility(visible);
+  if (camView.inited) camView.onVisibility(visible);
+  if (!visible) return;
   if (master.localCam?.running || camView.cam?.running) keepAwake(true);
   // iOS beendet die Kamera beim App-Wechsel manchmal ganz → neu starten
   master.reviveLocalCam();
@@ -122,7 +129,10 @@ function showView(name) {
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
   if (name === 'master') master.init();
   if (name === 'camera') camView.init();
-  history.replaceState(null, '', name === 'home' ? location.pathname : `${location.pathname}#${name}`);
+  if (name === 'watch') watchView.init();
+  // Zuschauer-Link behält seinen Code in der Adresse (sonst funktioniert Neuladen nicht mehr)
+  const keep = name === 'watch' ? location.search : '';
+  history.replaceState(null, '', name === 'home' ? location.pathname : `${location.pathname}${keep}#${name}`);
 }
 
 function fillCameraSelect(select, current) {
@@ -207,7 +217,10 @@ const master = {
     this.commits = new CommitManager({
       getDelayMs: () => (settings.commitDelay ? Math.min(30, Math.max(1, Number(settings.commitSeconds) || 5)) * 1000 : 0),
       emit: (type, payload) => {
-        this.api.send(type, payload);
+        // Aufnahme an das gewählte Ziel: über die eigene Schnittstelle mit Bestätigung, sonst wie bisher
+        if (type === 'turn_completed' && this.integration?.id === 'dartkamm_api') this.integration.submitTurn(payload);
+        else this.api.send(type, payload);
+        if (type === 'turn_completed') this.watch?.event({ type: 'turn', score: payload.score, bust: payload.bust, darts: payload.darts, player: payload.player?.name });
         if (type === 'turn_completed') this.logApi(`gewertet: ${payload.bust ? 'Bust' : payload.score}${payload.corrected ? ' (korrigiert)' : ''}`);
         this.announceAverage(type, payload);
         if (type === 'turn_completed') { this.syncProfileThrows(); this.saveMatch(); }
@@ -218,9 +231,11 @@ const master = {
     this.api = new ExternalApi({
       getMatchId: () => (this.mode === 'detect' ? this.detectMatchId : this.game?.config.id) || null,
       onCommand: (cmd, via) => this.onApiCommand(cmd, via),
-      onStatus: (s) => { $('#api-status').textContent = s; const c = $('#chip-api'); c.hidden = s === 'aus'; c.classList.toggle('ok', s === 'verbunden'); },
+      onStatus: (s) => { $('#api-status').textContent = s; const c = $('#chip-api'); c.hidden = s === 'aus'; c.classList.toggle('ok', s === 'verbunden'); this.renderStatus(); },
     });
     this.api.configure({ wsUrl: settings.wsUrl, webhookUrl: settings.webhookUrl, token: settings.token }, deviceId);
+    this.setTarget(settings.target);
+    setInterval(() => this.renderStatus(), 2000); // Verbindungen ändern sich auch ohne Spielaktion
     this.playerStore = new PlayerStore({ load: () => store.get('players', null), save: (d) => store.set('players', d) });
     this.mode = settings.detectOnly ? 'detect' : 'local';
     this.restoreLocalGame({ announce: true });
@@ -282,6 +297,74 @@ const master = {
       if (game.state.finished || parts.length !== game.state.players.length) return null;
       return { game, participants: parts.map((p) => ({ ...p })), matchCfg: m.matchCfg || game.config, committed: Array.isArray(m.committed) ? m.committed : null };
     } catch { return null; }
+  },
+
+  // ---------- Ziel-Plattform (Adapter) und Statusanzeigen ----------
+  setTarget(t) {
+    settings.target = TARGETS.some((x) => x.id === t) ? t : 'internal';
+    this.integration = adapterFor(settings.target, {
+      transport: this.api,
+      getState: () => (this.mode === 'detect' || !this.game ? null : { matchId: this.game.config.id, players: this.game.summary().players.map((p) => ({ name: p.name, score: p.score })) }),
+      log: (l) => this.logApi(l),
+      onChange: () => this.renderStatus(),
+    });
+    this.renderStatus();
+  },
+
+  /** Fünf getrennte Anzeigen: Erkennung, Punkteberechnung, Ziel-App, Live-Video, Gegner. */
+  renderStatus() {
+    const panel = $('#status-panel');
+    if (!panel || !this.integration) return;
+    const row = (key, state, text, title = '') => {
+      const el = panel.querySelector(`[data-st=${key}]`);
+      el.className = `st-${state}`;
+      el.querySelector('span').textContent = text;
+      el.title = title;
+    };
+    // 1) Kamera-Erkennung
+    const cams = [...this.cams.values()];
+    const calibrated = cams.filter((c) => c.calibrated && !c.moved);
+    const remote = cams.filter((c) => !c.local);
+    if (!cams.length) row('cam', 'off', 'Keine Kamera aktiv');
+    else if (!calibrated.length) row('cam', 'warn', cams.some((c) => c.moved) ? 'Kamera verschoben – neu kalibrieren' : 'Kamera nicht kalibriert');
+    else {
+      const parts = ['Kamerasystem bereit', 'Dart-Erkennung aktiv'];
+      if (remote.length) parts.push(remote.length === 1 ? `${remote[0].name || 'iPhone'} verbunden` : `${remote.length} Zusatzkameras verbunden`);
+      const hidden = remote.filter((c) => c.hidden);
+      if (this.bgLimited || hidden.length) parts.push('Hintergrundbetrieb eingeschränkt');
+      row('cam', this.bgLimited || hidden.length ? 'warn' : 'ok', parts.join(' · '), hidden.length ? `Im Hintergrund (erkennt nicht): ${hidden.map((c) => c.name).join(', ')}` : '');
+    }
+    // 2) Punkteberechnung
+    if (this.mode === 'detect') row('score', 'warn', 'Nur Erkennung – Punkte zählt das empfangende Programm');
+    else row('score', 'ok', 'Punkteberechnung aktiv');
+    // 3) Ziel-App
+    const t = this.integration.status();
+    row('target', t.state === 'unavailable' ? 'error' : t.state, t.text, t.detail);
+    // 4) Live-Video
+    const streams = this.streamList();
+    const sending = (this.online?.calls?.size || 0) + (this.watch?.viewers?.size ? streams.length : 0);
+    if (sending) row('video', 'ok', `Live-Übertragung aktiv · ${streams.length} Perspektive${streams.length === 1 ? '' : 'n'}${streams.length > 1 ? ' · Zweite Perspektive verfügbar' : ''}`);
+    else row('video', streams.length ? 'off' : 'off', streams.length > 1 ? 'Live-Übertragung aus · Zweite Perspektive verfügbar' : 'Live-Übertragung aus');
+    // 5) Gegner
+    if (this.mode === 'online' && this.online?.connected) row('opponent', 'ok', `Verbunden mit ${this.online.remoteName || 'Gegner'}`);
+    else if (this.opponentLost) row('opponent', 'error', 'Verbindung zum Gegner unterbrochen');
+    else if (this.watch?.viewers?.size) row('opponent', 'ok', `${this.watch.viewers.size} Zuschauer verbunden`);
+    else row('opponent', 'off', 'Kein Online-Spiel');
+    // Abweichung beim Spielstand (Schnittstelle)
+    const c = this.integration.conflict;
+    $('#sync-conflict').hidden = !c;
+    if (c) $('#sync-conflict-text').textContent = c.text;
+    this.renderTargetInfo();
+  },
+
+  renderTargetInfo() {
+    const box = $('#target-info');
+    if (!box) return;
+    const st = this.integration.status();
+    const alt = ['dartcounter', 'dartsscorer180'].includes(this.integration.id)
+      ? '<p><b>Was stattdessen geht:</b> DartKamm zählt selbst (lokal oder online gegen DartKamm-Spieler). Spielt dein Gegner in der anderen App, kann er über den <b>Zuschauer-Link</b> (Tab Online) deine Scheibe live sehen – die Punkte trägst du dort weiterhin selbst ein. Die Ansage nennt jede Aufnahme, das macht die Eingabe schnell.</p>'
+      : '';
+    box.innerHTML = `<p class="st-${st.state === 'unavailable' ? 'error' : st.state}"><b>${escapeHtml(st.text)}</b></p>${st.detail ? `<p>${escapeHtml(st.detail)}</p>` : ''}${alt}`;
   },
 
   // ---------- UI ----------
@@ -390,6 +473,20 @@ const master = {
     };
     $('#btn-chat').onclick = sendChat;
     $('#chat-input').onkeydown = (e) => { if (e.key === 'Enter') sendChat(); };
+
+    // Ziel für die Punkte
+    $('#api-target').innerHTML = TARGETS.map((t) => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('');
+    $('#api-target').value = settings.target;
+    $('#api-target').onchange = (e) => { this.setTarget(e.target.value); saveSettings(); };
+    $$('#sync-conflict [data-resolve]').forEach((b) => { b.onclick = () => { this.integration.resolve?.(b.dataset.resolve); this.renderStatus(); }; });
+    $('#btn-bg-ok').onclick = () => { $('#bg-warning').hidden = true; this.bgLimited = false; this.renderStatus(); };
+    $('#btn-bg-restart').onclick = async () => { if (await this.startLocalCam()) { $('#bg-warning').hidden = true; this.bgLimited = false; this.renderStatus(); } };
+    // Live-Video des Gegners und Zuschauer-Link
+    this.remoteWall = new VideoWall($('#remote-wall'), { emptyText: 'Warte auf das Kamerabild des Gegners …' });
+    $('#btn-remote-layout').onclick = (e) => { const side = this.remoteWall.layout !== 'side'; this.remoteWall.setLayout(side ? 'side' : 'main'); e.target.textContent = side ? 'Großes Bild' : 'Nebeneinander'; };
+    $('#btn-watch').onclick = () => this.startWatch();
+    $('#btn-watch-stop').onclick = () => this.stopWatch();
+    $('#btn-watch-copy').onclick = async () => { try { await navigator.clipboard.writeText($('#watch-url').value); toast('Link kopiert'); } catch { $('#watch-url').select(); toast('Link markiert – jetzt kopieren'); } };
 
     // Schnittstelle
     $('#api-ws').value = settings.wsUrl;
@@ -578,6 +675,93 @@ const master = {
     const s = this.summary();
     this.api.send('score_updated', { mode: this.mode, ...s });
     this.hub?.broadcast({ t: 'state', state: { mode: this.mode, players: s.players, current: s.current, turn: s.turn, checkout: s.checkout, finished: s.finished } });
+    this.watch?.publish(this.watchState(s));
+  },
+
+  /** Spielstand für Zuschauer: Spieler, Punkte, wer wirft, die letzten drei Darts. */
+  watchState(s = this.summary()) {
+    const last = s.turn.darts.length ? s.turn.darts.map((d) => (d.unknown ? '?' : d.name)) : (this.game?.state.turns.at(-1)?.darts || []);
+    return {
+      mode: this.mode, title: $('#leg-label')?.textContent || '',
+      players: (s.players || []).map((p) => ({ name: p.name, score: p.display ?? p.score, legs: p.legs })),
+      current: s.current, finished: s.finished, winner: s.winner,
+      turn: { score: s.turn.score, bust: !!s.turn.bust, darts: s.turn.darts.map((d) => (d.unknown ? '?' : d.name)) },
+      lastThree: last.slice(-3), checkout: s.checkout || null,
+    };
+  },
+
+  // ---------- Live-Video: Perspektiven für Gegner und Zuschauer ----------
+  /** Alle eigenen Perspektiven: Kamera dieses Geräts + Live-Bilder der Zusatzkameras. */
+  streamList() {
+    const out = [];
+    if (this.localCam?.running && this.localCam.stream) out.push({ id: 'local', label: `${deviceLabel()} (Hauptkamera)`, stream: this.localCam.stream, primary: true });
+    for (const [id, c] of this.cams) if (!c.local && c.stream) out.push({ id, label: c.name || 'Zusatzkamera', stream: c.stream, primary: false });
+    if (out.length && !out.some((x) => x.primary)) out[0].primary = true;
+    return out;
+  },
+
+  updateStreams() {
+    const list = this.streamList();
+    this.online?.setStreams(list);
+    this.watch?.setStreams(list);
+    this.renderStatus();
+  },
+
+  /** Zuschauer-Link: Gegner sieht ohne DartKamm im Browser alle Perspektiven und den Spielstand. */
+  async startWatch() {
+    if (this.watch) return;
+    const w = new WatchHub(settings);
+    this.watch = w;
+    w.on('viewers', (n) => { $('#watch-viewers').textContent = n ? `${n} von ${MAX_VIEWERS} Zuschauern verbunden` : 'Noch kein Zuschauer'; this.renderStatus(); });
+    try {
+      const code = await w.open();
+      const url = `${location.origin}${location.pathname}?watch=${code}#watch`;
+      $('#watch-url').value = url;
+      renderQr($('#watch-qr'), url);
+      $('#watch-share').hidden = false;
+      $('#btn-watch').hidden = true;
+      $('#btn-watch-stop').hidden = false;
+      w.setStreams(this.streamList());
+      w.publish(this.watchState());
+      if (!this.streamList().length) toast('Zuschauer-Link bereit – für das Live-Bild die Kamera starten', 4000);
+    } catch (e) {
+      this.watch = null;
+      toast(`Zuschauer-Link nicht möglich: ${e.message || e.type}`, 4000);
+    }
+    this.renderStatus();
+  },
+
+  stopWatch() {
+    this.watch?.close();
+    this.watch = null;
+    $('#watch-share').hidden = true;
+    $('#btn-watch').hidden = false;
+    $('#btn-watch-stop').hidden = true;
+    this.renderStatus();
+  },
+
+  // ---------- Hintergrund: was iPadOS erlaubt ----------
+  /** Seite ist (nicht mehr) sichtbar. Safari hält die Kamera im Hintergrund an – das ehrlich anzeigen. */
+  onVisibility(visible) {
+    const camOn = !!this.localCam?.running;
+    if (!visible) {
+      if (camOn) { this.hiddenAt = Date.now(); this.api.send('detection_paused', { reason: 'background', camera: 'local' }); }
+      return;
+    }
+    if (this.hiddenAt) {
+      const ms = Date.now() - this.hiddenAt;
+      this.hiddenAt = null;
+      this.api.send('detection_resumed', { pausedMs: ms });
+      if (ms > 1500) this.showBackgroundWarning(`DartKamm war ${Math.round(ms / 1000)} s nicht im Vordergrund. In dieser Zeit hat die Kamera dieses Geräts nichts erkannt (iPadOS/Safari erlaubt keine Kamera im Hintergrund). Würfe aus dieser Zeit bitte prüfen oder eintragen.`);
+    }
+  },
+
+  showBackgroundWarning(text, needsTap = false) {
+    this.bgLimited = true;
+    $('#bg-warning-text').textContent = text;
+    $('#btn-bg-restart').hidden = !needsTap;
+    $('#bg-warning').hidden = false;
+    this.renderStatus();
   },
 
   logApi(line) {
@@ -1805,6 +1989,7 @@ const master = {
       $('#btn-local-calib').disabled = true;
       $('#local-hint').hidden = false;
       keepAwake(false);
+      this.updateStreams();
       this.render();
       return;
     }
@@ -1829,7 +2014,7 @@ const master = {
       $('#btn-local-calib').disabled = false;
       $('#local-hint').hidden = true;
       keepAwake(true);
-      this.online?.setLocalStream(stream);
+      this.updateStreams();
       fillCameraSelect($('#local-cam-select'), sel);
       if (!calib && !this.localCam.usedFallback) toast('Bitte die Kamera jetzt kalibrieren');
       clearInterval(this.fpsTimer);
@@ -1837,10 +2022,16 @@ const master = {
         const c = this.cams.get(this.localCam.camId);
         if (c) { c.fps = this.localCam.fps; }
       }, 2000);
+      this.render();
+      return !!stream;
     } catch (e) {
-      toast(e.message || 'Kamera konnte nicht gestartet werden', 4000);
+      // iOS verweigert den Neustart nach dem Hintergrund oft ohne Antippen (NotAllowedError):
+      // dann einen Knopf anbieten – ein Tipp darauf gilt als Nutzeraktion.
+      if (e?.name === 'NotAllowedError' && this.reviving) this.showBackgroundWarning('Die Kamera wurde von iOS angehalten und kann nur nach einem Tipp wieder starten.', true);
+      else toast(e.message || 'Kamera konnte nicht gestartet werden', 4000);
     }
     this.render();
+    return false;
   },
 
   /** Kamera wurde vom System beendet (iOS: App-Wechsel, Anruf) → neu starten, sobald sichtbar. */
@@ -1850,7 +2041,8 @@ const master = {
     if (Date.now() - (this.lastRevive || 0) < 3000) return;
     this.lastRevive = Date.now();
     toast('Kamera wird neu gestartet …');
-    this.startLocalCam();
+    this.reviving = true;
+    this.startLocalCam().finally(() => { this.reviving = false; });
   },
 
   async calibrateLocal() {
@@ -1893,12 +2085,13 @@ const master = {
     });
     this.hub.on('stream', (camId, stream) => {
       const c = this.cams.get(camId);
-      if (c) { c.stream = stream; this.renderRemoteCams(); }
+      if (c) { c.stream = stream; this.renderRemoteCams(); this.updateStreams(); }
     });
     this.hub.on('cameraLeft', (camId) => {
       const c = this.cams.get(camId);
       this.cams.delete(camId);
       this.renderRemoteCams();
+      this.updateStreams();
       this.lostCams.add(camId);
       this.api.send('connection_lost', { component: 'camera', camera: { id: camId, name: c?.name || camId } });
       toast(`Kamera „${c?.name || camId}“ getrennt`);
@@ -1906,7 +2099,7 @@ const master = {
     });
     this.hub.on('message', (camId, msg) => {
       if (msg.t === 'det') this.onCameraEvent({ ...msg.ev, camId });
-      else if (msg.t === 'status') { const c = this.cams.get(camId); if (c) { c.fps = msg.fps; c.calibrated = msg.calibrated; c.moved = !!msg.moved; } }
+      else if (msg.t === 'status') { const c = this.cams.get(camId); if (c) { c.fps = msg.fps; c.calibrated = msg.calibrated; c.moved = !!msg.moved; c.hidden = !!msg.hidden; } }
       else if (msg.t === 'pong' && Number.isFinite(msg.a) && Number.isFinite(msg.b)) {
         // Uhrabgleich wie bei NTP: Kamerauhr − iPad-Uhr, Mittelwert über die letzten Messungen
         const now = Date.now();
@@ -1954,10 +2147,17 @@ const master = {
       toast(reason, 4000);
       $('#online-status').textContent = reason;
       $('#chip-online').hidden = true;
+      this.opponentLost = true;
+      this.remoteWall.clear();
       this.endOnlineGame();
+      this.renderStatus();
     });
-    om.on('remoteStream', (stream) => { const v = $('#remote-video'); v.srcObject = stream; v.play().catch(() => {}); });
-    if (this.localCam?.stream) om.setLocalStream(this.localCam.stream);
+    // Alle Perspektiven des Gegners (Hauptkamera + Zusatzkameras)
+    om.on('remoteStream', (stream, meta) => { this.remoteWall.set(meta.camId || 'gegner', stream, { label: meta.label || 'Kamera des Gegners', primary: !!meta.primary }); this.renderStatus(); });
+    om.on('remoteStreamEnded', (meta) => { this.remoteWall.remove(meta.camId || 'gegner'); });
+    om.on('streaming', () => this.renderStatus());
+    this.opponentLost = false;
+    om.setStreams(this.streamList());
     try {
       if (kind === 'host') { const c = await om.host(); $('#online-status').innerHTML = `Code für deinen Gegner: <b class="code">${c}</b>`; }
       else if (kind === 'join') await om.join(code);
@@ -2021,8 +2221,10 @@ const master = {
     $('#online-idle').hidden = false;
     $('#online-active').hidden = true;
     $('#chip-online').hidden = true;
-    $('#remote-video').srcObject = null;
+    this.remoteWall.clear();
+    this.opponentLost = false;
     this.endOnlineGame();
+    this.renderStatus();
   },
 
   /** Online-Spiel ist vorbei: lokales Spiel (Teilnehmer und Spielerliste passend) wiederherstellen. */
@@ -2067,6 +2269,10 @@ const master = {
         this.afterChange();
         break;
       case 'resetReference': this.resetCameras(true); break;
+      // Bestätigung, Spiel-Verknüpfung und Abgleich mit dem Empfänger (siehe docs/API.md)
+      case 'ack': this.integration.onAck?.(cmd); break;
+      case 'linkMatch': this.integration.linkMatch?.(cmd.matchId); break;
+      case 'state': this.integration.onExternalState?.(cmd); break;
       default: break;
     }
   },
@@ -2157,6 +2363,11 @@ const camView = {
     }
   },
 
+  /** iPhone im Hintergrund: Safari hält die Kamera an – dem iPad sofort melden (soweit iOS das noch zulässt). */
+  onVisibility(visible) {
+    this.link?.send({ t: 'status', fps: visible ? this.cam.fps : 0, calibrated: !!this.cam.H, moved: this.cam.moved, hidden: !visible });
+  },
+
   reviveCam() {
     const c = this.cam;
     if (!c?.running || c.alive || document.visibilityState !== 'visible') return;
@@ -2212,6 +2423,91 @@ const camView = {
       <div class="rs-turn">${st.turn.darts.map((d) => d.name).join(' · ') || '–'} <b>${st.turn.score}</b></div>
       ${st.checkout ? `<div class="rs-co">${st.checkout.join(' · ')}</div>` : ''}
       ${p ? '' : ''}`;
+  },
+};
+
+// ===========================================================================
+// Zuschauer-Ansicht (Browser des Gegners, ohne DartKamm-Konto oder Installation)
+// ===========================================================================
+const watchView = {
+  inited: false,
+  init() {
+    if (this.inited) return;
+    this.inited = true;
+    const code = new URLSearchParams(location.search).get('watch') || '';
+    this.wall = new VideoWall($('#watch-wall'), { emptyText: 'Warte auf das Live-Bild …' });
+    this.queue = new DelayedQueue();
+    this.holdMs = 60;
+    this.calls = new Map(); // camId → call (für die Statistik)
+    $('#btn-watch-layout').onclick = (e) => { const side = this.wall.layout !== 'side'; this.wall.setLayout(side ? 'side' : 'main'); e.target.textContent = side ? 'Großes Bild' : 'Nebeneinander'; };
+    if (!/^[A-Z0-9]{10}$/i.test(code)) { $('#watch-conn').textContent = 'Ungültiger Link'; return; }
+    const c = new WatchClient(settings);
+    this.client = c;
+    c.on('status', (text, ok) => { $('#watch-conn').textContent = text; $('#watch-conn').classList.toggle('ok', !!ok); });
+    c.on('closed', (reason) => { $('#watch-conn').textContent = reason; $('#watch-conn').classList.remove('ok'); this.warn('Verbindung unterbrochen – die Übertragung wurde beendet oder das Netz ist weg.'); });
+    c.on('stream', (stream, meta, call) => { this.wall.set(meta.camId || 'kamera', stream, { label: meta.label || 'Kamera', primary: !!meta.primary }); this.calls.set(meta.camId || 'kamera', call); });
+    c.on('streamEnded', (meta) => { this.wall.remove(meta.camId || 'kamera'); this.calls.delete(meta.camId || 'kamera'); });
+    // Spielstand erst anzeigen, wenn das Video so weit ist (Video steckt im Puffer, Daten sind schneller)
+    c.on('state', (st) => this.queue.push({ kind: 'state', st }, Date.now()));
+    c.on('event', (ev) => this.queue.push({ kind: 'event', ev }, Date.now()));
+    c.connect(code).catch((e) => { $('#watch-conn').textContent = `Keine Verbindung: ${e.message || e.type}`; });
+    setInterval(() => this.flush(), 100);
+    setInterval(() => this.checkVideo(), 1000);
+  },
+
+  flush() {
+    for (const it of this.queue.due(Date.now(), this.holdMs)) {
+      if (it.kind === 'state') this.renderState(it.st);
+      if (it.kind === 'event' && it.ev.type === 'turn') this.flashTurn(it.ev);
+    }
+  },
+
+  async checkVideo() {
+    const n = this.wall.count;
+    $('#watch-stream').textContent = n ? `Live · ${n} Perspektive${n === 1 ? '' : 'n'}` : 'Kein Video';
+    $('#watch-stream').classList.toggle('ok', n > 0);
+    // Verzögerung und Qualität aus der WebRTC-Statistik der Hauptperspektive
+    const call = this.calls.get(this.wall.mainId) || this.calls.values().next().value;
+    const pc = call?.peerConnection;
+    if (pc) {
+      try {
+        const stats = [...(await pc.getStats()).values()];
+        const d = estimateVideoDelay(stats);
+        this.holdMs = d.holdMs;
+        const q = this.prevStats ? connectionQuality(this.prevStats, stats, 1000) : null;
+        this.prevStats = stats;
+        $('#watch-sync').textContent = d.videoDelayMs != null ? `Video-Verzögerung ≈ ${d.videoDelayMs} ms – der Spielstand wird passend zum Bild angezeigt.` : '';
+        if (q) { $('#watch-quality').textContent = q.text; $('#watch-quality').className = `small q-${q.level}`; }
+        this.quality = q;
+      } catch { /* Statistik nicht verfügbar */ }
+    }
+    const frozen = this.wall.frames().filter((f) => isFrozen(f.lastFrameAt, Date.now()));
+    if (frozen.length) this.warn(`Bild eingefroren: ${frozen.map((f) => f.label).join(', ')} – Verbindung schwach oder Kamera angehalten.`);
+    else if (this.quality?.level === 'schlecht') this.warn(this.quality.text);
+    else $('#watch-warning').hidden = true;
+  },
+
+  warn(text) { $('#watch-warning').textContent = `⚠️ ${text}`; $('#watch-warning').hidden = false; },
+
+  renderState(st) {
+    if (!st) return;
+    this.state = st;
+    const players = st.players.map((p, i) => `<div class="w-player${i === st.current && !st.finished ? ' active' : ''}${st.winner === i ? ' winner' : ''}"><span>${escapeHtml(p.name)}</span><b>${escapeHtml(p.score)}</b><small>Legs ${p.legs ?? 0}</small></div>`).join('');
+    const cur = st.players[st.current];
+    $('#watch-score').innerHTML = `
+      <div class="w-title">${escapeHtml(st.title || '')}</div>
+      <div class="w-players">${players}</div>
+      <div class="w-turn">${st.finished ? `🏆 ${escapeHtml(st.players[st.winner]?.name || '')} gewinnt` : `Am Wurf: <b>${escapeHtml(cur?.name || '–')}</b>`}</div>
+      <div class="w-last"><small>Letzte Darts</small> ${st.lastThree.length ? st.lastThree.map((d) => `<span class="w-dart">${escapeHtml(d)}</span>`).join('') : '–'}</div>
+      ${st.checkout ? `<div class="w-co">Checkout: ${st.checkout.map(escapeHtml).join(' · ')}</div>` : ''}`;
+  },
+
+  flashTurn(ev) {
+    const el = $('#watch-score');
+    el.classList.remove('flash');
+    void el.offsetWidth;
+    el.classList.add('flash');
+    $('#watch-conn').title = `${ev.player || ''}: ${ev.bust ? 'Bust' : ev.score}`;
   },
 };
 
@@ -2330,6 +2626,7 @@ function openSettings() {
   f.peerHost.value = settings.peerHost;
   f.peerPort.value = settings.peerPort;
   f.peerPath.value = settings.peerPath;
+  f.iceServers.value = settings.iceServers || '';
   const dlg = $('#dlg-settings');
   dlg.onclose = () => {
     if (dlg.returnValue !== 'ok') return;
@@ -2343,6 +2640,9 @@ function openSettings() {
     settings.peerHost = f.peerHost.value.trim();
     settings.peerPort = f.peerPort.value.trim();
     settings.peerPath = f.peerPath.value.trim();
+    const ice = f.iceServers.value.trim();
+    if (ice && !parseIceServers(ice)) toast('TURN-Server: ungültiges Format – nicht übernommen', 5000);
+    else settings.iceServers = ice;
     saveSettings();
     master.localCam?.setSensitivity(settings.sensitivity);
     toast('Gespeichert');
@@ -2515,7 +2815,8 @@ function boot() {
   if (!window.isSecureContext) $('#https-warning').hidden = false;
   const params = new URLSearchParams(location.search);
   const hash = location.hash.replace('#', '');
-  if (params.get('join') || hash === 'camera') showView('camera');
+  if (params.get('watch')) showView('watch');
+  else if (params.get('join') || hash === 'camera') showView('camera');
   else if (hash === 'master') showView('master');
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -2527,4 +2828,4 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 else boot();
 
 // für Tests/Debugging
-window.dartcam = { master, camView, settings };
+window.dartcam = { master, camView, watchView, settings };

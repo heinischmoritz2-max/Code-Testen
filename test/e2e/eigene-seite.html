@@ -1,0 +1,6 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Testseite mit Score-Feld (für test/e2e/userscript.cjs)</title>
+<form onsubmit="return false"><input type="number" id="score"></form>
+<ul id="log"></ul>
+<script>document.getElementById('score').addEventListener('change', (e) => { const li = document.createElement('li'); li.textContent = e.target.value; document.getElementById('log').appendChild(li); });</script>

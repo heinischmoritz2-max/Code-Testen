@@ -42,6 +42,7 @@ oder eigene Online-Plattformen anbinden.
 |---|---|
 | `eventId` | weltweit eindeutig (UUID). **Empfänger müssen bereits gesehene IDs verwerfen** – nach einem Verbindungsabbruch sendet DartKamm alle zwischengespeicherten Ereignisse erneut (bis zu 500). |
 | `seq` | pro Gerät fortlaufend; Lücken zeigen verlorene Ereignisse, Sortierung bei verspäteter Zustellung |
+| `attempt` | Zustellversuch (1 = erstes Senden). Hat der Empfänger eine Aufnahme nicht bestätigt, sendet DartKamm **dieselbe** Nachricht (gleiche `eventId`) mit `attempt` 2–4 erneut. Empfänger: nicht doppelt verbuchen, aber erneut bestätigen. |
 | `ts` | Zeitstempel des sendenden Geräts (ISO 8601) |
 | `matchId` | eindeutige ID des laufenden Spiels (bei Online-Spielen auf beiden Geräten gleich) |
 
@@ -67,6 +68,8 @@ oder eigene Online-Plattformen anbinden.
 | `camera_moved` | eine Kamera wurde bewegt → Kalibrierung prüfen | `{ camera, pixels }` |
 | `connection_lost` / `connection_restored` | Kamera, Online-Gegner oder Schnittstelle getrennt/wieder da | `{ component: "camera"\|"online"\|"api", camera?, reason? }` |
 | `online_status` | Online-Spiel verbunden/verlassen | `{ status, role, opponent }` |
+| `detection_paused` / `detection_resumed` | DartKamm war nicht sichtbar (iPad: App-Wechsel) – Safari hält die Kamera dann an; in dieser Zeit wurde **nichts erkannt** | `{ reason: "background", camera }` / `{ pausedMs }` |
+| `score_resync` | nach einer gemeldeten Abweichung: kompletter DartKamm-Stand zum Abgleich | `{ reason, state: { matchId, players:[{name, score}] } }` |
 
 **Dart-Objekt:**
 
@@ -138,6 +141,27 @@ Per WebSocket als JSON-Nachricht, per Bridge als `POST /api/command`:
 { "cmd": "getState" }
 ```
 
+### Bestätigung, Spiel-Verknüpfung und Abgleich (Ziel „DartKamm-Schnittstelle“)
+
+Wählt man unter *Schnittstelle → Ziel für die Punkte* „DartKamm-Schnittstelle“, gilt eine Aufnahme erst
+als übertragen, wenn das empfangende Programm sie bestätigt. Ohne Bestätigung: bis zu 3 Wiederholungen
+(gleiche `eventId`, `attempt` 2–4), danach „Punkteübertragung fehlgeschlagen“.
+
+```json
+{ "cmd": "linkMatch", "matchId": "…" }                       // mit dem laufenden Spiel verbinden (matchId aus game_started/score_updated)
+{ "cmd": "ack", "eventId": "…", "matchId": "…", "status": "accepted" }   // angenommen → „Punkteübertragung erfolgreich“
+{ "cmd": "ack", "eventId": "…", "status": "entered" }        // eingetragen, Ziel-App kann die Annahme nicht bestätigen
+{ "cmd": "ack", "eventId": "…", "status": "rejected", "reason": "…" }
+{ "cmd": "state", "matchId": "…", "players": [{ "name": "Anna", "score": 321 }, { "name": "Ben", "score": 501 }] }
+```
+
+* `ack` mit einer anderen `matchId` als der des laufenden Spiels wird als **abgelehnt** gewertet (Schutz vor
+  Punkten im falschen Spiel). Doppelte Bestätigungen ändern nichts.
+* `state`: Weicht der Stand des Empfängers ab (Punkte, Spielerzahl, Namen; die Reihenfolge darf anders
+  sein, wenn Namen angegeben sind), **hält DartKamm die Übertragung an** und zeigt den Konflikt. Der
+  Spieler entscheidet: „DartKamm-Stand erneut senden“ (`score_resync`) oder „Geprüft – DartKamm stimmt“.
+  Zurückgehaltene Aufnahmen werden danach gesendet; alles steht im Protokoll.
+
 ## Beispiele
 
 **Live mitlesen (Kommandozeile):**
@@ -182,7 +206,10 @@ while True:
 * **Web-Seiten mit Score-Eingabefeld:** Das [Userscript](../bridge/userscript.user.js)
   (Tampermonkey/Violentmonkey) trägt bestätigte Aufnahmen in ein Eingabefeld ein. **Nur für eigene
   Seiten oder Seiten, deren Nutzungsbedingungen automatisierte Eingaben erlauben** – es ist keine
-  offizielle Integration einer Dart-App.
+  offizielle Integration einer Dart-App. Standardmäßig läuft es nur auf `localhost`; auf DartCounter- und
+  Darts-Scorer-Seiten ist es gesperrt. Es meldet `ack` mit `status: "entered"` (eingetragen, aber nicht von
+  der Seite bestätigt) und trägt Wiederholungen nicht doppelt ein.
 * **DartCounter, Darts Scorer 180 und andere native Apps:** Keine offizielle Schnittstelle gefunden
-  (Stand 28.11.2026). DartKamm überträgt dorthin nichts. Für Online-Spiele den eingebauten
-  Online-Modus nutzen.
+  (Stand 29.11.2026, Details: [INTEGRATION.md](INTEGRATION.md)). DartKamm überträgt dorthin nichts; die
+  Adapter melden „keine offizielle Schnittstelle“. Für Spiele gegen Nutzer anderer Apps: Zuschauer-Link
+  (Live-Video + Spielstand im Browser), Punkte dort selbst eintragen.
