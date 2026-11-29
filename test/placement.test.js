@@ -31,18 +31,20 @@ test('Richtungsnamen, Grenzen und SVG', () => {
   assert.ok(Object.values(PLACEMENT).every((p) => p.result.wrong <= 0.1));
 });
 
-test('3 und 4 Kameras: alle auf oder unter Bullhöhe, keine über der Scheibe; mit Werfer möglich', async () => {
+test('1–6 Kameras: alle auf oder unter Bullhöhe, keine über der Scheibe; mit Werfer möglich', async () => {
   const { checkCamera } = await import('../sim/spieler-szene.mjs');
-  for (const n of [3, 4]) {
+  for (const n of [1, 2, 3, 4, 5, 6]) {
     const p = placementFor(n);
-    for (const c of [...p.cams, ...p.alternative.cams]) {
+    for (const c of [...p.cams, ...(p.alternative?.cams || [])]) {
       const cam = makeCamera(c.az, p.tilt);
       assert.ok(cam.pos.y >= -1, `${n}/${c.where}: Kamera über dem Bull`);
       assert.equal(checkCamera(cam).valid, true, `${n}/${c.where}: ${checkCamera(cam).reasons.join(', ')}`);
       assert.doesNotMatch(c.position, /über dem Bull/);
     }
-    assert.ok(p.risk.safer.per10k < p.risk.per10k && p.risk.per10k < p.alternative.risk.per10k);
-    assert.equal(p.result.wrong, 0);
+    assert.ok(p.risk.safer.per10k < p.risk.per10k, `${n}: sicherere Variante`);
+    if ([3, 4, 5].includes(n)) assert.ok(p.risk.per10k < p.alternative.risk.per10k, `${n}: Aufrüst-Alternative wird öfter getroffen`);
+    if (n >= 3) assert.equal(p.result.wrong, 0);
+    assert.ok(p.misses.zero > 80);
   }
   assert.deepEqual(placementFor(4).cams.map((c) => c.where), ['links, etwas tiefer', 'unten, leicht links', 'unten, leicht rechts', 'rechts, etwas tiefer']);
 });
@@ -56,7 +58,7 @@ test('2 Kameras: Empfehlung aus der Fehlwurf-Simulation – links + rechts, Alte
   assert.ok(p.risk.safer.per10k < p.risk.per10k);
   assert.equal((placementSvg(2).match(/class="alt"/g) || []).length, 2, 'Alternative im Bild markiert');
   assert.equal((placementSvg(3).match(/class="alt"/g) || []).length, 3);
-  assert.equal((placementSvg(5).match(/class="alt"/g) || []).length, 0, 'ohne Alternative keine Markierung');
+  assert.equal((placementSvg(6).match(/class="alt"/g) || []).length, 0, 'ohne Alternative keine Markierung');
   for (const c of [...p.cams, ...p.alternative.cams]) {
     const cam = makeCamera(c.az, p.tilt);
     assert.equal(checkCamera(cam).valid, true, `${c.where}: ${checkCamera(cam).reasons.join(', ')}`);

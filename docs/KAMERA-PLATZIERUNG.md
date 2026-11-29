@@ -9,14 +9,14 @@ die echte Bildverarbeitung sind nicht enthalten – die echte Erkennungsrate mis
 
 | Kameras | Empfehlung | automatisch gewertet | Rückfrage | **falsch gewertet** | nicht gesehen |
 |---|---|---|---|---|---|
-| 1 | seitlich, Blickwinkel ≈ 45° | 57 % | 39 % | **0,08 %** | 3,9 % |
+| 1 | seitlich auf Bullhöhe, ≈ 35° (Alternative bei vielen Anfängern: direkt unter der Scheibe)¹ | 60 % | 37 % | **0,08 %** | 3,6 % |
 | 2 | links + rechts auf Bullhöhe, ≈ 35° (Alternative bei vielen Anfängern: unten links + unten rechts)¹ | 60 % | 40 % | **0,02 %** | 0 % |
 | 3 | unterer Halbkreis: unten links, direkt unten, unten rechts, ≈ 35°¹ | 63 % | 37 % | **0 %** | 0 % |
 | 4 | unterer Halbkreis: links etwas tiefer, 2 × unten, rechts etwas tiefer, ≈ 35°¹ | 66 % | 34 % | **0 %** | 0 % |
-| 5 | alle 72°, ≈ 35° | 66 % | 34 % | **0 %** | 0 % |
-| 6 | alle 60°, ≈ 35° | 67 % | 33 % | **0 %** | 0 % |
+| 5 | unterer Halbkreis, alle unter Bullhöhe, ≈ 35°¹ | 68 % | 32 % | **0 %** | 0 % |
+| 6 | unterer Halbkreis von links bis rechts, ≈ 45°¹ | 68 % | 32 % | **0 %** | 0 % |
 
-¹ Zeilen 2–4 aus der Simulation mit Werfer und Fehlwürfen (Abschnitt „2, 3 und 4 Kameras mit Fehlwürfen“ unten). Die früheren
+¹ Alle Zeilen aus der Simulation mit Werfer und Fehlwürfen (Abschnitt „2, 3 und 4 Kameras mit Fehlwürfen“ unten). Die früheren
   Empfehlungen für 3 und 4 Kameras hatten eine Kamera **über** der Scheibe – dort treffen Fehlwürfe am häufigsten
   (3 Kameras oben/unten links/unten rechts: ≈ 13 Treffer je 10.000 Darts, Anfänger ≈ 35).
 

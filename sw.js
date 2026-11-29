@@ -1,5 +1,5 @@
 // Service Worker: App offline-fähig machen (Netzwerk zuerst, Cache als Rückfall)
-const CACHE = 'dartcam-v15';
+const CACHE = 'dartcam-v16';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icons/icon.svg',
   'js/app.js', 'js/board.js', 'js/boardview.js', 'js/calibration.js', 'js/camera.js', 'js/detector.js',
