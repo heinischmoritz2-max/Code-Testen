@@ -190,6 +190,13 @@ export function summarize(per, ids = MISS.levels.map((L) => L.id)) {
 export const meritMiss = (s) => s.autoAll - 25 * s.wrongAll - 0.5 * s.board.missed - 0.5 * s.hitsPer10k;
 
 export const PATTERNS = {
+  1: [
+    { name: 'rechts', az: [0] },
+    { name: 'links', az: [180] },
+    { name: 'unten', az: [90] },
+    { name: 'unten rechts', az: [45] },
+    { name: 'oben', az: [270] },
+  ],
   2: [
     { name: 'links + rechts', az: [180, 0] },
     { name: 'oben + unten', az: [270, 90] },
@@ -215,6 +222,20 @@ export const PATTERNS = {
     { name: 'je 2 links und rechts', az: [160, 200, 340, 20] },
     { name: 'unterer Halbkreis', az: [160, 110, 70, 20] },
     { name: 'links, rechts, unten links, unten rechts', az: [180, 0, 135, 45] },
+  ],
+  5: [
+    { name: 'unterer Halbkreis (links bis rechts)', az: [180, 135, 90, 45, 0] },
+    { name: 'unterer Halbkreis, alle unter Bullhöhe', az: [160, 125, 90, 55, 20] },
+    { name: 'je 2 links und rechts + 1 unten', az: [160, 200, 340, 20, 90] },
+    { name: 'gleichmäßig (alle 72°, eine oben)', az: [270, 342, 54, 126, 198] },
+    { name: 'gleichmäßig (alle 72°, eine unten)', az: [90, 162, 234, 306, 18] },
+  ],
+  6: [
+    { name: 'unterer Halbkreis (links bis rechts)', az: [180, 144, 108, 72, 36, 0] },
+    { name: 'je 2 links und rechts + 2 unten', az: [160, 200, 340, 20, 110, 70] },
+    { name: 'je 3 links und rechts', az: [150, 180, 210, 330, 0, 30] },
+    { name: 'gleichmäßig (alle 60°, eine oben)', az: [270, 330, 30, 90, 150, 210] },
+    { name: 'gleichmäßig (alle 60°, links und rechts)', az: [0, 60, 120, 180, 240, 300] },
   ],
 };
 export const TILTS = [25, 35, 45, 55, 65];
@@ -245,13 +266,13 @@ function evalCandidate(c, turns, seed, riskDarts) {
   return { n: c.n, pattern: c.pattern, tilt: c.tilt, dist: c.dist, name: c.name, valid, cams, all, byLevel, hitSamples: risk.samples.length ? risk.samples : hitSamples, score: +(valid ? meritMiss(all) : -999).toFixed(2) };
 }
 
-export function run({ darts = 4000, final = 16000, risk = 400000, seed = 21, log = console.log } = {}) {
+export function run({ darts = 4000, final = 16000, risk = 400000, seed = 21, counts = [2, 3, 4], log = console.log } = {}) {
   MODEL.calibSigmaPx = 1.5;
   const turns = throwsWithMisses(darts, seed);
   const turnsFinal = throwsWithMisses(final, seed + 100);
   const riskDarts = throwsWithMisses(risk, seed + 200).flat();
   const result = { counts: {} };
-  for (const count of [2, 3, 4]) {
+  for (const count of counts) {
     const rows = candidates(count).map((c) => {
       const r = evalCandidate(c, turns, seed + 2, riskDarts);
       log(`${r.valid ? '✓' : '✗'} ${count} Kam. ${r.name.padEnd(52)} richtig ${String(r.all.autoAll).padStart(5)} %  falsch ${String(r.all.wrongAll).padStart(4)} %  Rückfrage(Scheibe) ${String(r.all.board.asked).padStart(5)} %  Treffer/10k ${r.all.hitsPer10k}${r.valid ? '' : '  ← ' + [...new Set(r.cams.flatMap((k) => k.reasons))].join('; ')}`);
@@ -280,8 +301,9 @@ export function run({ darts = 4000, final = 16000, risk = 400000, seed = 21, log
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
-  const res = run({ darts: Number(arg('--darts', 4000)), final: Number(arg('--final', 16000)) });
-  for (const c of [2, 3, 4]) console.log(`Beste mit ${c} Kameras:`, res.counts[c].finals.slice(0, 3).map((f) => `${f.name} (${f.all.autoAll} % richtig, ${f.all.wrongAll} % falsch, ${f.all.hitsPer10k} Treffer/10k)`));
+  const counts = String(arg('--counts', '2,3,4')).split(',').map(Number).filter((n) => PATTERNS[n]);
+  const res = run({ darts: Number(arg('--darts', 4000)), final: Number(arg('--final', 16000)), counts });
+  for (const c of counts) console.log(`Beste mit ${c} Kameras:`, res.counts[c].finals.slice(0, 3).map((f) => `${f.name} (${f.all.autoAll} % richtig, ${f.all.wrongAll} % falsch, ${f.all.hitsPer10k} Treffer/10k)`));
   console.log('Fehlwürfe je Stärke:', res.levels.map((l) => `${l.name}: neben dem Doppel ${l.offBoard} %, im Surround ${l.surround} %, darüber hinaus ${l.beyond} %`).join(' | '));
   const file = arg('--json', null);
   if (file) { const fs = await import('node:fs'); fs.writeFileSync(file, JSON.stringify(res)); }

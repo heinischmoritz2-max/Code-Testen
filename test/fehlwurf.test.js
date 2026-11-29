@@ -44,3 +44,12 @@ test('Trefferrisiko: Kamera nah an der Wurfbahn wird getroffen, Kamera weit auß
   assert.equal(far.all, 0);
   assert.ok(near.per10k[1] > near.per10k[6], 'Anfänger treffen Kameras öfter als Profis');
 });
+
+test('Jede Kameraanzahl 1–6 hat mindestens 5 verschiedene Anordnungen, jede mit passender Kamerazahl', async () => {
+  const { PATTERNS } = await import('../sim/fehlwurf.mjs');
+  for (let n = 1; n <= 6; n++) {
+    assert.ok(PATTERNS[n].length >= 5, `${n} Kameras: ${PATTERNS[n].length} Anordnungen`);
+    for (const p of PATTERNS[n]) assert.equal(p.az.length, n, p.name);
+    assert.equal(new Set(PATTERNS[n].map((p) => p.az.join())).size, PATTERNS[n].length, 'keine doppelten Anordnungen');
+  }
+});
