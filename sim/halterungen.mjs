@@ -1,0 +1,145 @@
+#!/usr/bin/env node
+// Kameras nur dort, wo man sie wirklich befestigen kann: an Holzplatte, Regal, Balken, Schrank, Türen (und Wand).
+//
+// Für jede Befestigungsfläche des eigenen Raums (mein-raum.mjs) werden Punkte im Raster abgetastet. Die Kamera sitzt
+// mit einem Halter (direkt ≈ 5 cm, kurzer Halter 15 cm, Arm 30 cm) senkrecht vor der Fläche und schaut auf die
+// Scheibenmitte. Jede Stelle wird geprüft (Werfer mit eigener Wurfbahn je Position, Raum, ganze Scheibe im Bild) und
+// mit virtuellen Darts bewertet. Aus den besten Stellen werden Kombinationen für 2–6 Kameras gesucht (Strahlsuche).
+//
+// Aufruf: node sim/halterungen.mjs [--screen 1500] [--final 16000] [--json ergebnis.json]
+
+import { MODEL, cameraAt } from './kamera-simulator.mjs';
+import { ROOM, ROOM_OBSTACLES, evalCandidate, meritRoom } from './mein-raum.mjs';
+import { throwsWithMisses } from './fehlwurf.mjs';
+
+export const HOLDERS = [
+  { L: 50, name: 'direkt (Halter ≈ 5 cm)' },
+  { L: 150, name: 'kurzer Halter 15 cm' },
+  { L: 300, name: 'Arm 30 cm' },
+];
+
+const norm = (v) => { const l = Math.hypot(v.x, v.y, v.z); return { x: v.x / l, y: v.y / l, z: v.z / l }; };
+const range = (a, b, step) => { const out = []; for (let v = a; v <= b + 1e-6; v += step) out.push(Math.round(v)); return out; };
+
+/**
+ * Befestigungsflächen mit Abtastpunkten. kind: 'platte' (wandert mit der Platte), 'fest' (am Raum),
+ * 'tuer' (Türblatt – bewegt sich beim Öffnen). n = Richtung, in die der Halter von der Fläche weg zeigt.
+ */
+export function surfaces() {
+  const R = ROOM, P = R.panel.box, Sh = R.shelf.box, Bm = R.beam.box, C = R.cabinet?.box, wallX = R.rightWall;
+  const S = [];
+  const add = (id, name, kind, n, pts, holders = HOLDERS) => S.push({ id, name, kind, n: norm(n), holders, pts });
+  // Holzplatte, Vorderseite (nicht auf Auffangring / Scheibe)
+  add('platte', 'Holzplatte, Vorderseite', 'platte', { x: 0, y: 0, z: 1 },
+    range(-450, 450, 75).flatMap((x) => range(-450, 400, 75).map((y) => ({ x, y, z: P.max.z }))).filter((p) => Math.hypot(p.x, p.y) > R.surroundRadius + 30));
+  add('platte-oben', 'Holzplatte, Oberkante', 'platte', { x: 0, y: -0.6, z: 0.8 }, range(-450, 450, 75).map((x) => ({ x, y: P.min.y, z: -65 })));
+  add('platte-links', 'Holzplatte, linke Kante', 'platte', { x: -0.6, y: 0, z: 0.8 }, range(-450, 400, 75).map((y) => ({ x: P.min.x, y, z: -65 })));
+  add('platte-rechts', 'Holzplatte, rechte Kante', 'platte', { x: 0.6, y: 0, z: 0.8 }, range(-450, 400, 75).map((y) => ({ x: P.max.x, y, z: -65 })));
+  // Regal (hängt an der Platte): Vorderkante (Klemme), Oberseite (Handy steht)
+  add('regal-kante', 'Regal, Vorderkante', 'platte', { x: 0, y: -0.5, z: 0.87 }, range(-470, 520, 75).map((x) => ({ x, y: Sh.min.y, z: Sh.max.z })));
+  add('regal-oben', 'Regal, Oberseite (Handy steht)', 'platte', { x: 0, y: -1, z: 0 },
+    range(-150, 520, 75).flatMap((x) => range(-20, 200, 70).map((z) => ({ x, y: Sh.min.y, z }))), [{ L: 80, name: 'steht (Mitte ≈ 8 cm über dem Regal)' }]);
+  // Balken
+  add('balken-unten', 'Balken, Unterseite', 'fest', { x: 0, y: 1, z: 0 }, range(Bm.min.x + 30, Bm.max.x - 30, 60).flatMap((x) => range(-50, Bm.max.z - 20, 60).map((z) => ({ x, y: Bm.max.y, z }))));
+  add('balken-vorn', 'Balken, Vorderseite', 'fest', { x: 0, y: 0, z: 1 }, range(Bm.min.x + 30, Bm.max.x - 30, 90).flatMap((x) => range(-1300, Bm.max.y - 40, 90).map((y) => ({ x, y, z: Bm.max.z }))));
+  // Schrank links
+  if (C) {
+    add('schrank-seite', 'Schrank, rechte Seite', 'fest', { x: 1, y: 0, z: 0 }, range(C.min.y, Math.min(C.max.y, 1300), 100).flatMap((y) => range(-50, C.max.z - 15, 70).map((z) => ({ x: C.max.x, y, z }))));
+    add('schrank-oben', 'Schrank, Oberseite', 'fest', { x: 0, y: -1, z: 0 }, range(C.max.x - 150, C.max.x - 10, 70).flatMap((x) => range(-50, C.max.z - 15, 70).map((z) => ({ x, y: C.min.y, z }))));
+    add('schrank-vorn', 'Schrank, Vorderseite', 'fest', { x: 0, y: 0, z: 1 }, range(C.max.x - 250, C.max.x - 20, 80).flatMap((x) => range(C.min.y, 1000, 100).map((y) => ({ x, y, z: C.max.z }))));
+  }
+  // rechte Wand mit Tür (Türblatt bewegt sich, Rahmen und Wand nicht)
+  const d = R.rightDoor;
+  const wallPts = range(0, 1600, 100).flatMap((z) => range(-700, 700, 100).map((y) => ({ x: wallX, y, z })));
+  add('tuer-rechts', 'Tür rechts, Türblatt', 'tuer', { x: -1, y: 0, z: 0 }, wallPts.filter((p) => p.z > d.from && p.z < d.to));
+  add('tuerrahmen-rechts', 'Tür rechts, Rahmen', 'fest', { x: -1, y: 0, z: 0 }, wallPts.filter((p) => (p.z >= d.from - 100 && p.z <= d.from) || (p.z >= d.to && p.z <= d.to + 100)));
+  add('wand-rechts', 'rechte Wand (neben der Tür)', 'fest', { x: -1, y: 0, z: 0 }, wallPts.filter((p) => p.z < d.from - 100 || p.z > d.to + 100));
+  // Tür hinter der Platte – nur unter dem Regal sichtbar
+  add('tuer-hinten', 'Tür hinter der Platte (unter dem Regal)', 'fest', { x: 0, y: 0, z: 1 }, range(-380, 400, 130).flatMap((x) => range(500, 1300, 130).map((y) => ({ x, y, z: R.wall }))));
+  return S;
+}
+
+/** Alle Kamera-Stellen: Fläche × Punkt × Halter. */
+export function mountCandidates() {
+  const out = [];
+  for (const s of surfaces()) for (const p of s.pts) for (const h of s.holders) {
+    const pos = { x: p.x + s.n.x * h.L, y: p.y + s.n.y * h.L, z: p.z + s.n.z * h.L };
+    out.push({ id: `${s.id}:${p.x}/${p.y}/${p.z}:${h.L}`, surface: s.id, surfaceName: s.name, kind: s.kind, holder: h.name, L: h.L, at: p, pos });
+  }
+  return out;
+}
+
+const PENALTY = { tuer: 2 }; // Türblatt: nach jedem Öffnen neu kalibrieren
+const where = (m) => {
+  const x = Math.round(m.pos.x / 10), y = Math.round(m.pos.y / 10), z = Math.round(m.pos.z / 10);
+  return `${Math.abs(x) < 3 ? 'mittig' : `${Math.abs(x)} cm ${x > 0 ? 'rechts' : 'links'}`}, ${Math.abs(y) < 3 ? 'auf Bullhöhe' : `${Math.abs(y)} cm ${y > 0 ? 'unter' : 'über'} dem Bull`}, ${z} cm vor der Scheibe`;
+};
+
+function evalSet(ms, turns, seed, riskDarts) {
+  const c = { n: ms.length, group: 'Halterung', pattern: ms.map((m) => m.surfaceName).join(' + '), tilt: null, dist: null, name: ms.map((m) => `${m.surfaceName} (${m.holder})`).join(' + '), make: () => ms.map((m) => cameraAt(m.pos)) };
+  const r = evalCandidate(c, turns, seed, riskDarts);
+  const pen = ms.reduce((s, m) => s + (PENALTY[m.kind] || 0), 0);
+  return { ...r, mounts: ms.map((m) => ({ id: m.id, surface: m.surface, surfaceName: m.surfaceName, kind: m.kind, holder: m.holder, L: m.L, at: m.at, pos: m.pos, where: where(m) })), penalty: pen, score: +(r.valid ? meritRoom(r.all) - pen : -999).toFixed(2) };
+}
+
+export function run({ screen = 1500, final = 16000, risk = 150000, seed = 21, beam = 10, pool = 30, log = console.log } = {}) {
+  MODEL.calibSigmaPx = 1.5;
+  const turns = throwsWithMisses(screen, seed);
+  const turnsFinal = throwsWithMisses(final, seed + 100);
+  const riskDarts = throwsWithMisses(risk, seed + 200).flat();
+  // 1) jede Stelle einzeln
+  const cands = mountCandidates();
+  log(`${cands.length} Stellen an ${surfaces().length} Befestigungsflächen`);
+  const singles = cands.map((m) => evalSet([m], turns, seed + 2, riskDarts));
+  const valid = singles.filter((s) => s.valid);
+  log(`${valid.length} davon möglich`);
+  const bySurface = {};
+  for (const s of singles) {
+    const k = s.mounts[0].surface;
+    (bySurface[k] ||= { name: s.mounts[0].surfaceName, kind: s.mounts[0].kind, tested: 0, valid: 0, best: null, reasons: {} }).tested++;
+    const B = bySurface[k];
+    if (s.valid) { B.valid++; if (!B.best || s.score > B.best.score) B.best = s; } else for (const r of new Set(s.cams.flatMap((x) => x.r))) B.reasons[r] = (B.reasons[r] || 0) + 1;
+  }
+  for (const [k, B] of Object.entries(bySurface)) log(`  ${B.name.padEnd(42)} ${B.valid}/${B.tested} möglich · beste: ${B.best ? `${B.best.all.autoAll} % (${B.best.mounts[0].holder}, ${B.best.cams[0].t}°, Treffer ${B.best.all.hitsPer10k})` : '–'}`);
+  // 2) Kombinationen: Strahlsuche aus den besten Einzelstellen (verschiedene Stellen, mind. 15 cm auseinander)
+  const top = [...valid].sort((a, b) => b.score - a.score);
+  const poolMs = []; const seen = new Set();
+  for (const s of top) { const m = s.mounts[0]; const key = `${m.surface}:${Math.round(m.pos.x / 100)}:${Math.round(m.pos.y / 100)}`; if (seen.has(key)) continue; seen.add(key); poolMs.push(cands.find((c) => c.id === m.id)); if (poolMs.length >= pool) break; }
+  const apart = (ms, m) => ms.every((o) => Math.hypot(o.pos.x - m.pos.x, o.pos.y - m.pos.y, o.pos.z - m.pos.z) > 150);
+  const combos = { 1: top.slice(0, beam) };
+  let frontier = poolMs.map((m) => [m]);
+  for (let n = 2; n <= 6; n++) {
+    const next = new Map();
+    for (const base of frontier) for (const m of poolMs) {
+      if (!apart(base, m)) continue;
+      const ms = [...base, m].sort((a, b) => (a.id < b.id ? -1 : 1));
+      const key = ms.map((x) => x.id).join('|');
+      if (!next.has(key)) next.set(key, ms);
+    }
+    const evals = [...next.values()].map((ms) => evalSet(ms, turns, seed + 2, riskDarts)).filter((r) => r.valid).sort((a, b) => b.score - a.score);
+    combos[n] = evals.slice(0, beam);
+    frontier = combos[n].map((r) => r.mounts.map((mm) => cands.find((c) => c.id === mm.id)));
+    log(`${n} Kameras: ${next.size} Kombinationen geprüft, beste: ${evals[0]?.name} → ${evals[0]?.all.autoAll} %`);
+  }
+  // 3) die besten 3 je Anzahl mit eigenen, deutlich mehr Würfen nachrechnen
+  const finals = {};
+  for (let n = 1; n <= 6; n++) {
+    finals[n] = combos[n].slice(0, 3).map((r) => evalSet(r.mounts.map((mm) => cands.find((c) => c.id === mm.id)), turnsFinal, seed + 5, riskDarts)).sort((a, b) => b.score - a.score);
+    log(`★ ${n}: ${finals[n][0].name}: richtig ${finals[n][0].all.autoAll} %, falsch ${finals[n][0].all.wrongAll} %, Treffer ${finals[n][0].all.hitsPer10k}`);
+  }
+  const slim = (r) => ({ name: r.name, valid: r.valid, score: r.score, all: r.all, byLevel: r.byLevel, cams: r.cams, mounts: r.mounts, hits: r.hits });
+  return {
+    singles: singles.map((s) => ({ id: s.mounts[0].id, surface: s.mounts[0].surface, holder: s.mounts[0].holder, L: s.mounts[0].L, at: s.mounts[0].at, pos: s.mounts[0].pos, valid: s.valid, reasons: [...new Set(s.cams.flatMap((x) => x.r))], tilt: s.cams[0].t, auto: s.all.autoAll, wrong: s.all.wrongAll, hits: s.all.hitsPer10k, score: s.score })),
+    surfaces: Object.fromEntries(Object.entries(bySurface).map(([k, B]) => [k, { name: B.name, kind: B.kind, tested: B.tested, valid: B.valid, reasons: B.reasons, best: B.best && slim(B.best) }])),
+    combos: Object.fromEntries(Object.entries(combos).map(([n, l]) => [n, l.map(slim)])),
+    finals: Object.fromEntries(Object.entries(finals).map(([n, l]) => [n, l.map(slim)])),
+    screen, final, risk, room: ROOM, obstacles: ROOM_OBSTACLES.length,
+  };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
+  const res = run({ screen: Number(arg('--screen', 1500)), final: Number(arg('--final', 16000)), risk: Number(arg('--risk', 150000)) });
+  const file = arg('--json', null);
+  if (file) { const fs = await import('node:fs'); fs.writeFileSync(file, JSON.stringify(res)); }
+}
