@@ -40,7 +40,7 @@ test('Auf dem Regal ist die Kamera zu nah: Scheibe nicht ganz im Bild', () => {
 });
 
 test('Jede Kategorie 1–6 hat Anordnungen rund um die Scheibe und Plätze in diesem Raum', () => {
-  assert.equal(ROOM_OBSTACLES.length, 4);
+  assert.equal(ROOM_OBSTACLES.length, 5, 'Regal, Kante, Ständer, Balken, Schrank');
   for (let n = 1; n <= 6; n++) {
     const c = candidates(n);
     assert.ok(c.filter((x) => x.group === 'rund um die Scheibe').length >= 100, `${n}: Winkel × Abstand × Anordnung`);
@@ -48,4 +48,14 @@ test('Jede Kategorie 1–6 hat Anordnungen rund um die Scheibe und Plätze in di
     for (const set of ROOM_SETS[n]) { assert.equal(set.length, n); for (const s of set) assert.ok(SPOTS[s], s); }
   }
   assert.equal(ROOM.rightWall, 880);
+});
+
+test('Schrank links: Kamera darin ist ungültig, die empfohlenen linken Kameras haben Abstand', () => {
+  assert.ok(ROOM.cabinet, 'Schrank ist im Modell');
+  assert.ok(checkRoom(cameraAt({ x: -1000, y: 400, z: 200 })).reasons.includes('steckt in: Schrank'));
+  for (const s of ['Arm links 35°', 'Arm links 45°', 'Arm unten links 35°', 'Plattenrand links']) {
+    const p = SPOTS[s]().pos;
+    assert.ok(p.x - ROOM.cabinet.box.max.x > 250, `${s}: ${Math.round(p.x - ROOM.cabinet.box.max.x)} mm Abstand`);
+    assert.deepEqual(checkRoom(SPOTS[s]()).reasons, []);
+  }
 });

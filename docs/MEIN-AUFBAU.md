@@ -12,6 +12,9 @@ an der Platte). Je 4000 Darts, die besten nochmals mit 16.000 Darts.
 * Regal ≈ 43 cm unter dem Bull, ≈ 28 cm tief, ≈ 103 cm breit; Dart-Ständer links darauf.
 * Rechte Wand ≈ 88 cm rechts vom Bull, mit Tür nahe der Ecke (geht laut Fotos vermutlich vom Dartraum weg auf).
 * Balken über der Scheibe (Unterkante ≈ 2,45 m), Dachschräge fällt links ab.
+* Großer Schrank links an der Scheibenwand (Angabe): rechte Seite 70–100 cm vom Bull, ≈ 40 cm tief, ≈ 1,5 m hoch.
+  Gerechnet mit 85 cm; mit 70 und 100 cm geprüft: keine Empfehlung ändert sich, die empfohlenen linken Kameras
+  bleiben mindestens ≈ 25 cm vom Schrank entfernt (bei 70 cm fällt nur „4 × je 2 links und rechts, 65°, 0,8 m“ weg).
 * Nicht aus den Fotos ablesbar: Abstand zur Abwurflinie (angenommen 2,37 m).
 
 ## Empfehlung je Kameraanzahl

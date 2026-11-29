@@ -9,6 +9,7 @@
 //     Dart-Ständer links (Flights reichen bis ≈ 26 cm unter das Bull)
 //   • rechte Wand ≈ 88 cm rechts vom Bull (mit Tür nahe der Ecke)
 //   • Holzbalken über der Scheibe (Unterkante ≈ 2,45 m), Dachschräge fällt nach links ab
+//   • großer Schrank links an der Scheibenwand (Angabe: rechte Seite 70–100 cm vom Bull, ≈ 40 cm tief, ≈ 1,5 m hoch)
 // Alle Maße sind aus den Fotos geschätzt (Maßstab: Scheibe 451 mm) – ±5 cm, bei Tiefe/Abständen eher ±10 cm.
 //
 // Getestet je Kameraanzahl 1–6: alle Anordnungen rund um die Scheibe (fehlwurf.mjs) × 5 Winkel × 4 Abstände
@@ -37,9 +38,20 @@ export const ROOM = {
   ceiling: 2900,                  // Raumhöhe über der Scheibe (geschätzt)
   slope: { startX: -600, perMm: 1 }, // links davon fällt die Dachschräge mit 45° ab
   rightDoor: { from: 100, to: 900, hingeZ: 900 }, // Tür in der rechten Wand (Klinke zur Ecke hin)
+  cabinet: null, // großer Schrank links – setCabinet()
 };
-const roomBoxes = () => [ROOM.shelf, ROOM.shelfLip, ROOM.holder, ROOM.beam];
+/**
+ * Großer Schrank links an der Scheibenwand. Lage nicht vermessen: rechte Seite rightX mm links vom Bull (negativ),
+ * Tiefe depth mm von der Wand, Höhe height mm über dem Boden.
+ */
+export function setCabinet(rightX = -1300, depth = 600, height = 2000, width = 1200) {
+  ROOM.cabinet = B(rightX - width, rightX, ROOM.bullHeight - height, ROOM.bullHeight, ROOM.wall, ROOM.wall + depth, 'Schrank', 'obstacle');
+  ROOM_OBSTACLES.splice(0, ROOM_OBSTACLES.length, ...roomBoxes());
+  return ROOM.cabinet;
+}
+const roomBoxes = () => [ROOM.shelf, ROOM.shelfLip, ROOM.holder, ROOM.beam, ...(ROOM.cabinet ? [ROOM.cabinet] : [])];
 export const ROOM_OBSTACLES = roomBoxes();
+setCabinet(-850, 400, 1500); // Mitte der Angabe 70–100 cm; 70 und 100 cm geprüft: gleiche Empfehlungen
 
 /** Raumhöhe an der Stelle x (mm über dem Boden). */
 export function ceilingAt(x) {
@@ -65,6 +77,7 @@ export function mountFor(p) {
   const unit = Math.min(boxDist(p, ROOM.panel.box), boxDist(p, ROOM.shelf.box));
   const onShelf = p.y > ROOM.shelf.box.min.y - 160 && p.y < ROOM.shelf.box.min.y && p.z < ROOM.shelf.box.max.z && Math.abs(p.x) < 500;
   if (onShelf) return { kind: 'regal', text: 'steht auf dem Regal', arm: 0 };
+  if (ROOM.cabinet && boxDist(p, ROOM.cabinet.box) <= 200 && boxDist(p, ROOM.cabinet.box) < unit) return { kind: 'schrank', text: `am Schrank links (Arm ≈ ${Math.round(boxDist(p, ROOM.cabinet.box) / 10)} cm)`, arm: boxDist(p, ROOM.cabinet.box) };
   if (p.x > ROOM.rightWall - 200) return { kind: 'wand', text: `an der rechten Wand (Arm ≈ ${Math.round((ROOM.rightWall - p.x) / 10)} cm)`, arm: ROOM.rightWall - p.x };
   if (inBox({ ...p, y: p.y }, { min: { x: ROOM.beam.box.min.x - 150, y: -2000, z: -100 }, max: { x: ROOM.beam.box.max.x + 150, y: ROOM.beam.box.max.y + 150, z: ROOM.beam.box.max.z + 250 } })) return { kind: 'balken', text: 'am Balken über der Scheibe', arm: boxDist(p, ROOM.beam.box) };
   if (unit <= 650) {
