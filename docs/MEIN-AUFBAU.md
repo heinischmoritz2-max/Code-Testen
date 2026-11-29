@@ -17,7 +17,31 @@ an der Platte). Je 4000 Darts, die besten nochmals mit 16.000 Darts.
   bleiben mindestens ≈ 25 cm vom Schrank entfernt (bei 70 cm fällt nur „4 × je 2 links und rechts, 65°, 0,8 m“ weg).
 * Nicht aus den Fotos ablesbar: Abstand zur Abwurflinie (angenommen 2,37 m).
 
-## Empfehlung je Kameraanzahl
+## Empfehlung mit echten Halterungen (sim/halterungen.mjs)
+
+Kameras nur dort, wo man sie befestigen kann: Holzplatte (Vorderseite, Kanten), Regal (Vorderkante, Oberseite),
+Balken, Schrank (Seite, Oberseite, Vorderseite), Tür rechts (Türblatt, Rahmen), rechte Wand, Tür hinter der Platte.
+1761 Stellen (Punkte im Raster × Halter direkt ≈ 5 cm / 15 cm / Arm 30 cm), jede mit Werfer (eigene Wurfbahn je
+Position) und Fehlwürfen bewertet; Kombinationen für 2–6 Kameras per Strahlsuche aus den besten 30 Stellen, die besten
+3 je Anzahl mit 16.000 Darts nachgerechnet.
+
+| Kameras | Halterungen (Klemme an der Regal-Vorderkante, Lage vom Bull aus) | richtig | falsch | Treffer je 10.000 (Anfänger) |
+|---|---|---|---|---|
+| 1 | 20 cm rechts, Arm 30 cm | 61,7 % | 0,07 % | 0,6 (1,3) |
+| 2 | 17 cm links + 20 cm rechts, je Arm 30 cm | 62,4 % | 0,01 % | 1,7 (4,3) |
+| 3 | 40 cm links (Arm 30) + 20 cm rechts (Arm 30) + 28 cm rechts (Halter 15 cm) | 63,9 % | 0,01 % | 0,9 (1,9) |
+| 4 | wie 3 + 5 cm rechts direkt an der Kante | 65,7 % | 0,01 % | 1,1 (2,4) |
+| 5 | wie 4 + 17 cm links (Arm 30) | 68,0 % | 0 % | 2,1 (5,3) |
+| 6 | 5 an der Regalkante + 1 an der Holzplatte oben links (37 cm links, 37 cm über dem Bull, Arm 30 cm) | 68,2 % | 0 % | 2,0 (4,5) |
+
+Arm 30 cm = schräg nach vorn-oben: die Kamera sitzt ≈ 15 cm über der Regaloberkante (≈ 1,45 m hoch) und ≈ 49 cm vor
+der Scheibe. Halter 15 cm: ≈ 1,37 m hoch, 36 cm vor. Direkt: ≈ 1,32 m hoch, 27 cm vor.
+
+Beste Stelle je Fläche (eine Kamera allein): Regal-Vorderkante 61 %, Holzplatte vorn 63 % (aber nur über der Scheibe,
+4,5 Treffer je 10.000), Tür rechts 54 % (bewegt sich beim Öffnen), Balken vorn 49 %, Türrahmen 47 %, rechte Wand 45 %,
+Schrank 36–45 %, Plattenkanten 33–40 %, Regal-Oberseite 25 % (zu nah), unter dem Regal 0 von 147 möglich.
+
+## Empfehlung je Kameraanzahl (frei im Raum, ohne Halterung – überholt)
 
 Positionen vom Bull aus; „vor der Scheibe“ = Abstand von der Scheibenfläche. Alle Kameras auf die Scheibenmitte richten.
 

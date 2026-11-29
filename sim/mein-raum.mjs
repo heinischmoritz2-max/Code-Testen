@@ -99,7 +99,7 @@ export function checkRoom(cam) {
   if (p.z < ROOM.panel.box.max.z + 30 && Math.abs(p.x) < 520) reasons.push('hinter / in der Holzplatte');
   for (const b of roomBoxes()) if (inBox(p, b.box, 40)) reasons.push(`steckt in: ${b.name}`);
   const blocked = roomBlockedShare(cam);
-  if (blocked > 0.02) reasons.push(`Regal/Balken verdecken ${Math.round(blocked * 100)} % der Scheibe`);
+  if (blocked > 0.02) reasons.push(`Regal, Balken oder Schrank verdecken ${Math.round(blocked * 100)} % der Scheibe`);
   const mount = mountFor(p);
   if (mount.kind === 'stativ') notes.push('braucht ein Stativ im Raum');
   // Tür in der rechten Wand: falls sie in den Dartraum aufgeht, schwenkt sie bis ≈ 80 cm in den Raum
