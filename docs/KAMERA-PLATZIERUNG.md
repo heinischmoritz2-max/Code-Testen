@@ -80,6 +80,39 @@ liegt diese Grenze bei rund 2,5 mm – ein großer Teil des Triples ist damit �
 wurde bewusst **nicht** gelockert: Wie groß die Messfehler an einer echten Scheibe sind, muss erst gemessen
 werden.
 
+## Mit Werfer an der Abwurflinie (sim/spieler-szene.mjs)
+
+Wer von vorne wirft, steht immer zwischen Scheibe und einer Frontalkamera. Die Szene setzt deshalb einen Werfer
+(ca. 1,76 m, Körper, Kopf, Wurfarm beim Abwurf) an die Oche (2,37 m) und prüft jede Kamera gegen:
+
+* **Wurfbahn** – Kegel von der Hand bis 24 cm um das Bull, plus 8 cm Abstand → dort darf keine Kamera stehen,
+* **Platz des Werfers** – bis 70 cm seitlich der Mitte, unter 2,1 m Höhe, zwischen 1,65 m und 2,8 m vor der Scheibe,
+* **Verdeckung** – der Werfer darf höchstens 2 % der Scheibe verdecken, und zwar bei **allen 4 Werfern**
+  (Rechtshänder mittig, 25 cm links, 25 cm rechts, Linkshänder),
+* ganze Scheibe im Bild, Kamera unter der Decke (2,5 m).
+
+Ergebnis (6000 Darts je Aufstellung, über alle 4 Werfer gemittelt, 1,5 px Kalibrierfehler):
+
+| Aufstellung | möglich? | richtig | falsch |
+|---|---|---|---|
+| frontal hinter dem Werfer, Augenhöhe, 3 m | nein – Werfer verdeckt bis 40 % | (20 %) | (0,3 %) |
+| frontal zwischen Werfer und Scheibe | nein – in der Wurfbahn | – | – |
+| frontal über dem Kopf (2,3 m hoch) | ja | 16 % | 0,6 % |
+| frontal an der Decke, 1,5 m vor der Scheibe | ja | 30 % | 0,1 % |
+| 1 Kamera oben, sehr flach (≈ 70°, am Lichtring) | ja | 64 % | 0,2 % |
+| 2 Kameras nah, 35° schräg, links + rechts | ja | 58 % | 0 % |
+| 3 Kameras nah, 35° schräg | ja | 62 % | 0 % |
+| 4 / 5 / 6 Kameras nah, 35° schräg | ja | 64 / 66 / 68 % | 0 % |
+| 2 seitlich + 1 über dem Kopf | ja | 39 % | 0 % |
+
+Folgerungen: Frontal ist entweder blockiert oder zu weit weg und zu flach. Nah (60–70 cm) und schräg (35–45°)
+rund um die Scheibe stört der Werfer nie. Eine ungenaue Zusatzkamera (frontal, weit weg) **verschlechtert** das
+Ergebnis, weil ihre Abweichung die Unsicherheit der Mittelung erhöht und mehr Darts nachgefragt werden.
+
+```bash
+node sim/spieler-szene.mjs --darts 6000 --map 600 --json ergebnis.json   # alle Aufstellungen + Positions-Karten
+```
+
 ## Nachrechnen
 
 ```bash

@@ -39,6 +39,8 @@ export const MODEL = {
   hiddenDetectRate: 0.8, // Anteil verdeckter Spitzen, die die Erkennung auch als verdeckt meldet
   pitchDeg: [10, 6],     // Steckwinkel: Flight höher als die Spitze (Mittel, Streuung)
   yawDeg: [0, 7],
+  // feste Hindernisse (z. B. der Werfer an der Abwurflinie): Kapseln {a, b, r} und Kugeln {c, r}
+  obstacles: [],
 };
 // Dart von der Spitze aus (mm entlang der Achse) – Radius des jeweiligen Abschnitts
 const DART_PARTS = [
@@ -87,6 +89,27 @@ export function makeCamera(azDeg, tiltDeg, opts = {}) {
   const cam = at(d);
   cam.azDeg = azDeg; cam.tiltDeg = tiltDeg; cam.distance = d;
   return cam;
+}
+
+/** Kamera an fester Position (mm), auf die Scheibenmitte gerichtet. */
+export function cameraAt(pos) {
+  const fpx = CAMERA.width / 2 / Math.tan((CAMERA.hfovDeg * Math.PI) / 360);
+  const cam = basis({ x: 0, y: 0, z: 0 }, pos, fpx);
+  const d = len(pos);
+  cam.distance = d;
+  cam.tiltDeg = +((Math.acos(Math.max(-1, Math.min(1, pos.z / d))) * 180) / Math.PI).toFixed(1);
+  cam.azDeg = Math.round(((Math.atan2(pos.y, pos.x) * 180) / Math.PI + 360) % 360);
+  return cam;
+}
+
+/** Ist die ganze Scheibe (inkl. Rand) im Bild? */
+export function boardInFrame(cam, radius = MODEL.boardFitRadius) {
+  for (let k = 0; k < 72; k++) {
+    const a = (k * Math.PI) / 36;
+    const p = project(cam, { x: Math.cos(a) * radius, y: Math.sin(a) * radius, z: 0 });
+    if (!p || p.u < 0 || p.u > CAMERA.width || p.v < 0 || p.v > CAMERA.height) return false;
+  }
+  return true;
 }
 
 function basis(target, pos, fpx) {
@@ -175,7 +198,24 @@ function segDist(P0, P1, Q0, Q1) {
 }
 
 /** Ist der 3D-Punkt p (auf Dart self bei Position tSelf) von der Kamera aus verdeckt? */
+/** Verdeckt ein festes Hindernis (Werfer) die Sichtlinie Kamera → p? */
+export function blockedByObstacles(cam, p, obstacles = MODEL.obstacles) {
+  for (const o of obstacles) {
+    if (o.c) {
+      // Kugel: Abstand Mittelpunkt → Sichtlinie (segDist kann keine Strecke der Länge 0)
+      const u = sub(p, cam.pos), a = dot(u, u);
+      const s = Math.max(0, Math.min(1, dot(sub(o.c, cam.pos), u) / a));
+      if (len(sub(add(cam.pos, mul(u, s)), o.c)) < o.r && s < 0.995) return true;
+    } else {
+      const r = segDist(cam.pos, p, o.a, o.b);
+      if (r.dist < o.r && r.s < 0.995) return true;
+    }
+  }
+  return false;
+}
+
 function occluded(cam, p, darts, self, tSelf) {
+  if (MODEL.obstacles.length && blockedByObstacles(cam, p)) return true;
   for (const d of darts) {
     for (const part of DART_PARTS) {
       // eigener Dart: nur Abschnitte deutlich hinter dem Punkt können ihn verdecken
