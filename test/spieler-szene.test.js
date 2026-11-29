@@ -51,3 +51,18 @@ test('Hindernis nur zwischen Kamera und Punkt zählt, nicht dahinter', () => {
   assert.equal(blockedByObstacles(cam, { x: 0, y: 0, z: 0 }, between), true);
   assert.deepEqual(MODEL.obstacles, [], 'Standard ohne Hindernisse');
 });
+
+test('Jede Werfer-Position hat ihre eigene Wurfbahn – die Kamera muss allen ausweichen', async () => {
+  const { releaseFor, STANCES: S } = await import('../sim/spieler-szene.mjs');
+  const right = S.find((s) => s.dx > 0);
+  const R = releaseFor(right);
+  assert.equal(R.x, right.dx, 'Hand steht dort, wo der Werfer steht');
+  // Punkt mitten in der Wurfbahn des rechts stehenden Werfers, aber außerhalb der mittleren
+  const f = 1500 / R.z, p = { x: R.x * f, y: R.y * f, z: 1500 };
+  assert.ok(corridorDistance(p, R) < 0);
+  assert.ok(corridorDistance(p) > 0, 'mittlere Wurfbahn trifft den Punkt nicht');
+  const c = checkCamera(cameraAt(p));
+  assert.ok(c.reasons.includes('steht in der Wurfbahn'));
+  assert.equal(c.corridorStance, right.name);
+  assert.equal(c.corridorByStance.length, S.length);
+});

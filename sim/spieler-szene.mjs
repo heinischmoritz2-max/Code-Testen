@@ -46,9 +46,14 @@ export const STANCES = [
   { name: 'Linkshänder, mittig', dx: 0, hand: 'L' },
 ];
 
-/** Abstand eines Punkts zur Wurfbahn (Kegel Hand → Scheibe); < 0 = mitten drin. */
-export function corridorDistance(p) {
-  const R = SCENE.release;
+/** Hand beim Abwurf für eine Werfer-Position: der Wurfarm steht dort, wo der Werfer an der Linie steht. */
+export const releaseFor = (st = { dx: 0 }) => ({ x: st.dx + SCENE.release.x, y: SCENE.release.y, z: SCENE.release.z });
+
+/**
+ * Abstand eines Punkts zur Wurfbahn (Kegel von der Hand zur Scheibe); < 0 = mitten drin.
+ * Jede Werfer-Position hat ihre eigene Wurfbahn (release = Hand dieser Position).
+ */
+export function corridorDistance(p, R = SCENE.release) {
   if (p.z <= 0 || p.z >= R.z) {
     // vor der Scheibe bzw. hinter der Hand: Abstand zur Hand oder zur Scheibenfläche
     if (p.z >= R.z) return Math.hypot(p.x - R.x, p.y - R.y, p.z - R.z) - SCENE.handRadius;
@@ -74,11 +79,14 @@ export function boardBlockedShare(cam, obstacles) {
 /** Prüft eine Kamera in der Szene. */
 export function checkCamera(cam, stances = STANCES) {
   const reasons = [];
-  const clear = corridorDistance(cam.pos);
+  // eigene Wurfbahn je Werfer-Position – die Kamera muss allen ausweichen (schlechtester Fall zählt)
+  const perStanceClear = stances.map((st) => corridorDistance(cam.pos, releaseFor(st)));
+  const clear = Math.min(...perStanceClear);
+  const worst = stances[perStanceClear.indexOf(clear)];
   if (clear < SCENE.clearance) reasons.push(clear < 0 ? 'steht in der Wurfbahn' : 'zu nah an der Wurfbahn');
-  // Platz des Werfers an der Linie (inkl. Ausholen, Schritt zur Seite): bis 70 cm seitlich, unter 2,1 m Höhe
+  // Platz des Werfers an der Linie (inkl. Ausholen, Schritt zur Seite): bis 70 cm seitlich seines Wurfarms, unter 2,1 m Höhe
   const h = SCENE.bullHeight - cam.pos.y;
-  if (clear >= SCENE.clearance && cam.pos.z > SCENE.release.z - 300 && cam.pos.z < SCENE.oche + 450 && Math.abs(cam.pos.x) < 700 && h < 2100) reasons.push('steht dem Werfer im Weg');
+  if (clear >= SCENE.clearance && cam.pos.z > SCENE.release.z - 300 && cam.pos.z < SCENE.oche + 450 && stances.some((st) => Math.abs(cam.pos.x - st.dx) < 700) && h < 2100) reasons.push('steht dem Werfer im Weg');
   // schlechtester Fall über alle Werfer-Positionen
   const perStance = stances.map((st) => boardBlockedShare(cam, thrower(st.dx, st.hand)));
   const blocked = Math.max(...perStance);
@@ -89,7 +97,7 @@ export function checkCamera(cam, stances = STANCES) {
   if (!boardInFrame(cam)) reasons.push('Scheibe nicht ganz im Bild');
   const mm = mmPerPixel(cam, { x: 0, y: 0 });
   return {
-    valid: reasons.length === 0, reasons, corridorMm: Math.round(clear), blockedPct: Math.round(blocked * 100), blockedByStance: perStance.map((v) => Math.round(v * 100)),
+    valid: reasons.length === 0, reasons, corridorMm: Math.round(clear), corridorStance: clear < SCENE.clearance ? worst.name : null, corridorByStance: perStanceClear.map((v) => Math.round(v)), blockedPct: Math.round(blocked * 100), blockedByStance: perStance.map((v) => Math.round(v * 100)),
     pos: { x: Math.round(cam.pos.x), y: Math.round(cam.pos.y), z: Math.round(cam.pos.z) },
     heightCm: Math.round(heightAboveFloor / 10), distanceCm: Math.round(cam.distance / 10),
     tilt: Math.round(cam.tiltDeg), az: Math.round(cam.azDeg), pxPerMm: +(1 / mm.mean).toFixed(2),
