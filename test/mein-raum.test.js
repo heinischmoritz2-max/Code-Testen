@@ -59,3 +59,11 @@ test('Schrank links: Kamera darin ist ungültig, die empfohlenen linken Kameras 
     assert.deepEqual(checkRoom(SPOTS[s]()).reasons, []);
   }
 });
+
+test('Schrank-Plätze: Befestigung „auf dem Schrank“ und flacher Blick', () => {
+  for (const n of ['Schrank oben, Handy steht', 'Schrank oben, Mini-Stativ 25 cm', 'Schrank oben, Arm 30 cm nach vorn']) {
+    const cam = SPOTS[n]();
+    assert.equal(mountFor(cam.pos).kind, 'schrank', n);
+    assert.ok(cam.tiltDeg > 50, `${n}: ${cam.tiltDeg}° – flacher als die empfohlenen 35–45°`);
+  }
+});

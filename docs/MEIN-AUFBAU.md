@@ -54,3 +54,26 @@ node sim/mein-raum.mjs --counts 1,2,3,4,5,6 --darts 4000 --final 16000 --json er
 
 Modell, keine Messung am echten Board. Mit gemessenen Maßen (Abstand zur Wand rechts, Regaltiefe, Abwurflinie)
 lässt sich das Ergebnis genauer rechnen.
+
+## Stellen im Raum – welche eignen sich? (je 1 Kamera allein, 8000–16.000 Darts)
+
+| Stelle | Eignung | Erkennung | Treffer je 10.000 (Anfänger) |
+|---|---|---|---|
+| Regalkante vorn, Klemmarm 20–40 cm (unten / unten links / unten rechts) | sehr gut | 60,7 % | 0,5 (1,5) |
+| Plattenkante seitlich, Arm ≈ 36 cm (62°) | gut | 55,5 % | 0,1 (0,3) |
+| Seitlich auf Bullhöhe, Arm ≈ 50 cm (35°) | gut, langer Arm | 62,2 % | 1,7 (4,7) |
+| Über der Scheibe (Arm an der Plattenoberkante) | nicht empfohlen | 65,8 % | 6,1 (16,4) |
+| Rechte Wand | wenig geeignet | 46–47 % | 0 |
+| Schrank oben, Arm 30 cm nach vorn (Schrankseite 70 / 85 / 100 cm) | wenig geeignet | 49 / 43 / 39 % | 0 |
+| Schrank oben, Handy steht oder Mini-Stativ | ungeeignet | 25–41 % | 0 |
+| Schrank-Seite als Halter (Kamera ≈ 56 cm links, 30 cm vor) | möglich | 55,3 % | 0,1 (0,2) |
+| Am Balken | ungeeignet | 41,7 % | 0,05 |
+| Auf dem Regal (Handy steht) | ungeeignet | Scheibe nicht ganz im Bild | – |
+| Stativ auf dem Boden (z. B. unten, 1 m vor) | möglich | 50,8 % | 0 |
+
+Vom Schrank aus sieht die Kamera die Scheibe zu flach (53–76°). In Kombination verschlechtert er das Ergebnis
+(2 Kameras mit einer auf dem Schrank: 45–54 % statt 60 % mit „unten links + unten rechts“).
+
+```bash
+node -e "import('./sim/mein-raum.mjs').then((m) => m.evaluateSets([['Schrank oben, Arm 30 cm nach vorn'], ['Arm unten 35°']]))"
+```

@@ -77,6 +77,8 @@ export function mountFor(p) {
   const unit = Math.min(boxDist(p, ROOM.panel.box), boxDist(p, ROOM.shelf.box));
   const onShelf = p.y > ROOM.shelf.box.min.y - 160 && p.y < ROOM.shelf.box.min.y && p.z < ROOM.shelf.box.max.z && Math.abs(p.x) < 500;
   if (onShelf) return { kind: 'regal', text: 'steht auf dem Regal', arm: 0 };
+  const cab = ROOM.cabinet?.box;
+  if (cab && p.y < cab.min.y && cab.min.y - p.y <= 400 && p.x > cab.min.x - 50 && p.x < cab.max.x + 50 && p.z < cab.max.z + 350) return { kind: 'schrank', text: p.z > cab.max.z ? `auf dem Schrank, Arm ≈ ${Math.round((p.z - cab.max.z) / 10)} cm nach vorn` : (cab.min.y - p.y > 150 ? 'auf dem Schrank (kleines Stativ)' : 'steht auf dem Schrank'), arm: Math.max(0, p.z - cab.max.z) };
   if (ROOM.cabinet && boxDist(p, ROOM.cabinet.box) <= 200 && boxDist(p, ROOM.cabinet.box) < unit) return { kind: 'schrank', text: `am Schrank links (Arm ≈ ${Math.round(boxDist(p, ROOM.cabinet.box) / 10)} cm)`, arm: boxDist(p, ROOM.cabinet.box) };
   if (p.x > ROOM.rightWall - 200) return { kind: 'wand', text: `an der rechten Wand (Arm ≈ ${Math.round((ROOM.rightWall - p.x) / 10)} cm)`, arm: ROOM.rightWall - p.x };
   if (inBox({ ...p, y: p.y }, { min: { x: ROOM.beam.box.min.x - 150, y: -2000, z: -100 }, max: { x: ROOM.beam.box.max.x + 150, y: ROOM.beam.box.max.y + 150, z: ROOM.beam.box.max.z + 250 } })) return { kind: 'balken', text: 'am Balken über der Scheibe', arm: boxDist(p, ROOM.beam.box) };
@@ -126,6 +128,11 @@ export const SPOTS = {
   'Arm unten rechts 35°': () => makeCamera(45, 35),
   'Arm unten 35°': () => makeCamera(90, 35),
   'Arm links 45°': () => makeCamera(180, 45),
+  // auf dem Schrank links (Oberkante 1,5 m, Vorderkante 40 cm vor der Wand) – Lage hängt am Schrank
+  'Schrank oben, Handy steht': () => cameraAt({ x: ROOM.cabinet.box.max.x - 50, y: ROOM.cabinet.box.min.y - 80, z: ROOM.cabinet.box.max.z - 40 }),
+  'Schrank oben, Mini-Stativ 25 cm': () => cameraAt({ x: ROOM.cabinet.box.max.x - 50, y: ROOM.cabinet.box.min.y - 330, z: ROOM.cabinet.box.max.z - 40 }),
+  'Schrank oben, Arm 30 cm nach vorn': () => cameraAt({ x: ROOM.cabinet.box.max.x - 50, y: ROOM.cabinet.box.min.y - 200, z: ROOM.cabinet.box.max.z + 260 }),
+  'Schrank Seite, Arm nach rechts': () => cameraAt({ x: -560, y: 0, z: 300 }),
   'Arm rechts 45°': () => makeCamera(0, 45),
 };
 export const ROOM_SETS = {
@@ -138,6 +145,19 @@ export const ROOM_SETS = {
 };
 
 const distName = (d) => (d ? `${(d / 1000).toLocaleString('de-DE')} m` : 'nah');
+/** Bewertet beliebige Sätze benannter Plätze (z. B. neue Plätze) mit denselben Würfen wie run(). */
+export function evaluateSets(sets, { darts = 4000, final = 16000, risk = 400000, seed = 21, log = console.log } = {}) {
+  MODEL.calibSigmaPx = 1.5;
+  const turnsFinal = throwsWithMisses(final, seed + 100);
+  const riskDarts = throwsWithMisses(risk, seed + 200).flat();
+  return sets.map((set) => {
+    const c = { n: set.length, group: 'Plätze in diesem Raum', pattern: set.join(' + '), tilt: null, dist: null, name: set.join(' + '), make: () => set.map((s) => SPOTS[s]()), spots: set };
+    const r = evalCandidate(c, turnsFinal, seed + 5, riskDarts);
+    log(`${r.valid ? '✓' : '✗'} ${r.name.padEnd(70)} richtig ${r.all.autoAll} %  falsch ${r.all.wrongAll} %  Treffer/10k ${r.all.hitsPer10k}  ${r.cams.map((k) => `${k.t}° ${k.mount}`).join(' | ')}${r.valid ? '' : '  ← ' + [...new Set(r.cams.flatMap((k) => k.r))].join('; ')}`);
+    return r;
+  });
+}
+
 /** Alle Aufstellungen für n Kameras: Anordnungen rund um die Scheibe × Winkel × Abstand + Plätze im Raum. */
 export function candidates(n) {
   const out = [];
@@ -154,7 +174,7 @@ export function candidates(n) {
 export const meritRoom = (s) => meritMiss(s) - 0.5 * s.hitsPer10k;
 /** Strafpunkte für die Rangfolge: Stativ im Raum, mögliche Tür-Kollision (Zahl je Kamera). */
 const PENALTY = { stativ: 1.5, door: 0 }; // Tür rechts geht nach den Fotos vermutlich vom Dartraum weg auf → nur Hinweis
-function evalCandidate(c, turns, seed, riskDarts) {
+export function evalCandidate(c, turns, seed, riskDarts) {
   const camsObj = c.make();
   const cams = camsObj.map((cam, i) => {
     const k = checkCamera(cam);
