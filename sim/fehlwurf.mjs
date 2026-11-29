@@ -113,7 +113,7 @@ export function hitRisk(cams, darts) {
 const blank = () => ({ n: 0, board: { n: 0, auto: 0, asked: 0, wrong: 0, missed: 0 }, off: { n: 0, zero: 0, asked: 0, wrong: 0 }, hits: 0 });
 
 /** Bewertet eine Aufstellung: Scheibe, Fehlwürfe, Kamera-Treffer – je Spielstärke. */
-export function evaluateMisses(cams, turns, seed = 7) {
+export function evaluateMisses(cams, turns, seed = 7, extraObstacles = []) {
   const rng = mulberry32(seed);
   const calRng = mulberry32(seed * 977 + 13);
   const per = Object.fromEntries(MISS.levels.map((L) => [L.id, blank()]));
@@ -123,7 +123,7 @@ export function evaluateMisses(cams, turns, seed = 7) {
   MODEL.maskRadius = 240;
   turns.forEach((turn, ti) => {
     const st = STANCES[ti % STANCES.length];
-    MODEL.obstacles = thrower(st.dx, st.hand);
+    MODEL.obstacles = [...extraObstacles, ...thrower(st.dx, st.hand)];
     const hand = { x: st.dx + SCENE.release.x, y: SCENE.release.y, z: SCENE.release.z };
     const sticking = [];
     for (const d of turn) {

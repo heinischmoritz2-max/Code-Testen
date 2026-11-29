@@ -1,0 +1,51 @@
+// Nachbau des eigenen Aufbaus: Regal, Ständer, Balken und Wände wirken sich richtig aus.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cameraAt, makeCamera, segmentBox, blockedByObstacles } from '../sim/kamera-simulator.mjs';
+import { checkCamera } from '../sim/spieler-szene.mjs';
+import { ROOM, ROOM_OBSTACLES, SPOTS, ROOM_SETS, checkRoom, mountFor, roomBlockedShare, candidates, ceilingAt } from '../sim/mein-raum.mjs';
+
+test('Quader-Schnitt: Strecke durch den Quader, daneben und davor endend', () => {
+  const box = { min: { x: -1, y: -1, z: -1 }, max: { x: 1, y: 1, z: 1 } };
+  assert.ok(Math.abs(segmentBox({ x: -5, y: 0, z: 0 }, { x: 5, y: 0, z: 0 }, box.min, box.max) - 0.4) < 1e-9);
+  assert.equal(segmentBox({ x: -5, y: 3, z: 0 }, { x: 5, y: 3, z: 0 }, box.min, box.max), null);
+  assert.equal(segmentBox({ x: -5, y: 0, z: 0 }, { x: -2, y: 0, z: 0 }, box.min, box.max), null, 'endet vor dem Quader');
+  const cam = { pos: { x: 0, y: 0, z: 10 } };
+  assert.equal(blockedByObstacles(cam, { x: 0, y: 0, z: -10 }, [{ box }]), true);
+  assert.equal(blockedByObstacles(cam, { x: 0, y: 0, z: 2 }, [{ box }]), false, 'Punkt vor dem Quader ist sichtbar');
+});
+
+test('Kamera unter dem Regal sieht die Scheibe nicht; neben der Scheibe ist frei', () => {
+  assert.ok(roomBlockedShare(cameraAt({ x: 0, y: 700, z: 350 })) > 0.9);
+  assert.equal(roomBlockedShare(makeCamera(180, 35)), 0);
+  assert.ok(checkRoom(cameraAt({ x: 0, y: 700, z: 350 })).reasons.some((r) => /verdecken/.test(r)));
+});
+
+test('Wände, Decke, Regal: Kamera muss in den Raum passen', () => {
+  assert.ok(checkRoom(cameraAt({ x: 950, y: 0, z: 500 })).reasons.includes('steckt in der rechten Wand'));
+  assert.ok(checkRoom(cameraAt({ x: 0, y: 440, z: 100 })).reasons.some((r) => /Regal/.test(r)));
+  assert.ok(ceilingAt(-2000) < ceilingAt(0), 'Dachschräge links');
+  assert.ok(checkRoom(cameraAt({ x: -1800, y: -900, z: 600 })).reasons.some((r) => /Decke/.test(r)));
+});
+
+test('Befestigung: Arm an Platte/Regal, auf dem Regal, an der Wand, sonst Stativ', () => {
+  assert.equal(mountFor(SPOTS['Regal Mitte']().pos).kind, 'regal');
+  assert.equal(mountFor(SPOTS['rechte Wand, Bullhöhe']().pos).kind, 'wand');
+  assert.equal(mountFor(SPOTS['Arm links 35°']().pos).kind, 'platte');
+  assert.equal(mountFor({ x: -400, y: 0, z: 1500 }).kind, 'stativ');
+});
+
+test('Auf dem Regal ist die Kamera zu nah: Scheibe nicht ganz im Bild', () => {
+  assert.ok(checkCamera(SPOTS['Regal Mitte']()).reasons.includes('Scheibe nicht ganz im Bild'));
+});
+
+test('Jede Kategorie 1–6 hat Anordnungen rund um die Scheibe und Plätze in diesem Raum', () => {
+  assert.equal(ROOM_OBSTACLES.length, 4);
+  for (let n = 1; n <= 6; n++) {
+    const c = candidates(n);
+    assert.ok(c.filter((x) => x.group === 'rund um die Scheibe').length >= 100, `${n}: Winkel × Abstand × Anordnung`);
+    assert.ok(ROOM_SETS[n].length >= 3);
+    for (const set of ROOM_SETS[n]) { assert.equal(set.length, n); for (const s of set) assert.ok(SPOTS[s], s); }
+  }
+  assert.equal(ROOM.rightWall, 880);
+});

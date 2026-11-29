@@ -202,9 +202,27 @@ function segDist(P0, P1, Q0, Q1) {
 
 /** Ist der 3D-Punkt p (auf Dart self bei Position tSelf) von der Kamera aus verdeckt? */
 /** Verdeckt ein festes Hindernis (Werfer) die Sichtlinie Kamera → p? */
+/** Schneidet die Strecke a → b einen Quader {min, max}? Liefert den ersten Parameter t (0 … 1) oder null. */
+export function segmentBox(a, b, min, max) {
+  let t0 = 0, t1 = 1;
+  for (const k of ['x', 'y', 'z']) {
+    const d = b[k] - a[k];
+    if (Math.abs(d) < 1e-9) { if (a[k] < min[k] || a[k] > max[k]) return null; continue; }
+    let ta = (min[k] - a[k]) / d, tb = (max[k] - a[k]) / d;
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+    if (t0 > t1) return null;
+  }
+  return t0;
+}
+
 export function blockedByObstacles(cam, p, obstacles = MODEL.obstacles) {
   for (const o of obstacles) {
-    if (o.c) {
+    if (o.box) {
+      // Quader (Regal, Balken, Dart-Ständer …): Sichtlinie schneidet ihn vor dem Punkt
+      const t = segmentBox(cam.pos, p, o.box.min, o.box.max);
+      if (t !== null && t < 0.995) return true;
+    } else if (o.c) {
       // Kugel: Abstand Mittelpunkt → Sichtlinie (segDist kann keine Strecke der Länge 0)
       const u = sub(p, cam.pos), a = dot(u, u);
       const s = Math.max(0, Math.min(1, dot(sub(o.c, cam.pos), u) / a));
