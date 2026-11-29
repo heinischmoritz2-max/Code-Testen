@@ -1566,8 +1566,14 @@ const master = {
       <p>Jede Kamera auf die Scheibenmitte richten, ganze Scheibe im Bild, Blickwinkel ≈ ${p.tilt}° zur Scheibe (Abstand ≈ ${p.distance} cm).
       Nach dem Kalibrieren zeigt die Kameraliste den tatsächlichen Blickwinkel.</p>
       <p>${escapeHtml(p.note)}</p>
-      <p class="muted">Im Simulator (virtuelle Spiele): ${fmtAvg(r.auto)} % automatisch gewertet, ${fmtAvg(r.asked)} % Rückfrage,
-      ${r.wrong ? `${r.wrong.toFixed(2)} % falsch` : 'keine Fehlwertung'}${r.missed ? `, ${fmtAvg(r.missed)} % nicht gesehen` : ''}.
+      ${p.risk ? `<p>Fehlwürfe können eine Kamera treffen: hier ≈ ${fmtAvg(p.risk.per10k)} von 10.000 Darts (bei Anfängern ≈ ${fmtAvg(p.risk.beginner)}).
+      Schräger aufgestellt (≈ ${p.risk.steeper.tilt}°, Kamera etwas weiter zur Seite) nur ≈ ${fmtAvg(p.risk.steeper.per10k)} – bei etwas mehr Rückfragen.</p>` : ''}
+      ${p.alternative ? `<p><b>Alternative</b> (im Bild gelb „A“): ${escapeHtml(p.alternative.label)}</p>
+      <ol>${p.alternative.cams.map((c) => `<li><b>${c.where}</b>: ${c.position}</li>`).join('')}</ol>
+      <p class="muted">Alternative im Simulator: ${fmtAvg(p.alternative.result.auto)} % automatisch gewertet, Kamera-Treffer ≈ ${fmtAvg(p.alternative.risk.per10k)} von 10.000 Darts (Anfänger ≈ ${fmtAvg(p.alternative.risk.beginner)}).</p>` : ''}
+      <p class="muted">Im Simulator (virtuelle Spiele${p.misses ? ', mit Werfer und Fehlwürfen' : ''}): ${fmtAvg(r.auto)} % automatisch gewertet, ${fmtAvg(r.asked)} % Rückfrage,
+      ${r.wrong ? `${r.wrong.toFixed(2)} % falsch` : 'keine Fehlwertung'}${r.missed >= 0.05 ? `, ${fmtAvg(r.missed)} % nicht gesehen` : ''}.
+      ${p.misses ? `Darts neben der Scheibe: ${fmtAvg(p.misses.zero)} % automatisch als 0 gezählt, der Rest wird nachgefragt${p.misses.wrong ? '' : ', keiner als Feld gewertet'}.` : ''}
       Ohne Licht und Schatten gerechnet – an der echten Scheibe mit dem Messmodus prüfen.</p>`;
   },
 

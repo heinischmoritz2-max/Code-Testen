@@ -2,12 +2,19 @@
 // Grundlage: Kamera-Simulator (sim/kamera-simulator.mjs, Ergebnisse in docs/KAMERA-PLATZIERUNG.md):
 // virtuelle Spiele, 6000 Darts je Aufstellung, Kalibrierfehler 1,5 px je Punkt, gemittelt über 4 Drehungen.
 // Richtungen: 0° = rechts, 90° = unten, 180° = links, 270° = oben (von vorne auf die Scheibe gesehen).
+// 2 Kameras: aus sim/fehlwurf.mjs – mit Werfer an der Oche (4 Positionen) und Fehlwürfen von 4 Spielstärken,
+// 16.000 Darts; Trefferrisiko (Fehlwurf trifft eine Kamera) aus 400.000 Würfen.
 
 export const PLACEMENT = {
   1: { az: [0], tilt: 45, result: { auto: 57.2, asked: 38.9, wrong: 0.08, missed: 3.9 },
     note: 'Funktioniert, aber mit Restrisiko: Ist die Spitze verdeckt und merkt die Erkennung das nicht, kann ein Dart falsch gezählt werden (≈ 1 von 1000). Ab 2 Kameras fängt die zweite das ab.' },
-  2: { az: [0, 180], tilt: 35, result: { auto: 59.0, asked: 40.5, wrong: 0.02, missed: 0.4 },
-    note: 'Links und rechts auf Bullhöhe – am einfachsten aufzubauen. 90° versetzt (z. B. rechts + unten) ist genauso gut.' },
+  2: { az: [180, 0], tilt: 35, result: { auto: 60.1, asked: 39.9, wrong: 0.02, missed: 0.03 },
+    note: 'Links und rechts auf Bullhöhe – am besten und am einfachsten aufzubauen. Nicht über der Scheibe: Darts fliegen im Bogen, Fehlwürfe treffen dort öfter die Kamera. Nicht von vorne: dort steht der Werfer im Bild.',
+    misses: { zero: 84.2, wrong: 0 },
+    risk: { per10k: 3.1, beginner: 8.2, steeper: { tilt: 45, per10k: 1.0, auto: 58.0 } },
+    alternative: { az: [135, 45], tilt: 35, result: { auto: 58.2, asked: 41.7, wrong: 0.02, missed: 0.1 },
+      risk: { per10k: 0.8, beginner: 2.5 },
+      label: 'Viele Anfänger am Board? Beide Kameras unten links und unten rechts – kaum schlechter, aber viel seltener von Fehlwürfen getroffen.' } },
   3: { az: [270, 30, 150], tilt: 35, result: { auto: 61.6, asked: 38.3, wrong: 0.01, missed: 0 },
     note: 'Gleichmäßig verteilt (alle 120°). Empfehlung: das beste Verhältnis aus Aufwand und Sicherheit.' },
   4: { az: [315, 45, 135, 225], tilt: 35, result: { auto: 64.7, asked: 35.3, wrong: 0, missed: 0 },
@@ -29,12 +36,10 @@ export function directionName(az) {
   return best[1];
 }
 
-/** Empfehlung für n Kameras (1–6) mit lesbaren Positionen. */
-export function placementFor(n) {
-  const k = Math.min(6, Math.max(1, Math.round(n) || 1));
-  const p = PLACEMENT[k];
-  const g = GEOMETRY[p.tilt] || GEOMETRY[35];
-  const cams = p.az.map((az, i) => {
+/** Lesbare Positionen (cm relativ zum Bull) für Richtungen az bei Blickwinkel tilt. */
+function positions(azList, tilt) {
+  const g = GEOMETRY[tilt] || GEOMETRY[35];
+  return azList.map((az, i) => {
     const r = (az * Math.PI) / 180;
     const right = Math.round(Math.cos(r) * g.lateral), down = Math.round(Math.sin(r) * g.lateral);
     const parts = [];
@@ -43,12 +48,26 @@ export function placementFor(n) {
     else parts.push('auf Bullhöhe');
     return { no: i + 1, az, where: directionName(az), position: `${parts.join(', ')}, ${g.front} cm vor der Scheibe` };
   });
-  return { n: k, tilt: p.tilt, distance: g.distance, cams, result: p.result, note: p.note };
+}
+
+/** Empfehlung für n Kameras (1–6) mit lesbaren Positionen (und ggf. Alternative + Trefferrisiko). */
+export function placementFor(n) {
+  const k = Math.min(6, Math.max(1, Math.round(n) || 1));
+  const p = PLACEMENT[k];
+  const g = GEOMETRY[p.tilt] || GEOMETRY[35];
+  const out = { n: k, tilt: p.tilt, distance: g.distance, cams: positions(p.az, p.tilt), result: p.result, note: p.note };
+  if (p.misses) out.misses = p.misses;
+  if (p.risk) out.risk = p.risk;
+  if (p.alternative) {
+    const a = p.alternative;
+    out.alternative = { ...a, distance: (GEOMETRY[a.tilt] || GEOMETRY[35]).distance, cams: positions(a.az, a.tilt) };
+  }
+  return out;
 }
 
 /** Frontansicht als SVG: Scheibe in der Mitte, Kameras mit Nummer und Blickrichtung. */
 export function placementSvg(n) {
-  const { cams } = placementFor(n);
+  const { cams, alternative } = placementFor(n);
   const C = 110, R = 88, board = 46;
   const ring = (r, fill) => `<circle cx="${C}" cy="${C}" r="${r}" fill="${fill}"/>`;
   let s = `<svg viewBox="0 0 220 220" width="220" height="220" role="img" aria-label="Kamera-Aufstellung, Ansicht von vorne">`;
@@ -61,6 +80,12 @@ export function placementSvg(n) {
     const ex = C + Math.cos(r) * (board + 12), ey = C + Math.sin(r) * (board + 12);
     s += `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="#48dbfb" stroke-width="2" stroke-dasharray="4 3"/>`;
     s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="13" fill="#48dbfb"/><text x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}" font-size="13" font-weight="700" text-anchor="middle" fill="#0b1220">${c.no}</text>`;
+  }
+  // Alternative (falls vorhanden): gestrichelte Ringe mit „A“
+  for (const c of alternative?.cams || []) {
+    const r = (c.az * Math.PI) / 180;
+    const x = C + Math.cos(r) * R, y = C + Math.sin(r) * R;
+    s += `<circle class="alt" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="11" fill="none" stroke="#feca57" stroke-width="2" stroke-dasharray="3 2"/><text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" font-size="11" font-weight="700" text-anchor="middle" fill="#feca57">A</text>`;
   }
   return s + '</svg>';
 }

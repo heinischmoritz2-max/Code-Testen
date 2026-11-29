@@ -30,3 +30,21 @@ test('Richtungsnamen, Grenzen und SVG', () => {
   for (let n = 1; n <= 6; n++) assert.equal((placementSvg(n).match(/<circle cx="[\d.]+" cy="[\d.]+" r="13"/g) || []).length, n);
   assert.ok(Object.values(PLACEMENT).every((p) => p.result.wrong <= 0.1));
 });
+
+test('2 Kameras: Empfehlung aus der Fehlwurf-Simulation – links + rechts, Alternative unten, beide mit Werfer möglich', async () => {
+  const { checkCamera } = await import('../sim/spieler-szene.mjs');
+  const p = placementFor(2);
+  assert.deepEqual(p.cams.map((c) => c.where), ['links', 'rechts']);
+  assert.deepEqual(p.alternative.cams.map((c) => c.where), ['unten links', 'unten rechts']);
+  assert.ok(p.alternative.risk.per10k < p.risk.per10k, 'Alternative wird seltener getroffen');
+  assert.ok(p.risk.steeper.per10k < p.risk.per10k);
+  assert.equal((placementSvg(2).match(/class="alt"/g) || []).length, 2, 'Alternative im Bild markiert');
+  assert.equal((placementSvg(3).match(/class="alt"/g) || []).length, 0);
+  for (const c of [...p.cams, ...p.alternative.cams]) {
+    const cam = makeCamera(c.az, p.tilt);
+    assert.equal(checkCamera(cam).valid, true, `${c.where}: ${checkCamera(cam).reasons.join(', ')}`);
+    const num = (re) => Number((c.position.match(re) || [0, 0])[1]);
+    assert.ok(Math.abs(num(/(\d+) cm rechts/) - num(/(\d+) cm links/) - cam.pos.x / 10) <= 5.5, c.position);
+    assert.ok(Math.abs(num(/(\d+) cm unter/) - num(/(\d+) cm über/) - cam.pos.y / 10) <= 5.5, c.position);
+  }
+});

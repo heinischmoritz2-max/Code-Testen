@@ -10,11 +10,13 @@ die echte Bildverarbeitung sind nicht enthalten – die echte Erkennungsrate mis
 | Kameras | Empfehlung | automatisch gewertet | Rückfrage | **falsch gewertet** | nicht gesehen |
 |---|---|---|---|---|---|
 | 1 | seitlich, Blickwinkel ≈ 45° | 57 % | 39 % | **0,08 %** | 3,9 % |
-| 2 | links + rechts (oder 90° versetzt), ≈ 35° | 59 % | 41 % | **0,02 %** | 0,4 % |
+| 2 | links + rechts auf Bullhöhe, ≈ 35° (Alternative bei vielen Anfängern: unten links + unten rechts)¹ | 60 % | 40 % | **0,02 %** | 0 % |
 | 3 | oben, unten links, unten rechts (alle 120°), ≈ 35° | 62 % | 38 % | **0,01 %** | 0 % |
 | 4 | vier Ecken (alle 90°), ≈ 35° | 65 % | 35 % | **0 %** | 0 % |
 | 5 | alle 72°, ≈ 35° | 66 % | 34 % | **0 %** | 0 % |
 | 6 | alle 60°, ≈ 35° | 67 % | 33 % | **0 %** | 0 % |
+
+¹ Zeile 2 aus der Simulation mit Werfer und Fehlwürfen (Abschnitt „2 und 4 Kameras mit Fehlwürfen“ unten).
 
 * **Mindestens 2 Kameras.** Mit einer Kamera bleibt ein Restrisiko von etwa 1 Fehlwertung pro 1000 Darts.
   Ursache (im Simulator nachgewiesen): eine verdeckte Spitze, die die Erkennung nicht als verdeckt bemerkt.
