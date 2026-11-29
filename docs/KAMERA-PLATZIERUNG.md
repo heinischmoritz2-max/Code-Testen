@@ -150,8 +150,33 @@ als Feld gewertet höchstens 0,02 %. Das eigentliche Risiko ist mechanisch: nahe
 Kameras **über** der Scheibe (Darts fliegen im Bogen) werden von Fehlwürfen getroffen. Etwas steiler (45°) oder
 etwas weiter weg (0,8 m) senkt das Risiko deutlich bei wenigen Prozent weniger automatischer Wertung.
 
+### Alle Anordnungen im Vergleich (1–6 Kameras, beste Einstellung je Anordnung)
+
+| Kameras | Anordnung | beste Einstellung | richtig | falsch | Treffer je 10.000 (Anfänger) |
+|---|---|---|---|---|---|
+| 1 | rechts | 35°, nah | 62,2 % | 0,07 % | 1,7 (4,7) |
+| 1 | links | 45°, nah | 60,8 % | 0,09 % | 0,5 (1,1) |
+| 1 | unten | 35°, nah | 60,7 % | 0,09 % | 0,5 (1,5) |
+| 1 | unten rechts | 35°, nah | 58,3 % | 0,12 % | 0,5 (1,6) |
+| 1 | oben | 55°, nah | 65,8 % | 0,12 % | 6,1 (16,4) |
+| 5 | unterer Halbkreis (links bis rechts) | 45°, nah | 68,1 % | 0 % | 1,6 (4,3) |
+| 5 | unterer Halbkreis, alle unter Bullhöhe | 35°, nah | 69,3 % | 0 % | 2,9 (8,0) |
+| 5 | je 2 links und rechts + 1 unten | 45°, nah | 68,3 % | 0 % | 2,4 (6,3) |
+| 5 | gleichmäßig, eine oben | 45°, 0,8 m | 64,0 % | 0 % | 1,2 (3,4) |
+| 5 | gleichmäßig, eine unten | 45°, 0,8 m | 64,7 % | 0 % | 1,0 (2,3) |
+| 6 | unterer Halbkreis (links bis rechts) | 45°, nah | 69,2 % | 0 % | 1,9 (5,4) |
+| 6 | je 2 links und rechts + 2 unten | 45°, nah | 69,4 % | 0 % | 2,5 (7,1) |
+| 6 | je 3 links und rechts | 45°, nah | 69,6 % | 0 % | 3,8 (9,8) |
+| 6 | gleichmäßig, eine oben | 45°, 0,8 m | 65,5 % | 0 % | 1,4 (3,8) |
+| 6 | gleichmäßig, links und rechts | 45°, 0,8 m | 65,6 % | 0 % | 1,2 (2,7) |
+
+Für 2–4 Kameras stehen die Anordnungen in der Tabelle oben (2: 8 Anordnungen, 3 und 4: je 6).
+Mit 1 Kamera bleibt immer ein Restrisiko falscher Wertung (0,07–0,12 %); Kameras über der Scheibe werden
+in jeder Kameraanzahl am häufigsten von Fehlwürfen getroffen.
+
 ```bash
-node sim/fehlwurf.mjs --darts 4000 --final 16000 --json ergebnis.json
+node sim/fehlwurf.mjs --darts 4000 --final 16000 --json ergebnis.json                 # 2, 3, 4 Kameras
+node sim/fehlwurf.mjs --counts 1,5,6 --darts 4000 --final 16000 --json ergebnis156.json
 ```
 
 ## Nachrechnen
