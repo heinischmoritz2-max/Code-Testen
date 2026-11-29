@@ -83,11 +83,16 @@ export function fuseDetections(dets) {
       used = group;
       const W = group.reduce((s, d) => s + weight(d), 0);
       const point = { x: group.reduce((s, d) => s + d.tip.x * weight(d), 0) / W, y: group.reduce((s, d) => s + d.tip.y * weight(d), 0) / W };
-      let spread = 0;
-      for (const a of group) for (const b of group) spread = Math.max(spread, dist(a.tip, b.tip));
+      // Unsicherheit des Mittelwerts (wächst nicht mit der Zahl der Kameras, sondern sinkt):
+      //  • Messgenauigkeit: kombinierte Unsicherheit 1/√Σ(1/err²), mit 13 % Zuschlag (bei 2 gleichen
+      //    Kameras genau 0,8 × err wie bisher)
+      //  • Uneinigkeit: Standardfehler des Mittelwerts s/√k (bei 2 Kameras genau der halbe Abstand wie bisher)
+      const k = group.length;
+      const sComb = 1.13 / Math.sqrt(group.reduce((s, d) => s + 1 / err(d) ** 2, 0));
+      const s2 = group.reduce((s, d) => s + (d.tip.x - point.x) ** 2 + (d.tip.y - point.y) ** 2, 0) / (k - 1);
       res = {
         point, method: 'average',
-        errMm: Math.max(Math.min(...group.map(err)) * 0.8, spread / 2),
+        errMm: Math.max(sComb, Math.sqrt(s2 / k)),
         confidence: Math.min(1, Math.max(...group.map((d) => d.confidence)) + 0.15),
       };
     } else {
@@ -160,7 +165,10 @@ export function assess(res, dets = [], all = dets) {
   if (margin < res.errMm * WIRE_SAFETY_FACTOR + WIRE_SAFETY_MM) reasons.push('nahe am Draht');
   if (res.confidence < MIN_CONFIDENCE) reasons.push('Dartform unklar');
   if (res.method === 'best') reasons.push('Kameras uneinig');
-  if (dets.length > 1 && res.method !== 'best') {
+  // Zwei Kameras müssen dasselbe Feld sehen. Ab drei einigen Kameras entscheidet der Draht-Abstand des
+  // Mittelwerts mit seiner (statistisch kleineren) Unsicherheit – sonst würde jede weitere Kamera
+  // nur zusätzliche Rückfragen erzeugen, obwohl sie die Messung genauer macht.
+  if (dets.length === 2 && res.method !== 'best') {
     const names = new Set(dets.map((d) => scoreAt(d.tip.x, d.tip.y).name));
     if (names.size > 1) reasons.push('Kameras sehen verschiedene Felder');
   }

@@ -193,6 +193,10 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 /* ---------- Kalibrierung ---------- */
 .calib-overlay { position: fixed; inset: 0; z-index: 50; background: #000; display: flex; flex-direction: column; padding: calc(10px + var(--safe-top)) 10px calc(10px + var(--safe-bottom)); gap: 8px; }
 .calib-head { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: #ddd; }
+.calib-check { font-size: 13px; min-height: 1.3em; }
+.calib-check.good { color: #26de81; }
+.calib-check.warn { color: #feca57; }
+.calib-check.bad { color: #ff6b6b; }
 .calib-stage { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
 .calib-stage canvas { touch-action: none; border-radius: 8px; }
 .calib-legend { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; font-size: 13px; color: #ccc; }
@@ -256,7 +260,7 @@ table.measure td:first-child, table.measure th:first-child { text-align: left; w
 .bulloff-list li.now { outline: 2px solid var(--accent); }
 .bulloff-list li.best { background: var(--active); }
 .bulloff-list b { font-variant-numeric: tabular-nums; }
-.match-stats { margin: 8px 0; }
+.match-stats { margin: 8px 0; overflow-x: auto; max-width: 100%; }
 .match-stats table { width: 100%; }
 .seg-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--bg); padding: 4px; border-radius: 12px; margin-bottom: 10px; }
 .seg-toggle button { font: inherit; font-weight: 600; color: var(--muted); background: none; border: 0; border-radius: 9px; padding: 10px; cursor: pointer; }
@@ -293,7 +297,7 @@ table.measure td:first-child, table.measure th:first-child { text-align: left; w
 @media (prefers-reduced-motion: reduce) { .b-target { animation: none; } }
 
 /* ---------- Cricket ---------- */
-.cricket-board { margin: 10px 0; }
+.cricket-board { margin: 10px 0; overflow-x: auto; max-width: 100%; }
 .cricket-board table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .cricket-board th, .cricket-board td { padding: 6px 8px; text-align: center; border-bottom: 1px solid var(--line); font-size: 18px; }
 .cricket-board td:first-child, .cricket-board th:first-child { text-align: left; font-weight: 700; color: var(--muted); width: 22%; }
@@ -319,6 +323,15 @@ table.measure td:first-child, table.measure th:first-child { text-align: left; w
 .remote-cam-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
 .remote-cam-head i, .cam-color { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 3px solid; background: transparent !important; }
 .remote-cam-head small { color: var(--muted); }
+.cam-list small.view { color: var(--muted); }
+.placement { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.placement summary { cursor: pointer; font-weight: 600; }
+.placement-body { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; margin-top: 8px; }
+.placement-body svg { flex: 0 0 auto; max-width: 100%; height: auto; }
+.placement-body > div:last-child { flex: 1 1 240px; min-width: 0; }
+.placement-body ol { margin: 0 0 8px; padding-left: 20px; }
+.cam-list small.view-ok { color: #feca57; }
+.cam-list small.view-schlecht { color: #ff6b6b; }
 .cam-legend { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 6px; }
 .cam-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid; margin-right: 5px; vertical-align: -1px; }
 .cam-legend i.res { background: #00d1ff; border-color: #fff; }

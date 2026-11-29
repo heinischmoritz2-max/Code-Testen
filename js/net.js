@@ -107,7 +107,9 @@ export class DeviceHub extends Emitter {
       if (msg?.t === 'hello') {
         conn.camId = msg.camId;
         this.conns.set(msg.camId, conn);
-        this.emit('camera', msg.camId, { name: msg.name, calibrated: msg.calibrated });
+        // alles weitergeben, was die Kamera über sich meldet (Kalibrierung für die Ringe im Live-Bild,
+        // „verschoben“, Bildgröße für den Aufstellungs-Check)
+        this.emit('camera', msg.camId, { name: msg.name, calibrated: msg.calibrated, calib: msg.calib || null, moved: !!msg.moved, size: msg.size || null });
         return;
       }
       if (conn.camId) this.emit('message', conn.camId, msg);

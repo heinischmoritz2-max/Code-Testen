@@ -1,0 +1,66 @@
+// Empfohlene Kamera-Aufstellung je Anzahl Kameras (1–6).
+// Grundlage: Kamera-Simulator (sim/kamera-simulator.mjs, Ergebnisse in docs/KAMERA-PLATZIERUNG.md):
+// virtuelle Spiele, 6000 Darts je Aufstellung, Kalibrierfehler 1,5 px je Punkt, gemittelt über 4 Drehungen.
+// Richtungen: 0° = rechts, 90° = unten, 180° = links, 270° = oben (von vorne auf die Scheibe gesehen).
+
+export const PLACEMENT = {
+  1: { az: [0], tilt: 45, result: { auto: 57.2, asked: 38.9, wrong: 0.08, missed: 3.9 },
+    note: 'Funktioniert, aber mit Restrisiko: Ist die Spitze verdeckt und merkt die Erkennung das nicht, kann ein Dart falsch gezählt werden (≈ 1 von 1000). Ab 2 Kameras fängt die zweite das ab.' },
+  2: { az: [0, 180], tilt: 35, result: { auto: 59.0, asked: 40.5, wrong: 0.02, missed: 0.4 },
+    note: 'Links und rechts auf Bullhöhe – am einfachsten aufzubauen. 90° versetzt (z. B. rechts + unten) ist genauso gut.' },
+  3: { az: [270, 30, 150], tilt: 35, result: { auto: 61.6, asked: 38.3, wrong: 0.01, missed: 0 },
+    note: 'Gleichmäßig verteilt (alle 120°). Empfehlung: das beste Verhältnis aus Aufwand und Sicherheit.' },
+  4: { az: [315, 45, 135, 225], tilt: 35, result: { auto: 64.7, asked: 35.3, wrong: 0, missed: 0 },
+    note: 'In die vier Ecken (alle 90°). Eine Kamera mit Störung wird von den anderen drei überstimmt.' },
+  5: { az: [270, 342, 54, 126, 198], tilt: 35, result: { auto: 66.5, asked: 33.5, wrong: 0, missed: 0 },
+    note: 'Alle 72°. Gegenüber 4 Kameras nur noch wenig besser.' },
+  6: { az: [270, 330, 30, 90, 150, 210], tilt: 35, result: { auto: 67.5, asked: 32.6, wrong: 0, missed: 0 },
+    note: 'Alle 60°. Kaum besser als 5 – lohnt sich nur, wenn die Geräte ohnehin da sind.' },
+};
+
+// Abstand bei 62° Bildwinkel (iPhone/iPad, 1×): so nah, dass die ganze Scheibe gerade ins Bild passt
+const GEOMETRY = { 35: { distance: 65, lateral: 37, front: 53 }, 45: { distance: 65, lateral: 46, front: 46 } };
+
+const DIR_NAMES = [[0, 'rechts'], [45, 'unten rechts'], [90, 'unten'], [135, 'unten links'], [180, 'links'], [225, 'oben links'], [270, 'oben'], [315, 'oben rechts']];
+export function directionName(az) {
+  const a = ((az % 360) + 360) % 360;
+  let best = DIR_NAMES[0], bd = 999;
+  for (const d of [...DIR_NAMES, [360, 'rechts']]) { const diff = Math.abs(a - d[0]); if (diff < bd) { bd = diff; best = d; } }
+  return best[1];
+}
+
+/** Empfehlung für n Kameras (1–6) mit lesbaren Positionen. */
+export function placementFor(n) {
+  const k = Math.min(6, Math.max(1, Math.round(n) || 1));
+  const p = PLACEMENT[k];
+  const g = GEOMETRY[p.tilt] || GEOMETRY[35];
+  const cams = p.az.map((az, i) => {
+    const r = (az * Math.PI) / 180;
+    const right = Math.round(Math.cos(r) * g.lateral), down = Math.round(Math.sin(r) * g.lateral);
+    const parts = [];
+    if (Math.abs(right) >= 5) parts.push(`${Math.abs(right)} cm ${right > 0 ? 'rechts' : 'links'}`);
+    if (Math.abs(down) >= 5) parts.push(`${Math.abs(down)} cm ${down > 0 ? 'unter' : 'über'} dem Bull`);
+    else parts.push('auf Bullhöhe');
+    return { no: i + 1, az, where: directionName(az), position: `${parts.join(', ')}, ${g.front} cm vor der Scheibe` };
+  });
+  return { n: k, tilt: p.tilt, distance: g.distance, cams, result: p.result, note: p.note };
+}
+
+/** Frontansicht als SVG: Scheibe in der Mitte, Kameras mit Nummer und Blickrichtung. */
+export function placementSvg(n) {
+  const { cams } = placementFor(n);
+  const C = 110, R = 88, board = 46;
+  const ring = (r, fill) => `<circle cx="${C}" cy="${C}" r="${r}" fill="${fill}"/>`;
+  let s = `<svg viewBox="0 0 220 220" width="220" height="220" role="img" aria-label="Kamera-Aufstellung, Ansicht von vorne">`;
+  s += ring(board + 8, '#2b2b33') + ring(board, '#1b1b1b') + ring(board * 0.63, '#e9dfc4') + ring(board * 0.58, '#1b1b1b') + ring(board * 0.1, '#1e8f4e') + ring(board * 0.04, '#d0312d');
+  // „20“ markiert oben (innerhalb der Scheibe, damit keine Kameralinie darüber läuft)
+  s += `<text x="${C}" y="${(C - board * 0.72).toFixed(1)}" fill="#e9dfc4" font-size="10" font-weight="700" text-anchor="middle">20</text>`;
+  for (const c of cams) {
+    const r = (c.az * Math.PI) / 180;
+    const x = C + Math.cos(r) * R, y = C + Math.sin(r) * R;
+    const ex = C + Math.cos(r) * (board + 12), ey = C + Math.sin(r) * (board + 12);
+    s += `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="#48dbfb" stroke-width="2" stroke-dasharray="4 3"/>`;
+    s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="13" fill="#48dbfb"/><text x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}" font-size="13" font-weight="700" text-anchor="middle" fill="#0b1220">${c.no}</text>`;
+  }
+  return s + '</svg>';
+}

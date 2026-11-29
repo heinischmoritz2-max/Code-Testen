@@ -1,0 +1,88 @@
+# Kamera-Platzierung: Wie viele Kameras, wo aufstellen? (Simulation, Stand 29.11.2026)
+
+Ergebnis des Kamera-Simulators `sim/kamera-simulator.mjs`. **Das ist eine Simulation, keine Messung an einer
+echten Scheibe.** Sie zeigt, welche Aufstellung *geometrisch* besser ist. Licht, Schatten, Spiegelungen und
+die echte Bildverarbeitung sind nicht enthalten – die echte Erkennungsrate misst der **Messmodus** der App
+(jetzt getrennt nach Anzahl aufgestellter Kameras).
+
+## Kurzfassung
+
+| Kameras | Empfehlung | automatisch gewertet | Rückfrage | **falsch gewertet** | nicht gesehen |
+|---|---|---|---|---|---|
+| 1 | seitlich, Blickwinkel ≈ 45° | 57 % | 39 % | **0,08 %** | 3,9 % |
+| 2 | links + rechts (oder 90° versetzt), ≈ 35° | 59 % | 41 % | **0,02 %** | 0,4 % |
+| 3 | oben, unten links, unten rechts (alle 120°), ≈ 35° | 62 % | 38 % | **0,01 %** | 0 % |
+| 4 | vier Ecken (alle 90°), ≈ 35° | 65 % | 35 % | **0 %** | 0 % |
+| 5 | alle 72°, ≈ 35° | 66 % | 34 % | **0 %** | 0 % |
+| 6 | alle 60°, ≈ 35° | 67 % | 33 % | **0 %** | 0 % |
+
+* **Mindestens 2 Kameras.** Mit einer Kamera bleibt ein Restrisiko von etwa 1 Fehlwertung pro 1000 Darts.
+  Ursache (im Simulator nachgewiesen): eine verdeckte Spitze, die die Erkennung nicht als verdeckt bemerkt.
+  Wird jede verdeckte Spitze bemerkt, sinkt der Wert auf 0,007 %. Eine zweite Kamera fängt genau diese Fälle ab.
+* **3–4 Kameras sind der beste Kompromiss.** Ab 5 Kameras steigt der Anteil automatisch gewerteter Darts
+  nur noch um 1–2 Prozentpunkte.
+* **Blickwinkel 35–45° zur Senkrechten der Scheibe** (≈ 65 cm Abstand, ≈ 37–46 cm seitlich, ≈ 46–53 cm vor
+  der Scheibe). Frontal (< 25°) verdecken die Darts ihre Spitze selbst – eine einzelne Kamera sieht dann
+  jeden 4. Dart nicht. Flach (> 65°) ist die Scheibe zu stark gestaucht → mehr Rückfragen.
+* Die App zeigt die Empfehlung im Tab **Kameras → „Wo stelle ich die Kameras hin?“** und nach dem
+  Kalibrieren den **tatsächlichen Blickwinkel** jeder Kamera (Aufstellungs-Check).
+
+## Was simuliert wird
+
+* **Scheibe** in Standardmaßen, **Darts** als Zylinder: Spitze (0–30 mm, Ø 2,2 mm), Barrel (30–78 mm, Ø 7,2 mm),
+  Schaft (78–112 mm), Flight (112–150 mm, als Ø 22 mm). Steckwinkel zufällig: Flight im Mittel 10° höher als
+  die Spitze (± 6°), seitlich ± 7°.
+* **Würfe aus virtuellen Spielen** (501 gegen Bots „Hobby“, „Vereinsspieler“, „Profi“): Die Darts gruppieren
+  sich wie bei echten Spielern um T20 usw. und bleiben bis zum Ziehen stecken – frühere Darts verdecken spätere.
+* **Kameras** als Lochkamera, 1920 × 1080 px, 62° Bildwinkel (iPhone/iPad 1×), auf die Scheibenmitte
+  gerichtet, so nah, dass die ganze Scheibe ins Bild passt, und seitlich mindestens 28 cm von der Mitte
+  entfernt (außerhalb der Wurfbahn).
+* **Erkennung pro Kamera:** Ist die Spitze verdeckt (eigener Barrel/Flight oder andere Darts)? Dann misst
+  die Kamera das sichtbare Ende. Pixelrauschen 0,8 px. 80 % der verdeckten Spitzen werden als verdeckt
+  gemeldet (Annahme). Unter 25 % sichtbarer Dartlänge meldet die Kamera nichts.
+* **Kalibrierung wie von Hand:** Jeder der vier Kalibrierpunkte liegt zufällig ± 1,5 px daneben; die Messung
+  läuft über die daraus berechnete Homographie – wie in der App. Alle 120 Darts neue Kalibrierung
+  (= viele verschiedene Aufbauten).
+* **Wertung mit dem echten Code der App** (`js/fusion.js`): Mehrheit, Achsenschnitt, Draht-Abstand,
+  Rückfrage statt Raten.
+
+## Was die Simulation an der App verbessert hat
+
+1. **Mehr Kameras machten vorher mehr Rückfragen statt weniger.** Bei 1,5 px Kalibrierfehler: 6 Kameras
+   46 % automatisch gewertet, 1 Kamera 58 %. Ursache: Die Unsicherheit wurde aus dem *größten* Abstand zweier
+   Kameras bestimmt, und *jede* Kamera musste dasselbe Feld sehen – beides wird mit jeder zusätzlichen
+   Kamera strenger. Jetzt: Standardfehler des Mittelwerts (sinkt mit der Zahl der Kameras); ab drei einigen
+   Kameras entscheidet der Draht-Abstand des Mittelwerts. Bei genau 2 Kameras ist alles wie vorher.
+   Ergebnis: 6 Kameras 67 % (statt 46 %), Fehlwertungen weiterhin 0 %.
+2. **Richtwerte für den Aufstellungs-Check** (gut: 28–55°, schlecht: < 20° oder > 70°).
+3. Geprüft und **nicht** geändert: Die Unsicherheit aus der ungünstigsten statt der mittleren Bildrichtung zu
+   berechnen, senkt Fehlwertungen kaum (0,20 → 0,15 % bei 70°), kostet aber ≈ 10 % mehr Rückfragen.
+
+## Tabelle: gleichmäßig verteilte Kameras, gemittelt über 4 Drehungen (6000 Darts, 1,5 px Kalibrierfehler)
+
+| Kameras | 25° | 35° | 45° | 55° | 65° | 75° |
+|---|---|---|---|---|---|---|
+| 1 | 45,2 % (25,5 % nicht gesehen) | 52,0 % (14 % n. g.) | **57,2 %** | 56,5 % | 53,5 % | 44,6 % |
+| 2 | 59,1 % | **59,0 %** | 58,0 % | 55,3 % | 50,3 % | 40,3 % |
+| 3 | 60,4 % | **61,6 %** | 61,5 % | 59,0 % | 53,9 % | 43,7 % |
+| 4 | 63,7 % | **64,7 %** | 64,0 % | 62,2 % | 57,7 % | 47,8 % |
+| 5 | 65,7 % | **66,5 %** | 66,3 % | 64,2 % | 59,6 % | 51,2 % |
+| 6 | 66,8 % | **67,5 %** | 67,0 % | 64,9 % | 60,8 % | 52,8 % |
+
+(Werte = automatisch richtig gewertet; Fehlwertungen ab 2 Kameras ≤ 0,04 %, ab 3 Kameras ≤ 0,01 %.)
+
+## Warum so viele Rückfragen (≈ 35 %)?
+
+Die Bots zielen wie echte Spieler auf T20 – das Triple ist nur 8 mm breit. DartKamm wertet nur, wenn die
+Spitze mindestens *2 × Messunsicherheit + 1 mm* vom nächsten Draht entfernt ist („nie raten“). Bei ≈ 2 px/mm
+liegt diese Grenze bei rund 2,5 mm – ein großer Teil des Triples ist damit „zu nah am Draht“. Mehr Auflösung
+(näher heran) und mehr Kameras senken die Unsicherheit und damit die Rückfragen. Die Sicherheitsgrenze selbst
+wurde bewusst **nicht** gelockert: Wie groß die Messfehler an einer echten Scheibe sind, muss erst gemessen
+werden.
+
+## Nachrechnen
+
+```bash
+node sim/kamera-simulator.mjs --table --darts 6000 --seed 2 --calib 1.5   # Tabelle oben
+node sim/kamera-simulator.mjs --darts 6000 --seed 1 --calib 1.5           # Suche nach der besten Aufstellung je Anzahl
+```

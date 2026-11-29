@@ -88,3 +88,28 @@ test('Achsenschnitt: parallele Achsen liefern nichts, schräge den richtigen Pun
   const h = intersectAxes([{ tip: { x: 0, y: 5 }, tail: { x: 0, y: 50 } }, { tip: { x: 5, y: 0 }, tail: { x: 50, y: 0 } }, { tip: { x: 3, y: 3 }, tail: { x: 30, y: 30 } }]);
   assert.ok(near(h.point, 0, 0, 1e-9));
 });
+
+test('Mehr einige Kameras → kleinere Unsicherheit (Standardfehler), bei 2 Kameras wie bisher', () => {
+  const a = det('a', 0, -103, 0, -60, { errMm: 1 }), b = det('b', 2, -103, 40, -103, { errMm: 1 });
+  const two = fuseDetections([a, b]);
+  assert.equal(two.method, 'average');
+  assert.ok(Math.abs(two.errMm - 1) < 0.01, `2 Kameras: halber Abstand = 1 mm, war ${two.errMm}`);
+  const four = fuseDetections([a, b, det('c', 0, -103, -40, -90, { errMm: 1 }), det('d', 2, -103, 30, -140, { errMm: 1 })]);
+  assert.ok(four.errMm < two.errMm, `4 Kameras: ${four.errMm} < ${two.errMm}`);
+});
+
+test('3 einige Kameras: eine knapp jenseits des Drahts – Mittelwert sicher → gewertet; bei 2 Kameras nachgefragt', () => {
+  // Draht T20/S20 bei r = 107 (y = −107). Zwei Kameras sicher im Triple, eine 0,3 mm jenseits des Drahts.
+  const t1 = det('a', 0, -102.5, 0, -60, { errMm: 0.4 }), t2 = det('b', 0.3, -102.6, 40, -103, { errMm: 0.4 }), x = det('c', 0.2, -107.3, -40, -90, { errMm: 0.4 });
+  const three = fuseDetections([t1, t2, x]);
+  assert.equal(three.method, 'average');
+  // Mittel ≈ −104,1 → 2,9 mm vom Draht; Unsicherheit ≈ 1,6 mm → Rückfrage (sicher ist sicher)
+  assert.equal(three.uncertain, true, 'Ausreißer weit genug weg vom Mittel → nachgefragt');
+  // dieselben Kameras, alle sauber im Triple → gewertet, obwohl es 3 sind
+  const clean = fuseDetections([t1, t2, det('c', 0.2, -103, -40, -90, { errMm: 0.4 })]);
+  assert.equal(clean.uncertain, false);
+  assert.equal(clean.cams.length, 3);
+  // zwei Kameras in verschiedenen Feldern bleiben immer eine Rückfrage
+  const pair = fuseDetections([det('a', 0, -106.6, 0, -60, { errMm: 0.4 }), det('b', 0, -107.3, 40, -103, { errMm: 0.4 })]);
+  assert.equal(pair.uncertain, true);
+});

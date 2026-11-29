@@ -2,6 +2,7 @@
 
 import { CALIBRATION_TARGETS, RADII, SEGMENTS } from './board.js';
 import { computeHomography, applyHomography, invertHomography } from './homography.js';
+import { checkCalibration, assessView } from './setupcheck.js';
 
 const DEFAULT_POINTS = [
   { x: 0.5, y: 0.15 }, { x: 0.78, y: 0.5 }, { x: 0.5, y: 0.85 }, { x: 0.22, y: 0.5 },
@@ -23,6 +24,7 @@ export function calibrate(snapshot, initial) {
         <strong>Kamera kalibrieren</strong>
         <span>Ziehe jeden farbigen Punkt genau auf die Mitte des jeweiligen <b>Doppelfelds</b>.
         Die eingeblendeten Ringe müssen danach auf der echten Scheibe liegen.</span>
+        <span class="calib-check" aria-live="polite"></span>
       </div>
       <div class="calib-stage"><canvas></canvas></div>
       <div class="calib-legend">${CALIBRATION_TARGETS.map((t, i) => `<span><i style="background:${COLORS[i]}"></i>${t.hint}</span>`).join('')}</div>
@@ -102,6 +104,18 @@ export function calibrate(snapshot, initial) {
         ctx.fill();
       });
       if (loupe !== null) drawLoupe(pts[loupe], W, H);
+      showCheck();
+    };
+
+    // Aufstellungs-Check live: vertauschte Punkte, Blickwinkel, Auflösung
+    const checkEl = overlay.querySelector('.calib-check');
+    const showCheck = () => {
+      const c = checkCalibration(pts);
+      if (!c.ok) { checkEl.textContent = `⚠️ ${c.problems.join(' · ')}`; checkEl.className = 'calib-check bad'; return; }
+      const v = assessView(pts, { w: snapshot.width, h: snapshot.height });
+      if (!v) { checkEl.textContent = ''; return; }
+      checkEl.textContent = `${v.rating === 'gut' ? '✓' : '⚠️'} ${v.text}${v.notes.length ? ` – ${v.notes.join('; ')}` : ''}`;
+      checkEl.className = `calib-check ${v.rating === 'gut' ? 'good' : v.rating === 'ok' ? 'warn' : 'bad'}`;
     };
 
     // Lupe in der Ecke, damit der Finger den Punkt nicht verdeckt
@@ -170,6 +184,9 @@ export function calibrate(snapshot, initial) {
       const act = e.target.closest('[data-act]')?.dataset.act;
       if (act === 'cancel') close(null);
       if (act === 'save') {
+        const c = checkCalibration(pts);
+        // Spiegelverkehrt/verdreht ergibt falsche Zahlen – nur nach ausdrücklicher Bestätigung speichern
+        if (!c.ok && !confirm(`${c.problems.join('\n')}\n\nTrotzdem speichern?`)) return;
         try { computeHomography(pts, CALIBRATION_TARGETS); close(pts.map((p) => ({ x: +p.x.toFixed(5), y: +p.y.toFixed(5) }))); }
         catch { alert('Die Punkte liegen ungünstig – bitte neu setzen.'); }
       }

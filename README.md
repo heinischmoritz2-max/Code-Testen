@@ -137,10 +137,17 @@ hochladen. Es gibt keinen Build-Schritt.
 * iPad und iPhone **seitlich neben** der Scheibe befestigen (Stativ/Halterung), etwa 30–50 cm
   Abstand, leicht schräg auf die Scheibe gerichtet. Am besten etwa 90° zueinander versetzt –
   z. B. iPad unten links, iPhone oben rechts.
-* **Mit 3 oder 4 Kameras** (weitere Geräte über *Zusatzkamera* mit demselben Code koppeln) die
-  Kameras gleichmäßig um die Scheibe verteilen – bei 3 etwa alle 120°, bei 4 etwa alle 90°
-  (z. B. links, rechts, oben, unten) oder zwei seitlich + eine eher frontal. Welche Anordnung an
-  deiner Scheibe am besten ist, zeigt der Messmodus (Erkennungsrate je Anzahl Kameras).
+* **Mit 3 oder mehr Kameras** (weitere Geräte über *Zusatzkamera* mit demselben Code koppeln) die
+  Kameras gleichmäßig um die Scheibe verteilen – bei 3 alle 120° (oben, unten links, unten rechts),
+  bei 4 in die vier Ecken. Die App zeigt die Empfehlung für 1–6 Kameras mit Zentimeter-Angaben unter
+  **Kameras → „Wo stelle ich die Kameras hin?“**.
+* **Ergebnis des Kamera-Simulators** (virtuelle Spiele, [Details](docs/KAMERA-PLATZIERUNG.md)):
+  mindestens **2** Kameras (mit einer bleibt ≈ 1 Fehlwertung pro 1000 Darts durch unbemerkt verdeckte
+  Spitzen), **3–4** sind der beste Kompromiss, ab 5 kaum noch Gewinn. Blickwinkel **35–45°** zur Senkrechten
+  der Scheibe, ≈ 65 cm Abstand. Simulation, keine Messung – an der echten Scheibe zählt der Messmodus.
+* **Aufstellungs-Check:** Nach dem Kalibrieren steht in der Kameraliste für jede Kamera der tatsächliche
+  Blickwinkel, die Auflösung und ob die ganze Scheibe im Bild ist – mit konkretem Tipp, wenn etwas nicht
+  passt. Beim Kalibrieren warnt die App, wenn Punkte vertauscht oder gespiegelt gesetzt wurden.
   Jede Zusatzkamera schickt ein Live-Bild ans iPad – bei 3 Zusatzkameras braucht das iPad etwas
   mehr Leistung und WLAN.
 * Die ganze Scheibe muss im Bild sein. Die Geräte dürfen sich danach **nicht mehr bewegen**.
@@ -295,6 +302,24 @@ Bridge, Messmodus.
 | Sicherung/Messdaten auf iPhone/iPad (Home-Bildschirm-App) | Teilen-Menü („In Dateien sichern“), sonst Download | Download im Browser getestet; Teilen-Menü braucht ein echtes Gerät |
 | Speicher voll wurde still ignoriert | einmalige Warnung | – |
 | Ohne Kamera musste nach jeder Aufnahme *Weiter* gedrückt werden | automatisch nach dem Korrekturfenster | Browser |
+
+**Nachtprüfung (29.11.2026)** – Code Zeile für Zeile durchgesehen, jeder Fehler vorher im Test nachgestellt:
+
+| Fehler | Behebung | Test |
+|---|---|---|
+| „Weiter“ mit 2 Darts: der fehlende Dart zählte nicht (T20, T20 → Schnitt 180 statt 120), ebenso Trefferquote/MPR | fehlende Darts zählen als Darts mit 0 | Unit (X01, ATC, Cricket) |
+| Ein kleiner Störfleck (4 × 4 px) verschob die erkannte Spitze in 83 % der Fälle um > 5 px | nur Teile auf der Dart-Achse gehören zum Dart (jetzt 5,7 %); alle Testvideos unverändert | Unit + 2000 Zufallsdarts + 7 Videos |
+| Mehr Kameras → mehr Rückfragen (6 Kameras: 46 % statt 58 % automatisch) | Standardfehler des Mittelwerts statt größtem Abstand | Simulator: jetzt 67 %, 0 % falsch |
+| Bridge stürzte bei einer ungültigen Anfrage ab (z. B. `GET //`) | Anfragen abgesichert | gegen laufende Bridge |
+| Ausgefallene Zusatzkamera blieb minutenlang „verbunden“ | nach 15 s ohne Lebenszeichen abgemeldet | Unit |
+| Ringe und letzter Treffer fehlten im Live-Bild der Zusatzkameras (Kalibrierung kam nicht an) | vollständige Kamera-Info weitergeben | Browser (vorher 0, jetzt ≈ 1600 gezeichnete Pixel) |
+| Beschädigte Sicherungsdatei: technische Fehlermeldung bzw. Spieler ohne Namen gespeichert | ungültige Einträge werden übersprungen und gezählt | Unit |
+| Bei 8 Spielern wurde die Seite auf dem iPhone 1207 px breit (Cricket-Tafel, Endstatistik) | eigener Scrollbereich | Browser (jetzt 390 px) |
+| Gespiegelt gesetzte Kalibrierpunkte wurden ohne Warnung gespeichert (Zahlen falsch, Ringe passen trotzdem) | Warnung beim Kalibrieren, Speichern nur nach Bestätigung | Unit + Browser |
+| Feinstufe verglich nach Lichtnachführung mit veraltetem Bild; Service Worker speicherte Fehlerseiten; Bridge behielt zurückgenommene Darts | behoben | Unit/Code |
+
+**Neu:** Kamera-Simulator (1–6 Kameras, virtuelle Spiele, echte Wertungslogik), Aufstellungs-Empfehlung in
+der App, Aufstellungs-Check nach dem Kalibrieren, Messmodus getrennt nach Anzahl aufgestellter Kameras.
 
 **Mehrere Kameras (28.11.2026):** Die Auswertung nutzte bisher nur die zwei sichersten Kameras. Jetzt
 fließen alle ein (Mehrheit, Ausreißer, robuster Achsenschnitt). Getestet: 11 Unit-Tests für 3–4 Kameras,

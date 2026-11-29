@@ -20,6 +20,8 @@ import { BOT_LEVELS, botLevel, botName, botDart, bullThrow } from './bot.js';
 import { BullOff } from './bulloff.js';
 import { PlayerStore } from './players.js';
 import { liveAverages, threeDartAvg, dartsNeeded, fmtAvg, speakAvg } from './average.js';
+import { assessView } from './setupcheck.js';
+import { placementFor, placementSvg } from './placement.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -359,6 +361,13 @@ const master = {
       toast(locked.length ? `Gesperrt: ${locked.map((k) => ({ exposureMode: 'Belichtung', whiteBalanceMode: 'Weißabgleich', focusMode: 'Fokus' }[k])).join(', ')}` : 'Dieser Browser erlaubt kein Sperren – Helligkeitsausgleich ist aktiv', 4000);
     };
     $('#btn-local-cam').onclick = () => this.toggleLocalCam();
+    // Aufstellungs-Empfehlung: beim Öffnen auf die Zahl der verbundenen Kameras voreinstellen
+    $('#placement').addEventListener('toggle', (e) => {
+      if (!e.target.open) return;
+      if (!this.placementTouched) $('#placement-n').value = String(Math.min(6, Math.max(2, this.cams.size)));
+      this.renderPlacement();
+    });
+    $('#placement-n').onchange = () => { this.placementTouched = true; this.renderPlacement(); };
     $('#btn-local-calib').onclick = () => this.calibrateLocal();
     $('#btn-reref').onclick = () => this.resetCameras(true);
     $('#local-cam-select').onchange = (e) => {
@@ -496,7 +505,7 @@ const master = {
     $('#chip-cams').classList.toggle('warn', movedCams.length > 0);
     $('#cam-list').innerHTML = [...this.cams.entries()].map(([id, c]) => `
       <li><span class="dot ${c.moved ? 'bad' : c.calibrated ? 'ok' : 'warn'}"></span><span class="cam-color" style="border-color:${this.camColor(id)}"></span>${escapeHtml(c.name || id)}
-      <small class="muted">${c.local ? 'dieses Gerät' : 'gekoppelt'} · ${c.moved ? 'verschoben – neu kalibrieren' : c.calibrated ? 'kalibriert' : 'nicht kalibriert'}${c.fps ? ` · ${c.fps} fps` : ''}</small></li>`).join('')
+      <small class="muted">${c.local ? 'dieses Gerät' : 'gekoppelt'} · ${c.moved ? 'verschoben – neu kalibrieren' : c.calibrated ? 'kalibriert' : 'nicht kalibriert'}${c.fps ? ` · ${c.fps} fps` : ''}</small>${this.viewHint(id, c)}</li>`).join('')
       || '<li class="muted small">Noch keine Kamera aktiv.</li>';
     this.renderMeasure();
     this.renderRemoteCams();
@@ -1363,6 +1372,34 @@ const master = {
     return palette[(i < 0 ? ids.length : i) % palette.length];
   },
 
+  /** Empfohlene Aufstellung für 1–6 Kameras (Ergebnis des Kamera-Simulators). */
+  renderPlacement() {
+    const p = placementFor(Number($('#placement-n').value));
+    $('#placement-svg').innerHTML = placementSvg(p.n);
+    const r = p.result;
+    $('#placement-text').innerHTML = `
+      <ol>${p.cams.map((c) => `<li><b>${c.where}</b>: ${c.position}</li>`).join('')}</ol>
+      <p>Jede Kamera auf die Scheibenmitte richten, ganze Scheibe im Bild, Blickwinkel ≈ ${p.tilt}° zur Scheibe (Abstand ≈ ${p.distance} cm).
+      Nach dem Kalibrieren zeigt die Kameraliste den tatsächlichen Blickwinkel.</p>
+      <p>${escapeHtml(p.note)}</p>
+      <p class="muted">Im Simulator (virtuelle Spiele): ${fmtAvg(r.auto)} % automatisch gewertet, ${fmtAvg(r.asked)} % Rückfrage,
+      ${r.wrong ? `${r.wrong.toFixed(2)} % falsch` : 'keine Fehlwertung'}${r.missed ? `, ${fmtAvg(r.missed)} % nicht gesehen` : ''}.
+      Ohne Licht und Schatten gerechnet – an der echten Scheibe mit dem Messmodus prüfen.</p>`;
+  },
+
+  /** Aufstellungs-Check einer Kamera aus ihrer Kalibrierung (Blickwinkel, Auflösung, ganze Scheibe im Bild). */
+  viewHint(id, c) {
+    if (!c.calibrated || c.moved) return '';
+    const points = c.local ? this.localCam?.calibration : c.calibPoints;
+    const size = c.local ? { w: this.localCam?.vw, h: this.localCam?.vh } : c.size;
+    if (!points) return '';
+    const key = JSON.stringify([points, size]);
+    if (c.viewKey !== key) { c.viewKey = key; c.view = assessView(points, size?.w ? size : undefined); }
+    const v = c.view;
+    if (!v) return '';
+    return `<br><small class="view view-${v.rating}">${v.rating === 'gut' ? '✓' : '⚠️'} ${escapeHtml(v.text)}${v.notes.length ? ` – ${escapeHtml(v.notes.join('; '))}` : ''}</small>`;
+  },
+
   /** Kalibrierung einer Zusatzkamera übernehmen (nur für die Anzeige der Ringe im Live-Bild). */
   setRemoteCalib(camId, points) {
     const c = this.cams.get(camId);
@@ -1846,7 +1883,7 @@ const master = {
       const taken = new Set([...this.cams].filter(([id]) => id !== camId).map(([, c]) => c.name));
       let name = prev.name?.startsWith(base) && !taken.has(prev.name) ? prev.name : base;
       for (let k = 2; taken.has(name); k++) name = `${base} ${k}`;
-      this.cams.set(camId, { ...prev, name, calibrated: info.calibrated, local: false, moved: info.calibrated ? !!info.moved : false });
+      this.cams.set(camId, { ...prev, name, calibrated: info.calibrated, local: false, moved: info.calibrated ? !!info.moved : false, size: info.size || prev.size || null });
       this.setRemoteCalib(camId, info.calib);
       if (!known) toast(`Kamera „${name}“ verbunden`);
       if (!known && this.lostCams.delete(camId)) this.api.send('connection_restored', { component: 'camera', camera: { id: camId, name } });
@@ -2075,7 +2112,7 @@ const camView = {
     if (!code) return toast('Code vom Hauptgerät eingeben');
     store.set('camJoinCode', code);
     this.link?.close();
-    this.link = new CameraLink(settings, { camId: this.cam.camId, name: deviceLabel(), calibrated: !!this.cam.H, calib: this.cam.calibration });
+    this.link = new CameraLink(settings, { camId: this.cam.camId, name: deviceLabel(), calibrated: !!this.cam.H, calib: this.cam.calibration, size: this.cam.vw ? { w: this.cam.vw, h: this.cam.vh } : null });
     this.link.on('status', (text, ok) => { $('#cam-conn').textContent = text; $('#cam-conn').classList.toggle('ok', ok); });
     this.link.on('message', (msg) => {
       if (msg.t === 'cmd' && msg.cmd === 'reset') this.cam.resetReference();
@@ -2111,7 +2148,7 @@ const camView = {
       $('#btn-cam-calib').disabled = false;
       $('#cam-hint').hidden = true;
       keepAwake(true);
-      this.link?.updateInfo({ calibrated: !!calib, calib: calib?.points || null });
+      this.link?.updateInfo({ calibrated: !!calib, calib: calib?.points || null, size: { w: this.cam.vw, h: this.cam.vh } });
       this.link?.setPreviewStream(this.cam.stream); // Live-Bild fürs iPad
       fillCameraSelect($('#cam-select'), sel);
       if (!calib && !this.cam.usedFallback) toast('Bitte jetzt kalibrieren');
@@ -2134,7 +2171,7 @@ const camView = {
     if (!pts) return;
     store.set(calibKey('cam-' + ($('#cam-select').value || 'default')), { points: pts });
     this.cam.setCalibration(pts);
-    this.link?.updateInfo({ calibrated: true, moved: false, calib: pts });
+    this.link?.updateInfo({ calibrated: true, moved: false, calib: pts, size: { w: this.cam.vw, h: this.cam.vh } });
     toast('Kalibrierung gespeichert');
   },
 

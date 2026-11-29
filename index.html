@@ -154,6 +154,13 @@
           </div>
           <ul class="cam-list" id="cam-list"></ul>
           <div class="remote-cams" id="remote-cams"></div>
+          <details class="placement" id="placement">
+            <summary>Wo stelle ich die Kameras hin? (1–6 Kameras)</summary>
+            <label class="field">Anzahl Kameras
+              <select id="placement-n"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+            </label>
+            <div class="placement-body"><div id="placement-svg"></div><div id="placement-text" class="small"></div></div>
+          </details>
         </div>
 
         <div class="tab-body" data-tab="online">
@@ -444,7 +451,7 @@
       <label class="check"><input type="checkbox" name="commitDelay"> Korrekturzeit vor dem Werten</label>
       <label class="field">Korrekturzeit in Sekunden <input type="number" name="commitSeconds" min="1" max="30" step="1"></label>
       <p class="muted small">Jeder Wurf wird sofort angesagt, aber erst nach der Korrekturzeit an andere Apps gemeldet und die nächste Aufnahme freigegeben. In dieser Zeit kann korrigiert werden. Ist die Funktion aus, wird sofort gewertet. Nicht sicher erkannte Darts werden nie gewertet – sie müssen eingetragen werden.</p>
-      <label class="check"><input type="checkbox" name="fillMiss"> Beim Ziehen fehlende Darts als 0 werten</label>
+      <label class="check"><input type="checkbox" name="fillMiss"> Beim Ziehen auch mit weniger als 3 erkannten Darts weiterschalten (fehlende zählen als 0 – im Korrekturfenster prüfen)</label>
       <label class="field">Empfindlichkeit der eigenen Kamera <input type="range" name="sensitivity" min="0.5" max="2" step="0.1"></label>
       <div class="row wrap">
         <button type="button" class="btn small" data-backup="save">💾 Sicherung speichern</button>
