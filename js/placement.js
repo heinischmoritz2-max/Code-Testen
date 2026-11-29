@@ -26,7 +26,15 @@ export const PLACEMENT = {
 };
 
 // Abstand bei 62° Bildwinkel (iPhone/iPad, 1×): so nah, dass die ganze Scheibe gerade ins Bild passt
-const GEOMETRY = { 35: { distance: 65, lateral: 37, front: 53 }, 45: { distance: 65, lateral: 46, front: 46 } };
+// (Schlüssel = Blickwinkel), oder fester Abstand (Schlüssel = „Winkel@Abstand in cm“). Werte aus dem Simulator.
+const GEOMETRY = {
+  35: { distance: 65, lateral: 37, front: 53 },
+  45: { distance: 65, lateral: 46, front: 46 },
+  55: { distance: 66, lateral: 54, front: 38 },
+  '35@80': { distance: 80, lateral: 46, front: 66 },
+  '45@80': { distance: 80, lateral: 57, front: 57 },
+};
+const geometry = (tilt, dist) => GEOMETRY[dist ? `${tilt}@${dist}` : tilt] || GEOMETRY[tilt] || GEOMETRY[35];
 
 const DIR_NAMES = [[0, 'rechts'], [45, 'unten rechts'], [90, 'unten'], [135, 'unten links'], [180, 'links'], [225, 'oben links'], [270, 'oben'], [315, 'oben rechts']];
 export function directionName(az) {
@@ -37,8 +45,8 @@ export function directionName(az) {
 }
 
 /** Lesbare Positionen (cm relativ zum Bull) für Richtungen az bei Blickwinkel tilt. */
-function positions(azList, tilt) {
-  const g = GEOMETRY[tilt] || GEOMETRY[35];
+function positions(azList, tilt, dist) {
+  const g = geometry(tilt, dist);
   return azList.map((az, i) => {
     const r = (az * Math.PI) / 180;
     const right = Math.round(Math.cos(r) * g.lateral), down = Math.round(Math.sin(r) * g.lateral);
@@ -54,13 +62,13 @@ function positions(azList, tilt) {
 export function placementFor(n) {
   const k = Math.min(6, Math.max(1, Math.round(n) || 1));
   const p = PLACEMENT[k];
-  const g = GEOMETRY[p.tilt] || GEOMETRY[35];
-  const out = { n: k, tilt: p.tilt, distance: g.distance, cams: positions(p.az, p.tilt), result: p.result, note: p.note };
+  const g = geometry(p.tilt, p.dist);
+  const out = { n: k, tilt: p.tilt, dist: p.dist || 0, distance: g.distance, cams: positions(p.az, p.tilt, p.dist), result: p.result, note: p.note };
   if (p.misses) out.misses = p.misses;
   if (p.risk) out.risk = p.risk;
   if (p.alternative) {
     const a = p.alternative;
-    out.alternative = { ...a, distance: (GEOMETRY[a.tilt] || GEOMETRY[35]).distance, cams: positions(a.az, a.tilt) };
+    out.alternative = { ...a, dist: a.dist || 0, distance: geometry(a.tilt, a.dist).distance, cams: positions(a.az, a.tilt, a.dist) };
   }
   return out;
 }

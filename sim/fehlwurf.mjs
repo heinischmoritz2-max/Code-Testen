@@ -200,11 +200,21 @@ export const PATTERNS = {
     { name: 'links + oben (90° versetzt)', az: [180, 270] },
     { name: 'beide rechts (40° auseinander)', az: [340, 20] },
   ],
+  3: [
+    { name: 'oben, unten links, unten rechts (alle 120°)', az: [270, 150, 30] },
+    { name: 'unten, oben links, oben rechts (alle 120°)', az: [90, 210, 330] },
+    { name: 'links, rechts, unten', az: [180, 0, 90] },
+    { name: 'links, rechts, oben', az: [180, 0, 270] },
+    { name: 'unterer Halbkreis (unten links, unten, unten rechts)', az: [150, 90, 30] },
+    { name: 'links, rechts, unten rechts', az: [180, 0, 45] },
+  ],
   4: [
     { name: 'Kreuz (rechts, unten, links, oben)', az: [0, 90, 180, 270] },
     { name: 'X (alle diagonal)', az: [45, 135, 225, 315] },
     { name: 'oberer Halbkreis', az: [200, 250, 290, 340] },
     { name: 'je 2 links und rechts', az: [160, 200, 340, 20] },
+    { name: 'unterer Halbkreis', az: [160, 110, 70, 20] },
+    { name: 'links, rechts, unten links, unten rechts', az: [180, 0, 135, 45] },
   ],
 };
 export const TILTS = [25, 35, 45, 55, 65];
@@ -241,7 +251,7 @@ export function run({ darts = 4000, final = 16000, risk = 400000, seed = 21, log
   const turnsFinal = throwsWithMisses(final, seed + 100);
   const riskDarts = throwsWithMisses(risk, seed + 200).flat();
   const result = { counts: {} };
-  for (const count of [2, 4]) {
+  for (const count of [2, 3, 4]) {
     const rows = candidates(count).map((c) => {
       const r = evalCandidate(c, turns, seed + 2, riskDarts);
       log(`${r.valid ? '✓' : '✗'} ${count} Kam. ${r.name.padEnd(52)} richtig ${String(r.all.autoAll).padStart(5)} %  falsch ${String(r.all.wrongAll).padStart(4)} %  Rückfrage(Scheibe) ${String(r.all.board.asked).padStart(5)} %  Treffer/10k ${r.all.hitsPer10k}${r.valid ? '' : '  ← ' + [...new Set(r.cams.flatMap((k) => k.reasons))].join('; ')}`);
@@ -271,7 +281,7 @@ export function run({ darts = 4000, final = 16000, risk = 400000, seed = 21, log
 if (import.meta.url === `file://${process.argv[1]}`) {
   const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
   const res = run({ darts: Number(arg('--darts', 4000)), final: Number(arg('--final', 16000)) });
-  for (const c of [2, 4]) console.log(`Beste mit ${c} Kameras:`, res.counts[c].finals.slice(0, 3).map((f) => `${f.name} (${f.all.autoAll} % richtig, ${f.all.wrongAll} % falsch, ${f.all.hitsPer10k} Treffer/10k)`));
+  for (const c of [2, 3, 4]) console.log(`Beste mit ${c} Kameras:`, res.counts[c].finals.slice(0, 3).map((f) => `${f.name} (${f.all.autoAll} % richtig, ${f.all.wrongAll} % falsch, ${f.all.hitsPer10k} Treffer/10k)`));
   console.log('Fehlwürfe je Stärke:', res.levels.map((l) => `${l.name}: neben dem Doppel ${l.offBoard} %, im Surround ${l.surround} %, darüber hinaus ${l.beyond} %`).join(' | '));
   const file = arg('--json', null);
   if (file) { const fs = await import('node:fs'); fs.writeFileSync(file, JSON.stringify(res)); }
