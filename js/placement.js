@@ -11,7 +11,7 @@ export const PLACEMENT = {
   2: { az: [180, 0], tilt: 35, result: { auto: 60.1, asked: 39.9, wrong: 0.02, missed: 0.03 },
     note: 'Links und rechts auf Bullhöhe – am besten und am einfachsten aufzubauen. Nicht über der Scheibe: Darts fliegen im Bogen, Fehlwürfe treffen dort öfter die Kamera. Nicht von vorne: dort steht der Werfer im Bild.',
     misses: { zero: 84.2, wrong: 0 },
-    risk: { per10k: 3.1, beginner: 8.2, steeper: { tilt: 45, per10k: 1.0, auto: 58.0 } },
+    risk: { per10k: 3.1, beginner: 8.2, safer: { text: 'Schräger aufgestellt (≈ 45°, Kamera etwas weiter zur Seite)', per10k: 1.0, auto: 58.0 } },
     alternative: { az: [135, 45], tilt: 35, result: { auto: 58.2, asked: 41.7, wrong: 0.02, missed: 0.1 },
       risk: { per10k: 0.8, beginner: 2.5 },
       label: 'Viele Anfänger am Board? Beide Kameras unten links und unten rechts – kaum schlechter, aber viel seltener von Fehlwürfen getroffen.' } },

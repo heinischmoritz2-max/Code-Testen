@@ -1567,7 +1567,7 @@ const master = {
       Nach dem Kalibrieren zeigt die Kameraliste den tatsächlichen Blickwinkel.</p>
       <p>${escapeHtml(p.note)}</p>
       ${p.risk ? `<p>Fehlwürfe können eine Kamera treffen: hier ≈ ${fmtAvg(p.risk.per10k)} von 10.000 Darts (bei Anfängern ≈ ${fmtAvg(p.risk.beginner)}).
-      Schräger aufgestellt (≈ ${p.risk.steeper.tilt}°, Kamera etwas weiter zur Seite) nur ≈ ${fmtAvg(p.risk.steeper.per10k)} – bei etwas mehr Rückfragen.</p>` : ''}
+      ${p.risk.safer ? `${escapeHtml(p.risk.safer.text)} nur ≈ ${fmtAvg(p.risk.safer.per10k)} – bei etwas mehr Rückfragen.` : ''}</p>` : ''}
       ${p.alternative ? `<p><b>Alternative</b> (im Bild gelb „A“): ${escapeHtml(p.alternative.label)}</p>
       <ol>${p.alternative.cams.map((c) => `<li><b>${c.where}</b>: ${c.position}</li>`).join('')}</ol>
       <p class="muted">Alternative im Simulator: ${fmtAvg(p.alternative.result.auto)} % automatisch gewertet, Kamera-Treffer ≈ ${fmtAvg(p.alternative.risk.per10k)} von 10.000 Darts (Anfänger ≈ ${fmtAvg(p.alternative.risk.beginner)}).</p>` : ''}

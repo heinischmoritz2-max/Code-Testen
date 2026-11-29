@@ -37,7 +37,7 @@ test('2 Kameras: Empfehlung aus der Fehlwurf-Simulation – links + rechts, Alte
   assert.deepEqual(p.cams.map((c) => c.where), ['links', 'rechts']);
   assert.deepEqual(p.alternative.cams.map((c) => c.where), ['unten links', 'unten rechts']);
   assert.ok(p.alternative.risk.per10k < p.risk.per10k, 'Alternative wird seltener getroffen');
-  assert.ok(p.risk.steeper.per10k < p.risk.per10k);
+  assert.ok(p.risk.safer.per10k < p.risk.per10k);
   assert.equal((placementSvg(2).match(/class="alt"/g) || []).length, 2, 'Alternative im Bild markiert');
   assert.equal((placementSvg(3).match(/class="alt"/g) || []).length, 0);
   for (const c of [...p.cams, ...p.alternative.cams]) {
