@@ -137,6 +137,8 @@ export function candidates(n) {
   return out;
 }
 
+/** Rangfolge in diesem Raum: Kamera-Treffer zählen doppelt so stark wie in fehlwurf.mjs (getroffenes Handy = Schaden). */
+export const meritRoom = (s) => meritMiss(s) - 0.5 * s.hitsPer10k;
 /** Strafpunkte für die Rangfolge: Stativ im Raum, mögliche Tür-Kollision (Zahl je Kamera). */
 const PENALTY = { stativ: 1.5, door: 0 }; // Tür rechts geht nach den Fotos vermutlich vom Dartraum weg auf → nur Hinweis
 function evalCandidate(c, turns, seed, riskDarts) {
@@ -155,7 +157,7 @@ function evalCandidate(c, turns, seed, riskDarts) {
   all.hitsPer10k = risk.all;
   for (const L of MISS.levels) byLevel[L.id].hitsPer10k = risk.per10k[L.id];
   const penalty = cams.reduce((s, k) => s + (k.mountKind === 'stativ' ? PENALTY.stativ : 0) + (k.notes.some((x) => /Tür/.test(x)) ? PENALTY.door : 0), 0);
-  return { n: c.n, group: c.group, pattern: c.pattern, tilt: c.tilt, dist: c.dist, name: c.name, valid, cams, all, byLevel, hits: risk.samples, penalty, score: +(valid ? meritMiss(all) - penalty : -999).toFixed(2) };
+  return { n: c.n, group: c.group, pattern: c.pattern, tilt: c.tilt, dist: c.dist, name: c.name, valid, cams, all, byLevel, hits: risk.samples, penalty, score: +(valid ? meritRoom(all) - penalty : -999).toFixed(2) };
 }
 
 export function run({ counts = [1, 2, 3, 4, 5, 6], darts = 4000, final = 16000, risk = 400000, seed = 21, log = console.log } = {}) {
