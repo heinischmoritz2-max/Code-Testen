@@ -80,3 +80,16 @@ test('Bot spielt Around the Clock: Profi braucht weniger Darts als Anfänger', (
   assert.ok(pro >= 20 && pro < beginner, `Profi ${pro}, Anfänger ${beginner}`);
   assert.ok(darts(6, { atcHit: 'double', atcBull: true }) > pro, 'nur Doubles ist schwerer');
 });
+
+test('Around the Clock / Cricket: fehlende Darts bei „Weiter“ zählen als Fehlwurf', async () => {
+  const { AtcGame } = await import('../js/atc.js');
+  const { CricketGame } = await import('../js/cricket.js');
+  const { parseSegment } = await import('../js/board.js');
+  const a = new AtcGame({ players: ['A', 'B'] });
+  a.dart(parseSegment('S1')); a.next();
+  assert.equal(a.playerStats(0).hitRate, 33.3);
+  const c = new CricketGame({ players: ['A', 'B'] });
+  c.dart(parseSegment('T20')); c.next();
+  assert.equal(c.playerStats(0).mpr, 3);
+  assert.deepEqual(c.state.turns[0].darts, ['T20', 'Miss', 'Miss']);
+});

@@ -221,3 +221,24 @@ test('Summen-Aufnahme lässt sich nicht als Einzeldart „korrigieren“', () =>
   assert.equal(g.correct(0, parseSegment('T20')), false);
   assert.equal(g.state.players[0].score, 441);
 });
+
+test('„Weiter“ mit weniger als 3 Darts: fehlende Darts zählen als 0 (Schnitt, Darts, Verlauf)', () => {
+  const g = new X01Game({ players: ['A', 'B'] });
+  g.dart(parseSegment('T20')); g.dart(parseSegment('T20')); g.next();
+  assert.equal(g.state.players[0].darts, 3);
+  assert.equal(g.average(0), 120);
+  assert.deepEqual(g.state.turns[0].darts, ['T20', 'T20', 'Miss']);
+  assert.equal(g.state.turns[0].dartsUsed, 3);
+  g.next(); // B wirft gar nicht → 3 Darts mit 0
+  assert.equal(g.state.players[1].darts, 3);
+  // Bust und Checkout beenden regulär früher – dort wird nichts aufgefüllt
+  const h = new X01Game({ startScore: 40, players: ['A'] });
+  h.dart(parseSegment('D20'));
+  assert.equal(h.state.players[0].darts, 1);
+  const k = new X01Game({ startScore: 40, players: ['A', 'B'] });
+  k.dart(parseSegment('T20')); k.next();
+  assert.equal(k.state.players[0].darts, 1, 'Bust: nur der geworfene Dart');
+  // Rückgängig nimmt das Auffüllen wieder weg
+  g.undo(); g.undo();
+  assert.equal(g.state.players[0].darts, 2);
+});

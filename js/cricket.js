@@ -130,7 +130,7 @@ export class CricketGame extends X01Game {
     if (t.marks > p.best) p.best = t.marks;
     s.turns.push({
       leg: s.legNo, player: t.player, score: t.marks, marks: t.marks, bust: false, checkout: t.checkout,
-      darts: t.darts.map((d) => d.name), dartsUsed: t.darts.length,
+      darts: [...t.darts.map((d) => d.name), ...Array(t.missed || 0).fill('Miss')], dartsUsed: t.darts.length + (t.missed || 0),
     });
   }
 

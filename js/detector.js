@@ -446,39 +446,9 @@ export function refineTip(ref, cur, W, H, tip, tail, threshold = 22, pxPerMm = 0
  * Koordinaten in Pixeln der Analysebilder.
  */
 export function analyzeBlob(changed, w, h, minComponent = 6) {
-  const labels = new Int32Array(w * h);
-  const xs = [];
-  const ys = [];
-  const stack = [];
-  let label = 0;
-  for (let start = 0; start < changed.length; start++) {
-    if (!changed[start] || labels[start]) continue;
-    label++;
-    const compX = [];
-    const compY = [];
-    stack.push(start);
-    labels[start] = label;
-    while (stack.length) {
-      const i = stack.pop();
-      const x = i % w;
-      const y = (i - x) / w;
-      compX.push(x);
-      compY.push(y);
-      for (let dy = -1; dy <= 1; dy++) {
-        const yy = y + dy;
-        if (yy < 0 || yy >= h) continue;
-        for (let dx = -1; dx <= 1; dx++) {
-          const xx = x + dx;
-          if (xx < 0 || xx >= w) continue;
-          const j = yy * w + xx;
-          if (changed[j] && !labels[j]) { labels[j] = label; stack.push(j); }
-        }
-      }
-    }
-    if (compX.length >= minComponent) {
-      for (let k = 0; k < compX.length; k++) { xs.push(compX[k]); ys.push(compY[k]); }
-    }
-  }
+  const comps = findComponents(changed, w, h, minComponent);
+  if (!comps.length) return null;
+  const { xs, ys } = selectDartParts(comps);
   const n = xs.length;
   if (n < minComponent) return null;
 
@@ -542,4 +512,106 @@ export function analyzeBlob(changed, w, h, minComponent = 6) {
   const asym = Math.abs(loScore - hiScore) / Math.max(loScore + hiScore, 1);
   const confidence = Math.max(0.05, Math.min(1, ((elongation - 1) / 5) * 0.6 + asym * 0.8));
   return { tip, tail, pixels: n, confidence, elongation };
+}
+
+/** Zusammenhängende Pixelinseln (8er-Nachbarschaft) ab minComponent Pixeln, größte zuerst. */
+export function findComponents(changed, w, h, minComponent = 6) {
+  const labels = new Int32Array(w * h);
+  const stack = [];
+  const comps = [];
+  let label = 0;
+  for (let start = 0; start < changed.length; start++) {
+    if (!changed[start] || labels[start]) continue;
+    label++;
+    const xs = [], ys = [];
+    stack.push(start);
+    labels[start] = label;
+    while (stack.length) {
+      const i = stack.pop();
+      const x = i % w;
+      const y = (i - x) / w;
+      xs.push(x); ys.push(y);
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= w) continue;
+          const j = yy * w + xx;
+          if (changed[j] && !labels[j]) { labels[j] = label; stack.push(j); }
+        }
+      }
+    }
+    if (xs.length >= minComponent) comps.push({ xs, ys });
+  }
+  return comps.sort((a, b) => b.xs.length - a.xs.length);
+}
+
+/** Schwerpunkt, Hauptachse, Ausdehnung entlang der Achse und Längsstreckung einer Pixelmenge. */
+export function shape(xs, ys) {
+  const n = xs.length;
+  let mx = 0, my = 0;
+  for (let i = 0; i < n; i++) { mx += xs[i]; my += ys[i]; }
+  mx /= n; my /= n;
+  let sxx = 0, syy = 0, sxy = 0;
+  for (let i = 0; i < n; i++) { const dx = xs[i] - mx, dy = ys[i] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+  sxx /= n; syy /= n; sxy /= n;
+  const disc = Math.sqrt(Math.max(0, ((sxx - syy) / 2) ** 2 + sxy * sxy));
+  const l1 = (sxx + syy) / 2 + disc, l2 = Math.max((sxx + syy) / 2 - disc, 1e-6);
+  const theta = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  const ux = Math.cos(theta), uy = Math.sin(theta);
+  let tmin = Infinity, tmax = -Infinity;
+  for (let i = 0; i < n; i++) { const t = (xs[i] - mx) * ux + (ys[i] - my) * uy; if (t < tmin) tmin = t; if (t > tmax) tmax = t; }
+  // Breite quer zur Achse (2 × Standardabweichung)
+  return { mx, my, ux, uy, tmin, tmax, len: Math.max(tmax - tmin, 1), elong: Math.sqrt(l1 / l2), width: 2 * Math.sqrt(l2) };
+}
+
+/**
+ * Welche Pixelinseln gehören zum neuen Dart? Ein Dart zerfällt im Bild oft in Teile (z. B. Schaft in
+ * Hintergrundfarbe), die aber auf einer Linie liegen. Verstreute Flecken (Spiegelung, Schatten,
+ * Rauschen) liegen nicht auf dieser Linie und dürfen die Achse und die Spitze nicht verfälschen.
+ * Ausgehend von der größten Insel kommen nur Inseln dazu, die auf der gemeinsamen Achse liegen
+ * (oder deren eigene Achse auf die bisherige Gruppe zeigt).
+ */
+export function selectDartParts(comps) {
+  const sel = [comps[0]];
+  const rest = comps.slice(1);
+  const merged = () => ({ xs: sel.flatMap((c) => c.xs), ys: sel.flatMap((c) => c.ys) });
+  let P = shape(comps[0].xs, comps[0].ys);
+  let grew = true;
+  while (grew && rest.length) {
+    grew = false;
+    for (let k = 0; k < rest.length; k++) {
+      const c = rest[k];
+      const C = shape(c.xs, c.ys);
+      const dx = C.mx - P.mx, dy = C.my - P.my;
+      const perp = Math.abs(dx * P.uy - dy * P.ux);
+      // Lücke entlang der Achse zwischen Gruppe und Insel (z. B. Schaft in Hintergrundfarbe)
+      let cmin = Infinity, cmax = -Infinity;
+      for (let i = 0; i < c.xs.length; i++) {
+        const t = (c.xs[i] - P.mx) * P.ux + (c.ys[i] - P.my) * P.uy;
+        if (t < cmin) cmin = t; if (t > cmax) cmax = t;
+      }
+      const gap = Math.max(cmin - P.tmax, P.tmin - cmax, 0);
+      // Hinweis: Die abgetrennte Stahlspitze erscheint in der Analyseauflösung oft nur als kleiner,
+      // kompakter Fleck auf der Achse – sie muss dazukommen. Ein Störfleck genau auf der Achse bleibt
+      // deshalb ununterscheidbar (selten; die Feinstufe und die Fusion prüfen danach weiter).
+      // Toleranz quer zur Achse wächst mit dem Abstand (Achsen kurzer Stücke sind ungenau, ≈ 8°)
+      const along = Math.abs(dx * P.ux + dy * P.uy);
+      const onMainAxis = P.elong >= 1.8 && perp <= Math.max(3, 0.2 * P.len, 0.14 * along) && gap <= Math.max(6, P.len);
+      const perpOwn = Math.abs(-dx * C.uy + dy * C.ux); // Abstand der Gruppe von der Achse dieser Insel
+      const dist = Math.hypot(dx, dy);
+      const pointsAtGroup = C.elong >= 2.5 && c.xs.length >= 12 && perpOwn <= Math.max(3, 0.2 * C.len, 0.14 * dist)
+        && dist <= 2.5 * C.len + P.len;
+      if (onMainAxis || pointsAtGroup) {
+        sel.push(c);
+        rest.splice(k, 1);
+        const m = merged();
+        P = shape(m.xs, m.ys);
+        grew = true;
+        break;
+      }
+    }
+  }
+  return merged();
 }

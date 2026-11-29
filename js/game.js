@@ -257,6 +257,7 @@ export class X01Game {
     if (a.type === 'total') return this.applyTotal(a);
     if (a.type === 'next') {
       if (s.legOver) return this.startNextLeg();
+      this.fillMissing();
       this.finishTurn();
       s.current = (s.current + 1) % s.players.length;
       this.startTurn();
@@ -367,6 +368,24 @@ export class X01Game {
     p.score = rest;
   }
 
+  /**
+   * Aufnahme mit weniger als 3 Darts beendet („Weiter“ bzw. Ziehen): Die fehlenden Darts wurden
+   * geworfen und haben nichts getroffen (oder wurden nicht erkannt und nicht eingetragen) → sie zählen
+   * als Darts mit 0 Punkten. Nicht bei Bust/Checkout (dann endet die Aufnahme regulär früher) und
+   * nicht bei Summen-Eingabe (zählt schon 3 Darts).
+   */
+  fillMissing() {
+    const s = this.state;
+    const t = s.turn;
+    if (t.total !== undefined || t.bust || t.checkout || t.recorded) return;
+    const missing = 3 - t.darts.length;
+    if (missing <= 0) return;
+    const p = s.players[t.player];
+    p.darts += missing;
+    p.legDarts += missing;
+    t.missed = missing;
+  }
+
   finishTurn() {
     const s = this.state;
     const t = s.turn;
@@ -379,8 +398,8 @@ export class X01Game {
     p.lastTurn = { score: pts, bust: t.bust, darts: t.darts.map((d) => d.name) };
     s.turns.push({
       leg: s.legNo, player: t.player, score: pts, bust: t.bust, checkout: t.checkout,
-      darts: t.total !== undefined ? [String(t.total)] : t.darts.map((d) => d.name),
-      dartsUsed: t.dartsUsed ?? t.darts.length, total: t.total !== undefined,
+      darts: t.total !== undefined ? [String(t.total)] : [...t.darts.map((d) => d.name), ...Array(t.missed || 0).fill('Miss')],
+      dartsUsed: t.dartsUsed ?? t.darts.length + (t.missed || 0), total: t.total !== undefined,
     });
   }
 

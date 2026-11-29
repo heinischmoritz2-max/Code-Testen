@@ -238,3 +238,31 @@ test('Mit Kalibrierbild wird ein neuer Dart weiterhin erkannt', () => {
   const hand = empty.slice(); hand.fill(30, W * 10, W * 90); feed(det, hand, 2);
   assert.equal(feed(det, img).filter((e) => e.type === 'dart').length, 1);
 });
+
+test('Dart-Teile zusammensetzen, Störflecken neben der Achse ignorieren', async () => {
+  const { analyzeBlob } = await import('../js/detector.js');
+  const w = 160, h = 120;
+  const mk = () => new Uint8Array(w * h);
+  const line = (m, tip, tail, wf, skip = () => false) => {
+    const len = Math.hypot(tail.x - tip.x, tail.y - tip.y), ux = (tail.x - tip.x) / len, uy = (tail.y - tip.y) / len;
+    for (let t = 0; t <= len; t += 0.3) { if (skip(t / len)) continue; const ww = wf(t / len);
+      for (let s = -ww; s <= ww; s += 0.3) { const x = Math.round(tip.x + ux * t - uy * s), y = Math.round(tip.y + uy * t + ux * s); if (x >= 0 && y >= 0 && x < w && y < h) m[y * w + x] = 1; } }
+  };
+  const dw = (f) => (f > 0.7 ? 5 : f > 0.25 ? 1.2 : 0.6);
+  const tip = { x: 60, y: 70 }, tail = { x: 100, y: 30 };
+  const err = (b) => Math.hypot(b.tip.x - tip.x - 0.5, b.tip.y - tip.y - 0.5);
+  // 1) Störfleck weit weg (früher landete die „Spitze“ auf dem Fleck: ≈ 87 px Fehler)
+  let m = mk(); line(m, tip, tail, dw);
+  for (let y = 100; y < 104; y++) for (let x = 140; x < 144; x++) m[y * w + x] = 1;
+  assert.ok(err(analyzeBlob(m, w, h)) < 2, 'Fleck weit weg');
+  // 2) Fleck seitlich hinter der Spitze
+  m = mk(); line(m, tip, tail, dw);
+  for (let y = 76; y < 80; y++) for (let x = 20; x < 24; x++) m[y * w + x] = 1;
+  assert.ok(err(analyzeBlob(m, w, h)) < 2, 'Fleck seitlich');
+  // 3) Schaft in Hintergrundfarbe: Teile liegen auf einer Linie und gehören zusammen
+  m = mk(); line(m, tip, tail, dw, (f) => f > 0.3 && f < 0.45);
+  assert.ok(err(analyzeBlob(m, w, h)) < 2, 'Lücke im Schaft');
+  // 4) Nur ein kleiner, kompakter Rest der Spitze weit vor dem Barrel (z. B. über dem Bull) – gehört dazu
+  m = mk(); line(m, tip, tail, dw, (f) => f > 0.06 && f < 0.3);
+  assert.ok(err(analyzeBlob(m, w, h)) < 2.5, 'abgetrennte Spitze');
+});
