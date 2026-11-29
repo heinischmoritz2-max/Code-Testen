@@ -31,6 +31,22 @@ test('Richtungsnamen, Grenzen und SVG', () => {
   assert.ok(Object.values(PLACEMENT).every((p) => p.result.wrong <= 0.1));
 });
 
+test('3 und 4 Kameras: alle auf oder unter Bullhöhe, keine über der Scheibe; mit Werfer möglich', async () => {
+  const { checkCamera } = await import('../sim/spieler-szene.mjs');
+  for (const n of [3, 4]) {
+    const p = placementFor(n);
+    for (const c of [...p.cams, ...p.alternative.cams]) {
+      const cam = makeCamera(c.az, p.tilt);
+      assert.ok(cam.pos.y >= -1, `${n}/${c.where}: Kamera über dem Bull`);
+      assert.equal(checkCamera(cam).valid, true, `${n}/${c.where}: ${checkCamera(cam).reasons.join(', ')}`);
+      assert.doesNotMatch(c.position, /über dem Bull/);
+    }
+    assert.ok(p.risk.safer.per10k < p.risk.per10k && p.risk.per10k < p.alternative.risk.per10k);
+    assert.equal(p.result.wrong, 0);
+  }
+  assert.deepEqual(placementFor(4).cams.map((c) => c.where), ['links, etwas tiefer', 'unten, leicht links', 'unten, leicht rechts', 'rechts, etwas tiefer']);
+});
+
 test('2 Kameras: Empfehlung aus der Fehlwurf-Simulation – links + rechts, Alternative unten, beide mit Werfer möglich', async () => {
   const { checkCamera } = await import('../sim/spieler-szene.mjs');
   const p = placementFor(2);
@@ -39,7 +55,8 @@ test('2 Kameras: Empfehlung aus der Fehlwurf-Simulation – links + rechts, Alte
   assert.ok(p.alternative.risk.per10k < p.risk.per10k, 'Alternative wird seltener getroffen');
   assert.ok(p.risk.safer.per10k < p.risk.per10k);
   assert.equal((placementSvg(2).match(/class="alt"/g) || []).length, 2, 'Alternative im Bild markiert');
-  assert.equal((placementSvg(3).match(/class="alt"/g) || []).length, 0);
+  assert.equal((placementSvg(3).match(/class="alt"/g) || []).length, 3);
+  assert.equal((placementSvg(5).match(/class="alt"/g) || []).length, 0, 'ohne Alternative keine Markierung');
   for (const c of [...p.cams, ...p.alternative.cams]) {
     const cam = makeCamera(c.az, p.tilt);
     assert.equal(checkCamera(cam).valid, true, `${c.where}: ${checkCamera(cam).reasons.join(', ')}`);

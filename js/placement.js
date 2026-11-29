@@ -2,7 +2,7 @@
 // Grundlage: Kamera-Simulator (sim/kamera-simulator.mjs, Ergebnisse in docs/KAMERA-PLATZIERUNG.md):
 // virtuelle Spiele, 6000 Darts je Aufstellung, Kalibrierfehler 1,5 px je Punkt, gemittelt über 4 Drehungen.
 // Richtungen: 0° = rechts, 90° = unten, 180° = links, 270° = oben (von vorne auf die Scheibe gesehen).
-// 2 Kameras: aus sim/fehlwurf.mjs – mit Werfer an der Oche (4 Positionen) und Fehlwürfen von 4 Spielstärken,
+// 2, 3 und 4 Kameras: aus sim/fehlwurf.mjs – mit Werfer an der Oche (4 Positionen) und Fehlwürfen von 4 Spielstärken,
 // 16.000 Darts; Trefferrisiko (Fehlwurf trifft eine Kamera) aus 400.000 Würfen.
 
 export const PLACEMENT = {
@@ -15,10 +15,21 @@ export const PLACEMENT = {
     alternative: { az: [135, 45], tilt: 35, result: { auto: 58.2, asked: 41.7, wrong: 0.02, missed: 0.1 },
       risk: { per10k: 0.8, beginner: 2.5 },
       label: 'Viele Anfänger am Board? Beide Kameras unten links und unten rechts – kaum schlechter, aber viel seltener von Fehlwürfen getroffen.' } },
-  3: { az: [270, 30, 150], tilt: 35, result: { auto: 61.6, asked: 38.3, wrong: 0.01, missed: 0 },
-    note: 'Gleichmäßig verteilt (alle 120°). Empfehlung: das beste Verhältnis aus Aufwand und Sicherheit.' },
-  4: { az: [315, 45, 135, 225], tilt: 35, result: { auto: 64.7, asked: 35.3, wrong: 0, missed: 0 },
-    note: 'In die vier Ecken (alle 90°). Eine Kamera mit Störung wird von den anderen drei überstimmt.' },
+  3: { az: [150, 90, 30], tilt: 35, result: { auto: 63.4, asked: 36.6, wrong: 0, missed: 0 },
+    note: 'Unterer Halbkreis: unten links, direkt unter der Scheibe, unten rechts. Keine Kamera über der Scheibe – dort treffen Fehlwürfe am häufigsten (Darts fliegen im Bogen). Bestes Verhältnis aus Aufwand und Sicherheit.',
+    misses: { zero: 84.2, wrong: 0 },
+    risk: { per10k: 1.8, beginner: 5.1, safer: { text: 'Mit ≈ 45° Blickwinkel (Kameras etwas näher an die Wand und weiter nach außen)', per10k: 0.7, auto: 61.6 } },
+    alternative: { az: [180, 0, 90], tilt: 35, result: { auto: 64.0, asked: 36.0, wrong: 0, missed: 0 },
+      risk: { per10k: 3.6, beginner: 9.7 },
+      label: 'Schon 2 Kameras links und rechts aufgebaut? Einfach eine dritte direkt unter die Scheibe stellen – genauso gut, aber etwas öfter von Fehlwürfen getroffen.' } },
+  4: { az: [160, 110, 70, 20], tilt: 35, result: { auto: 65.7, asked: 34.3, wrong: 0, missed: 0 },
+    names: ['links, etwas tiefer', 'unten, leicht links', 'unten, leicht rechts', 'rechts, etwas tiefer'],
+    note: 'Unterer Halbkreis: alle vier Kameras auf oder unter Bullhöhe. Eine Kamera mit Störung wird von den anderen drei überstimmt. Keine Kamera über der Scheibe – dort treffen Fehlwürfe am häufigsten.',
+    misses: { zero: 85.1, wrong: 0 },
+    risk: { per10k: 2.5, beginner: 6.6, safer: { text: 'Mit ≈ 45° Blickwinkel (Kameras etwas näher an die Wand und weiter nach außen)', per10k: 0.9, auto: 63.8 } },
+    alternative: { az: [180, 0, 135, 45], tilt: 35, result: { auto: 66.2, asked: 33.8, wrong: 0, missed: 0 },
+      risk: { per10k: 3.9, beginner: 10.7 },
+      label: 'Schon 2 Kameras links und rechts aufgebaut? Zwei weitere unten links und unten rechts dazu – genauso gut, aber etwas öfter von Fehlwürfen getroffen.' } },
   5: { az: [270, 342, 54, 126, 198], tilt: 35, result: { auto: 66.5, asked: 33.5, wrong: 0, missed: 0 },
     note: 'Alle 72°. Gegenüber 4 Kameras nur noch wenig besser.' },
   6: { az: [270, 330, 30, 90, 150, 210], tilt: 35, result: { auto: 67.5, asked: 32.6, wrong: 0, missed: 0 },
@@ -45,7 +56,7 @@ export function directionName(az) {
 }
 
 /** Lesbare Positionen (cm relativ zum Bull) für Richtungen az bei Blickwinkel tilt. */
-function positions(azList, tilt, dist) {
+function positions(azList, tilt, dist, names = []) {
   const g = geometry(tilt, dist);
   return azList.map((az, i) => {
     const r = (az * Math.PI) / 180;
@@ -54,7 +65,7 @@ function positions(azList, tilt, dist) {
     if (Math.abs(right) >= 5) parts.push(`${Math.abs(right)} cm ${right > 0 ? 'rechts' : 'links'}`);
     if (Math.abs(down) >= 5) parts.push(`${Math.abs(down)} cm ${down > 0 ? 'unter' : 'über'} dem Bull`);
     else parts.push('auf Bullhöhe');
-    return { no: i + 1, az, where: directionName(az), position: `${parts.join(', ')}, ${g.front} cm vor der Scheibe` };
+    return { no: i + 1, az, where: names[i] || directionName(az), position: `${parts.join(', ')}, ${g.front} cm vor der Scheibe` };
   });
 }
 
@@ -63,12 +74,12 @@ export function placementFor(n) {
   const k = Math.min(6, Math.max(1, Math.round(n) || 1));
   const p = PLACEMENT[k];
   const g = geometry(p.tilt, p.dist);
-  const out = { n: k, tilt: p.tilt, dist: p.dist || 0, distance: g.distance, cams: positions(p.az, p.tilt, p.dist), result: p.result, note: p.note };
+  const out = { n: k, tilt: p.tilt, dist: p.dist || 0, distance: g.distance, cams: positions(p.az, p.tilt, p.dist, p.names), result: p.result, note: p.note };
   if (p.misses) out.misses = p.misses;
   if (p.risk) out.risk = p.risk;
   if (p.alternative) {
     const a = p.alternative;
-    out.alternative = { ...a, dist: a.dist || 0, distance: geometry(a.tilt, a.dist).distance, cams: positions(a.az, a.tilt, a.dist) };
+    out.alternative = { ...a, dist: a.dist || 0, distance: geometry(a.tilt, a.dist).distance, cams: positions(a.az, a.tilt, a.dist, a.names) };
   }
   return out;
 }

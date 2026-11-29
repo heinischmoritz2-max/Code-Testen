@@ -11,12 +11,14 @@ die echte Bildverarbeitung sind nicht enthalten – die echte Erkennungsrate mis
 |---|---|---|---|---|---|
 | 1 | seitlich, Blickwinkel ≈ 45° | 57 % | 39 % | **0,08 %** | 3,9 % |
 | 2 | links + rechts auf Bullhöhe, ≈ 35° (Alternative bei vielen Anfängern: unten links + unten rechts)¹ | 60 % | 40 % | **0,02 %** | 0 % |
-| 3 | oben, unten links, unten rechts (alle 120°), ≈ 35° | 62 % | 38 % | **0,01 %** | 0 % |
-| 4 | vier Ecken (alle 90°), ≈ 35° | 65 % | 35 % | **0 %** | 0 % |
+| 3 | unterer Halbkreis: unten links, direkt unten, unten rechts, ≈ 35°¹ | 63 % | 37 % | **0 %** | 0 % |
+| 4 | unterer Halbkreis: links etwas tiefer, 2 × unten, rechts etwas tiefer, ≈ 35°¹ | 66 % | 34 % | **0 %** | 0 % |
 | 5 | alle 72°, ≈ 35° | 66 % | 34 % | **0 %** | 0 % |
 | 6 | alle 60°, ≈ 35° | 67 % | 33 % | **0 %** | 0 % |
 
-¹ Zeile 2 aus der Simulation mit Werfer und Fehlwürfen (Abschnitt „2 und 4 Kameras mit Fehlwürfen“ unten).
+¹ Zeilen 2–4 aus der Simulation mit Werfer und Fehlwürfen (Abschnitt „2, 3 und 4 Kameras mit Fehlwürfen“ unten). Die früheren
+  Empfehlungen für 3 und 4 Kameras hatten eine Kamera **über** der Scheibe – dort treffen Fehlwürfe am häufigsten
+  (3 Kameras oben/unten links/unten rechts: ≈ 13 Treffer je 10.000 Darts, Anfänger ≈ 35).
 
 * **Mindestens 2 Kameras.** Mit einer Kamera bleibt ein Restrisiko von etwa 1 Fehlwertung pro 1000 Darts.
   Ursache (im Simulator nachgewiesen): eine verdeckte Spitze, die die Erkennung nicht als verdeckt bemerkt.
@@ -115,7 +117,7 @@ Ergebnis, weil ihre Abweichung die Unsicherheit der Mittelung erhöht und mehr D
 node sim/spieler-szene.mjs --darts 6000 --map 600 --json ergebnis.json   # alle Aufstellungen + Positions-Karten
 ```
 
-## 2 und 4 Kameras mit Fehlwürfen (sim/fehlwurf.mjs)
+## 2, 3 und 4 Kameras mit Fehlwürfen (sim/fehlwurf.mjs)
 
 Der Spieler trifft nicht immer. Würfe von 4 Spielstärken (Streuung wie die Bots: Anfänger 28 mm … Profi 6 mm)
 plus **Ausrutscher** (Annahme, nicht gemessen: Anfänger 4 %, Hobby 1,5 %, Verein 0,5 %, Profi 0,1 % der Darts mit
@@ -123,7 +125,7 @@ plus **Ausrutscher** (Annahme, nicht gemessen: Anfänger 4 %, Hobby 1,5 %, Verei
 müssen als 0 zählen; der Auswertebereich der App (24 cm um das Bull) ist berücksichtigt. Zusätzlich: Wie oft trifft
 ein Fehlwurf auf seiner Flugbahn (Bogen) eine Kamera (Telefon + Halter, 10 cm Radius)? Gerechnet mit 400.000 Würfen.
 
-Getestet: 2 Kameras in 8 Anordnungen, 4 Kameras in 4 Anordnungen, je 5 Winkel (25–65°) × 4 Abstände
+Getestet: 2 Kameras in 8 Anordnungen, 3 Kameras in 6, 4 Kameras in 6 Anordnungen, je 5 Winkel (25–65°) × 4 Abstände
 (nah, 0,8 m, 1 m, 1,5 m), 4000 Darts je Aufstellung, die besten 8 je Anzahl mit 16.000 Darts nachgerechnet:
 
 | Aufstellung | richtig (alle Darts) | falsch | Kamera-Treffer je 10.000 Darts (Anfänger / Profi) |
@@ -131,6 +133,14 @@ Getestet: 2 Kameras in 8 Anordnungen, 4 Kameras in 4 Anordnungen, je 5 Winkel (2
 | 2 × links + rechts, 35°, nah | 62,3 % | 0,02 % | 3,1 (8,2 / 0,2) |
 | 2 × unten links + unten rechts, 35°, nah | 60,4 % | 0,02 % | 0,8 (2,5 / 0) |
 | 2 × rechts + oben, 45°, nah | 62,3 % | 0 % | 7,5 (20,1 / 0,8) |
+| 3 × unterer Halbkreis (unten links, unten, unten rechts), 35°, nah | 65,3 % | 0 % | 1,8 (5,1 / 0) |
+| 3 × dasselbe mit 45° | 63,6 % | 0 % | 0,7 (1,7 / 0) |
+| 3 × links, rechts, unten, 35°, nah | 65,9 % | 0 % | 3,6 (9,7 / 0,2) |
+| 3 × oben, unten links, unten rechts (alte Empfehlung), 35°, nah | 62,2 % | 0 % | 12,9 (35,1 / 1,2) |
+| 4 × unterer Halbkreis, 35°, nah | 67,5 % | 0 % | 2,5 (6,6 / 0,1) |
+| 4 × unterer Halbkreis, 45°, nah | 65,6 % | 0 % | 0,9 (2,8 / 0) |
+| 4 × links, rechts, unten links, unten rechts, 35°, nah | 67,9 % | 0 % | 3,9 (10,7 / 0,2) |
+| 4 × X (alle diagonal, alte Empfehlung), 35°, nah | 66,8 % | 0 % | 11,4 (29,7 / 0,7) |
 | 4 × je 2 links und rechts, 45°, nah | 66,7 % | 0 % | 2,0 (5,4 / 0,1) |
 | 4 × je 2 links und rechts, 35°, nah | 67,9 % | 0 % | 7,0 (17,3 / 0,2) |
 | 4 × je 2 links und rechts, 45°, 0,8 m | 63,7 % | 0 % | 0,3 (0,7 / 0,1) |
