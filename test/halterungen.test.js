@@ -51,3 +51,16 @@ test('Halter dürfen nicht durch Regal, Platte, Balken oder Schrank gehen', asyn
   // von der Regalkante schräg nach vorn-oben → frei
   assert.equal(armBlockedBy({ at: { x: 200, y: ROOM.shelf.box.min.y, z: ROOM.shelf.box.max.z }, pos: { x: 200, y: 280, z: 490 } }), null);
 });
+
+test('Decke und Dachschräge: Deckenstangen hängen von der Decke; Strategie Schrank + Decke braucht beides', async () => {
+  const { STRATEGIES } = await import('../sim/halterungen.mjs');
+  const { ceilingAt } = await import('../sim/mein-raum.mjs');
+  const ms = mountCandidates().filter((m) => m.surface === 'decke' || m.surface === 'schraege');
+  assert.ok(ms.length > 100);
+  for (const m of ms) {
+    assert.ok(Math.abs((ROOM.bullHeight - m.at.y) - ceilingAt(m.at.x)) < 1, `${m.id}: Halter sitzt an der Decke`);
+    assert.ok(m.pos.y > m.at.y, `${m.id}: Kamera hängt darunter`);
+  }
+  const sd = STRATEGIES.find((s) => s.id === 'schrank-decke');
+  assert.equal(sd.mustAll.length, 2);
+});

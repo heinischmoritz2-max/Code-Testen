@@ -9,7 +9,7 @@
 // Aufruf: node sim/halterungen.mjs [--screen 1500] [--final 16000] [--json ergebnis.json]
 
 import { MODEL, cameraAt, segmentBox } from './kamera-simulator.mjs';
-import { ROOM, ROOM_OBSTACLES, evalCandidate, meritRoom } from './mein-raum.mjs';
+import { ROOM, ROOM_OBSTACLES, evalCandidate, meritRoom, ceilingAt } from './mein-raum.mjs';
 import { throwsWithMisses } from './fehlwurf.mjs';
 
 export const HOLDERS = [
@@ -65,6 +65,12 @@ export function surfaces() {
   add('tuerrahmen-rechts', 'Tür rechts, Rahmen', 'fest', { x: -1, y: 0, z: 0 }, wallPts.filter((p) => (p.z >= d.from - 100 && p.z <= d.from) || (p.z >= d.to && p.z <= d.to + 100)));
   add('wand-rechts', 'rechte Wand (neben der Tür)', 'fest', { x: -1, y: 0, z: 0 }, wallPts.filter((p) => p.z < d.from - 100 || p.z > d.to + 100));
   // Tür hinter der Platte – nur unter dem Regal sichtbar
+  // Decke (≈ 2,9 m, geschätzt) und Dachschräge links: Deckenhalter mit Stange 30 / 60 / 100 cm, die Stange hängt
+  // senkrecht nach unten oder zeigt schräg zur Scheibe
+  const RODS = [{ L: 300, name: 'Deckenstange 30 cm' }, { L: 600, name: 'Deckenstange 60 cm' }, { L: 1000, name: 'Deckenstange 100 cm' }];
+  const ceilY = (x) => R.bullHeight - ceilingAt(x);
+  add('decke', 'Decke', 'fest', { x: 0, y: 1, z: 0 }, range(-550, 800, 150).flatMap((x) => range(100, 1800, 150).map((z) => ({ x, y: ceilY(x), z }))), RODS);
+  add('schraege', 'Dachschräge links', 'fest', { x: 0, y: 1, z: 0 }, range(-1400, -650, 150).flatMap((x) => range(100, 1800, 300).map((z) => ({ x, y: ceilY(x), z }))), RODS);
   add('tuer-hinten', 'Tür hinter der Platte (unter dem Regal)', 'fest', { x: 0, y: 0, z: 1 }, range(-380, 400, 130).flatMap((x) => range(500, 1300, 130).map((y) => ({ x, y, z: R.wall }))));
   return S;
 }
@@ -94,6 +100,7 @@ export const STRATEGIES = [
   { id: 'regal-schrank', name: 'Regal + Schrank / Wand links', allow: ['regal-kante', 'schrank-seite', 'schrank-oben', 'schrank-vorn', 'leiste-links', 'schiene-links'], must: ['schrank-seite', 'schrank-oben', 'schrank-vorn', 'leiste-links', 'schiene-links'] },
   { id: 'regal-balken', name: 'Regal + Balken', allow: ['regal-kante', 'balken-unten', 'balken-vorn'], must: ['balken-unten', 'balken-vorn'] },
   { id: 'raum', name: 'Ohne Platte und Regal (nur Schrank, Türen, Balken, Wand)', allow: ['schrank-seite', 'schrank-oben', 'schrank-vorn', 'leiste-links', 'schiene-links', 'tuer-rechts', 'tuerrahmen-rechts', 'wand-rechts', 'balken-unten', 'balken-vorn', 'tuer-hinten'] },
+  { id: 'schrank-decke', name: 'Schrank + Decke', allow: ['schrank-seite', 'schrank-oben', 'schrank-vorn', 'decke', 'schraege'], mustAll: [['schrank-seite', 'schrank-oben', 'schrank-vorn'], ['decke', 'schraege']] },
   { id: 'frei', name: 'Freie Wahl aller Flächen', allow: null },
 ];
 
@@ -112,7 +119,7 @@ export function armBlockedBy(m) {
   return null;
 }
 
-function evalSet(ms, turns, seed, riskDarts) {
+export function evalSet(ms, turns, seed, riskDarts) {
   const arms = ms.map(armBlockedBy);
   if (arms.some(Boolean)) {
     // Halter geht durch ein Hindernis: gar nicht erst bewerten
@@ -150,18 +157,19 @@ export function runStrategy(strategy, singlesRes, { screen = 1200, final = 16000
   const riskDarts = throwsWithMisses(risk, seed + 200).flat();
   const cands = new Map(mountCandidates().map((c) => [c.id, c]));
   const ok = (sid) => !strategy.allow || strategy.allow.includes(sid);
-  const isMust = (sid) => !strategy.must || strategy.must.includes(sid);
+  const groups = strategy.mustAll || (strategy.must ? [strategy.must] : null);
+  const isMust = (sid) => !groups || groups.some((g) => g.includes(sid));
   const valid = singlesRes.singles.filter((x) => x.valid && ok(x.surface) && cands.has(x.id)).sort((a, b) => b.score - a.score);
   // Pool: beste Stellen, verschiedene Orte; ein Teil aus den Pflicht-Flächen, damit sie überhaupt vorkommen
   const poolMs = []; const seen = new Set();
   const take = (list, max) => { for (const x of list) { if (poolMs.length >= max) break; const key = `${x.surface}:${Math.round(x.pos.x / 100)}:${Math.round(x.pos.y / 100)}:${Math.round(x.pos.z / 100)}`; if (seen.has(key)) continue; seen.add(key); poolMs.push(cands.get(x.id)); } };
-  if (strategy.must) take(valid.filter((x) => isMust(x.surface)), Math.ceil(pool / 2));
+  if (groups) for (const g of groups) take(valid.filter((x) => g.includes(x.surface)), poolMs.length + Math.ceil(pool / (groups.length + 1)));
   take(valid, pool);
   const apart = (ms, m) => ms.every((o) => Math.hypot(o.pos.x - m.pos.x, o.pos.y - m.pos.y, o.pos.z - m.pos.z) > 150);
-  const hasMust = (ms) => !strategy.must || ms.some((m) => isMust(m.surface));
+  const hasMust = (ms) => !groups || groups.every((g) => ms.some((m) => g.includes(m.surface)));
   const out = {};
   // 1 Kamera: beste Einzelstellen (bei Pflicht-Flächen: nur dort)
-  const ones = valid.filter((x) => !strategy.must || isMust(x.surface)).slice(0, 3).map((x) => [cands.get(x.id)]);
+  const ones = groups && groups.length > 1 ? [] : valid.filter((x) => !groups || isMust(x.surface)).slice(0, 3).map((x) => [cands.get(x.id)]);
   let frontier = poolMs.map((m) => [m]);
   const combos = { 1: ones };
   for (let n = 2; n <= 6; n++) {

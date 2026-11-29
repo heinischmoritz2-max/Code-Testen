@@ -117,3 +117,17 @@ Neue Flächen aus den Fotos: Holzleiste (Regalhöhe) und Alu-Schiene (oben) an d
 | Freie Wahl aller Flächen | 61,9 % (0,4) | 61,6 % (1,0) | 65,3 % (1,0) | 67,5 % (1,3) | 69,0 % (2,1) | 70,0 % (3,1) |
 
 Alle Strategien außer „nur Raum“ liegen je Kameraanzahl innerhalb von ≈ 1–3 Prozentpunkten – die Wahl der Halterung kann sich nach dem Aufbau richten. „Nur Raum“ (Schrank, Türen, Balken, Wand) erreicht ähnliche Erkennung, wird aber öfter getroffen, und Kameras am Türblatt müssen nach dem Öffnen neu kalibriert werden.
+
+### Schrank + Decke (2 Kameras)
+
+Decke (flach, ≈ 2,9 m – geschätzt) und Dachschräge links als Befestigung mit Deckenstange 30 / 60 / 100 cm.
+
+| Variante | Kamera 1 | Kamera 2 | richtig | Treffer je 10.000 |
+|---|---|---|---|---|
+| A | Dachschräge links (≈ 1,4 m links vom Bull), Stange 100 cm schräg zur Scheibe → Kamera 43 cm links, 11 cm über dem Bull, 43 cm vor (1,84 m) | Schrank rechte Seite (≈ 1,40 m hoch), Arm 45 cm schräg zur Scheibe → Kamera 44 cm links, 17 cm unter dem Bull, 37 cm vor (1,56 m) | 60,1 % | 0,9 |
+| B | Decke 50 cm rechts vom Bull, 55 cm vor der Wand, Stange 100 cm senkrecht → Kamera auf ≈ 1,90 m | wie A | 58,8 % | 0,8 |
+
+Zum Vergleich mit 2 Kameras: Regal + Holzplatte 61,6 %, nur Regalkante 61,4 %, Regal + Schrank 60,2 %. Variante B sieht von beiden
+Seiten (robuster, wenn sich Darts gegenseitig verdecken), Unterschied zu A im Rahmen des Zufalls. Nicht mittig über der Scheibe:
+dort bis 1,3 Treffer je 10.000. Stangenlänge so wählen, dass die Kamera ≈ 1,85–1,90 m hoch hängt (Deckenhöhe messen). Beide
+Kameras sind am Raum befestigt – die Platte sollte nicht schwingen, sonst meldet die App „Kamera verschoben“.
