@@ -4,3 +4,7 @@ bridge/node_modules/
 .DS_Store
 .netlify
 dist/
+
+# Bildschirmfotos aus Testläufen gehören nicht ins Repository
+/*.png
+/undefined/

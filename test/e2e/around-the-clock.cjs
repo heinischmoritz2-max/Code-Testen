@@ -15,7 +15,7 @@ const { chromium, devices } = require('playwright');
   console.log('X01-Felder versteckt:', await p.isHidden('#ng-x01'), '| ATC-Felder sichtbar:', await p.isVisible('#ng-atc'));
   await p.check('#form-newgame input[name=atcBull]');
   await p.selectOption('#form-newgame select[name=starter]', 'order');
-  await p.screenshot({ path: 'atc-dialog.png' });
+  await p.screenshot({ path: require('path').join(process.argv[2] || require('os').tmpdir(), 'atc-dialog.png') });
   await p.click('#ng-start'); await p.waitForTimeout(300);
   console.log('Kopf:', await p.textContent('#leg-label'), '|', await p.textContent('#checkout'));
   const box = await p.locator('#board svg').boundingBox();
@@ -31,7 +31,7 @@ const { chromium, devices } = require('playwright');
   console.log('Karte:', (await p.textContent('.player')).replace(/\s+/g, ' ').trim());
   console.log('Box:', (await p.textContent('#avg-box')).replace(/\s+/g, ' ').trim());
   await p.evaluate(() => window.scrollTo(0, 0));
-  await p.screenshot({ path: 'atc-game.png' });
+  await p.screenshot({ path: require('path').join(process.argv[2] || require('os').tmpdir(), 'atc-game.png') });
   // Summen-Eingabe ist hier gesperrt
   await p.click('#btn-next'); await p.waitForTimeout(100);
   // Bot spielt, Moritz trifft immer sein Ziel
@@ -60,6 +60,6 @@ const { chromium, devices } = require('playwright');
   await q.evaluate(() => window.dartcam.master.startMatch({ mode: 'atc', legsToWin: 1, atcHit: 'double' }, [{ name: 'Moritz' }, { name: 'Anna' }], 'order'));
   await q.waitForTimeout(200);
   console.log('iPhone-Breite:', await q.evaluate(() => document.documentElement.scrollWidth));
-  await q.screenshot({ path: 'atc-phone.png' });
+  await q.screenshot({ path: require('path').join(process.argv[2] || require('os').tmpdir(), 'atc-phone.png') });
   await b2.close();
 })();

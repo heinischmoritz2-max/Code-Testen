@@ -34,7 +34,7 @@ const { chromium } = require('playwright');
   console.log('Tafel:', (await p.textContent('#cricket-board')).replace(/\s+/g, ' '));
   console.log('Box:', (await p.textContent('#avg-grid')).replace(/\s+/g, ' '), '| MPR groß:', await p.textContent('#avg-match'));
   await p.evaluate(() => window.scrollTo(0, 0));
-  await p.screenshot({ path: 'cricket.png' });
+  await p.screenshot({ path: require('path').join(process.argv[2] || require('os').tmpdir(), 'cricket.png') });
   // Spiel zu Ende bringen: Moritz trifft Triples auf seine offenen Felder
   let guard = 0;
   while (!(await p.evaluate(() => window.dartcam.master.game.state.finished)) && guard++ < 1200) {
@@ -55,7 +55,7 @@ const { chromium } = require('playwright');
   await p.evaluate(() => window.scrollTo(0, 0));
   await p.click('#btn-heat-game');
   console.log('Heatmap (Spiel):', (await p.textContent('#heat-stats')).replace(/\s+/g, ' ').slice(0, 160));
-  await p.screenshot({ path: 'heat.png' });
+  await p.screenshot({ path: require('path').join(process.argv[2] || require('os').tmpdir(), 'heat.png') });
   await p.click('#dlg-heat button[value=cancel]');
   await p.click('#btn-players');
   await p.click('#pl-table [data-pl=show]');
