@@ -101,3 +101,19 @@ Vom Schrank aus sieht die Kamera die Scheibe zu flach (53–76°). In Kombinatio
 ```bash
 node -e "import('./sim/mein-raum.mjs').then((m) => m.evaluateSets([['Schrank oben, Arm 30 cm nach vorn'], ['Arm unten 35°']]))"
 ```
+
+## Strategien mit Halterungen (sim/halterungen.mjs, Phase 2)
+
+Neue Flächen aus den Fotos: Holzleiste (Regalhöhe) und Alu-Schiene (oben) an der linken Wand. Halter: direkt, 15 cm, Arm 30 cm, langer Arm 45 cm – senkrecht oder schräg zur Scheibe. Halter, die durch Regal, Platte, Ständer, Balken oder Schrank gehen müssten, sind ausgeschlossen. 3811 Stellen einzeln geprüft (1200 Darts), je Strategie Kombinationen per Strahlsuche, die besten 2 mit 16.000 Darts nachgerechnet. Werte: automatisch richtig (Kamera-Treffer je 10.000 Darts).
+
+| Strategie | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| Nur Regalkante | 61,7 % (0,3) | 61,4 % (1,1) | 65,1 % (1,6) | 67,0 % (1,7) | 68,7 % (2,3) | 69,4 % (1,9) |
+| Regal + Holzplatte | 61,9 % (0,4) | 61,6 % (1,0) | 65,5 % (1,1) | 67,5 % (1,3) | 68,9 % (2,0) | 70,2 % (2,5) |
+| Regal + Tür rechts | 62,2 % (0,7) | 61,3 % (0,9) | 65,0 % (1,4) | 67,2 % (1,7) | 69,0 % (2,2) | 70,1 % (2,3) |
+| Regal + Schrank / Wand links | 59,0 % (0,5) | 60,2 % (0,8) | 65,4 % (1,6) | 67,3 % (2,1) | 68,1 % (2,1) | 69,0 % (1,9) |
+| Regal + Balken | 65,0 % (4,3) | 62,1 % (4,6) | 63,4 % (1,7) | 66,6 % (2,6) | 66,5 % (1,2) | 68,1 % (1,6) |
+| Ohne Platte und Regal (nur Schrank, Türen, Balken, Wand) | 62,2 % (0,7) | 59,6 % (2,7) | 63,7 % (4,2) | 65,5 % (3,2) | 68,1 % (3,6) | 69,2 % (3,8) |
+| Freie Wahl aller Flächen | 61,9 % (0,4) | 61,6 % (1,0) | 65,3 % (1,0) | 67,5 % (1,3) | 69,0 % (2,1) | 70,0 % (3,1) |
+
+Alle Strategien außer „nur Raum“ liegen je Kameraanzahl innerhalb von ≈ 1–3 Prozentpunkten – die Wahl der Halterung kann sich nach dem Aufbau richten. „Nur Raum“ (Schrank, Türen, Balken, Wand) erreicht ähnliche Erkennung, wird aber öfter getroffen, und Kameras am Türblatt müssen nach dem Öffnen neu kalibriert werden.
