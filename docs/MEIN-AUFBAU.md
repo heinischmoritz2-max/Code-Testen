@@ -131,3 +131,26 @@ Zum Vergleich mit 2 Kameras: Regal + Holzplatte 61,6 %, nur Regalkante 61,4 %, R
 Seiten (robuster, wenn sich Darts gegenseitig verdecken), Unterschied zu A im Rahmen des Zufalls. Nicht mittig über der Scheibe:
 dort bis 1,3 Treffer je 10.000. Stangenlänge so wählen, dass die Kamera ≈ 1,85–1,90 m hoch hängt (Deckenhöhe messen). Beide
 Kameras sind am Raum befestigt – die Platte sollte nicht schwingen, sonst meldet die App „Kamera verschoben“.
+
+## Ohne Halter und Arme (direkt an Decke, Schrank, Wand, Tür)
+
+Kamera klebt oder schraubt direkt an der Fläche (Handymitte ≈ 5 cm davor, an der Decke ≈ 8 cm darunter) oder steht
+oben auf dem Schrank. Gleiche Simulation wie oben (`node sim/halterungen.mjs --phase strategy --strategy d-…`,
+Strategien `DIRECT_STRATEGIES`), nachgerechnet mit 16.000 Darts. Anteil automatisch richtig gezählt:
+
+| Kameras | nur Schrank | nur Decke | nur Wand / Türrahmen rechts | Schrank + Decke | Decke + Türrahmen |
+|---|---|---|---|---|---|
+| 1 | 37,5 % | 40,4 % | 45,8 % | – | – |
+| 2 | 33,8 % | 41,6 % | 44,9 % | 40,6 % | 43,8 % |
+| 3 | 40,0 % | 47,7 % | 51,0 % | 45,9 % | 49,7 % |
+| 4 | 42,7 % | 51,2 % | 55,0 % | 50,2 % | 54,4 % |
+| 6 | 46,1 % | 57,3 % | 60,3 % | 56,3 % | 58,7 % |
+
+Falsch gezählt überall ≤ 0,1 %, Kamera-Treffer praktisch 0.
+
+- **Schrank direkt** sieht die Scheibe unter ≈ 70° (fast von der Seite) – schlechteste Fläche.
+- **Decke direkt** (2,82 m hoch, 85–100 cm vor der Scheibe, Blick ≈ 48–52° von oben) geht gut und ist aus dem Weg.
+- **Türrahmen rechts** (83 cm rechts vom Bull, 90 cm vor der Scheibe, 1,6–1,8 m hoch, ≈ 43°) ist die beste Einzelstelle.
+- Mit Halter/Arm sind es bei 2 Kameras 59–62 % – ohne Halter verliert man ≈ 15 Prozentpunkte.
+- Bei manchen Flächen sind 2 Kameras nicht besser als 1: Schauen beide fast gleich, widersprechen sie sich bei knappen
+  Darts öfter, und die App fragt nach statt zu raten.
