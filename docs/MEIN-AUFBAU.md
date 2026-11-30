@@ -172,3 +172,26 @@ mit 16.000 Darts nachgerechnet (Werfer, Wurfbahnen, Fehlwürfe wie oben).
   ebenso – bei der Kalibrierung die Punkte dorthin ziehen, wo D20/6/3/11 im Bild liegen („Punkte drehen ⟳“).
 - Weitwinkel halbiert die Auflösung auf der Scheibe (≈ 0,4 statt 0,9 im Modell) und bringt an der Decke nichts:
   Mit 1× passt die Scheibe dort schon fast überall ganz ins Bild (475 von 494 Stellen).
+
+## Wie kommt man auf 85 % und mehr?
+
+„Richtig“ heißt hier: ohne Rückfrage automatisch richtig gezählt. Falsch gezählt wird schon heute fast nichts
+(≤ 0,03 %) – der Rest sind Rückfragen. Die stammen vor allem von der Sicherheitsregel der App (`js/fusion.js`):
+ein Dart zählt nur automatisch, wenn er mindestens 2 × Messfehler + 1 mm vom nächsten Draht entfernt ist.
+
+Beste gefundene Aufbauten, nachgerechnet mit 6.000 Darts (Werfer, Fehlwürfe wie oben):
+
+| Änderung | Schrank + Decke (2) | bestes mit 4 (Regal + Platte) |
+|---|---|---|
+| heute (Full HD, Kalibrierung von Hand) | 58,7 % | 67,3 % |
+| Kalibrierung genauer (0,5 px statt 1,5 px) | 63,3 % | 70,8 % |
+| Dartspitze schärfer erkannt (0,4 px, App-Mindestfehler 0,8 px) | 63,7 % | 69,8 % |
+| 4K-Bild für die Feinstufe | 70,9 % | 75,2 % |
+| 4K + genaue Kalibrierung + schärfere Spitze | 77,1 % | 79,5 % |
+| … und Drahtregel 1,5 × Fehler + 0,5 mm | **85,8 %** | **88,1 %** |
+| heutige Technik, nur Drahtregel 1 × Fehler + 0,5 mm | 77,6 % | 83,3 % |
+
+Mit 6 Kameras an den besten Stellen sind es heute 70 % – die Platzierung allein reicht nicht für 85 %.
+Im Modell bleibt „falsch“ auch mit lockerer Regel bei ≈ 0,02 %. Das Modell kennt aber Licht, Schatten,
+Linsenverzeichnung und eine wackelnde Platte nicht. Die Regel darf deshalb nur so weit gelockert werden, wie
+Messungen am echten Board (Messmodus) es erlauben.
