@@ -154,3 +154,21 @@ Falsch gezählt überall ≤ 0,1 %, Kamera-Treffer praktisch 0.
 - Mit Halter/Arm sind es bei 2 Kameras 59–62 % – ohne Halter verliert man ≈ 15 Prozentpunkte.
 - Bei manchen Flächen sind 2 Kameras nicht besser als 1 – vermutlich, weil sich zwei fast gleich blickende Kameras bei knappen
   Darts öfter widersprechen und die App dann nachfragt statt zu raten (nicht einzeln nachgeprüft).
+
+## Einzeltest: 1 iPhone an der Decke, hochkant, 1× oder Weitwinkel
+
+Ein iPhone hängt mit Halter 12,5 cm unter der Decke (≈ 2,77 m), 494 Stellen der Decke im Raster abgetastet, die besten
+mit 16.000 Darts nachgerechnet (Werfer, Wurfbahnen, Fehlwürfe wie oben).
+
+| Variante | richtig | falsch | beste Stelle |
+|---|---|---|---|
+| Querformat, 1× | 41,8 % | 0,05 % | 5 cm rechts vom Bull, 93 cm vor der Scheibe, Blick 49° |
+| Hochkant, 1× | 41,8 % | 0,05 % | gleich |
+| Hochkant, Weitwinkel 0,5× | 23,6 % | 0,09 % | 25 cm links, 85 cm vor der Scheibe, Blick 52° |
+| Hochkant, Weitwinkel, Bild weicher (Annahme) | 21,2 % | 0,77 % | 50 cm rechts, 108 cm vor der Scheibe |
+| Querformat, Weitwinkel 0,5× | 23,6 % | 0,09 % | wie hochkant |
+
+- Hoch- oder Querformat ist egal: gleiche Bildpunkte je mm auf der Scheibe, nur der Ausschnitt ist gedreht. Auf dem Kopf
+  ebenso – bei der Kalibrierung die Punkte dorthin ziehen, wo D20/6/3/11 im Bild liegen („Punkte drehen ⟳“).
+- Weitwinkel halbiert die Auflösung auf der Scheibe (≈ 0,4 statt 0,9 im Modell) und bringt an der Decke nichts:
+  Mit 1× passt die Scheibe dort schon fast überall ganz ins Bild (475 von 494 Stellen).
