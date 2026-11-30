@@ -197,6 +197,10 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .calib-check.good { color: #26de81; }
 .calib-check.warn { color: #feca57; }
 .calib-check.bad { color: #ff6b6b; }
+.calib-refine { font-size: 13px; min-height: 1.3em; display: block; }
+.calib-refine.good { color: #26de81; }
+.calib-refine.warn { color: #feca57; }
+.calib-refine.bad { color: #ff6b6b; }
 .calib-stage { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
 .calib-stage canvas { touch-action: none; border-radius: 8px; }
 .calib-legend { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; font-size: 13px; color: #ccc; }

@@ -3,6 +3,8 @@
 import { CALIBRATION_TARGETS, RADII, SEGMENTS } from './board.js';
 import { computeHomography, applyHomography, invertHomography } from './homography.js';
 import { checkCalibration, assessView } from './setupcheck.js';
+import { refineCalibration } from './calibrefine.js';
+import { toGray } from './detector.js';
 
 const DEFAULT_POINTS = [
   { x: 0.5, y: 0.15 }, { x: 0.78, y: 0.5 }, { x: 0.5, y: 0.85 }, { x: 0.22, y: 0.5 },
@@ -23,14 +25,16 @@ export function calibrate(snapshot, initial) {
       <div class="calib-head">
         <strong>Kamera kalibrieren</strong>
         <span>Ziehe jeden farbigen Punkt genau auf die Mitte des jeweiligen <b>Doppelfelds</b>.
-        Die eingeblendeten Ringe müssen danach auf der echten Scheibe liegen.</span>
+        Danach „Feinabgleich“: Die App richtet die Ringe automatisch an den Kanten der Scheibe aus.</span>
         <span class="calib-check" aria-live="polite"></span>
+        <span class="calib-refine" aria-live="polite"></span>
       </div>
       <div class="calib-stage"><canvas></canvas></div>
       <div class="calib-legend">${CALIBRATION_TARGETS.map((t, i) => `<span><i style="background:${COLORS[i]}"></i>${t.hint}</span>`).join('')}</div>
       <div class="calib-actions">
         <button class="btn ghost" data-act="cancel">Abbrechen</button>
         <button class="btn ghost" data-act="rotate">Punkte drehen ⟳</button>
+        <button class="btn" data-act="refine">Feinabgleich</button>
         <button class="btn primary" data-act="save">Speichern</button>
       </div>`;
     document.body.appendChild(overlay);
@@ -121,7 +125,7 @@ export function calibrate(snapshot, initial) {
     // Lupe in der Ecke, damit der Finger den Punkt nicht verdeckt
     const drawLoupe = (p, W, H) => {
       const size = Math.min(W, H) * 0.35;
-      const zoom = 4;
+      const zoom = snapshot.width > 2500 ? 6 : 4; // 4K-Standbild: stärker vergrößern
       const sw = (size / zoom / W) * snapshot.width;
       const sh = (size / zoom / H) * snapshot.height;
       const sx = p.x * snapshot.width - sw / 2;
@@ -172,8 +176,38 @@ export function calibrate(snapshot, initial) {
       render();
     });
     const end = () => { drag = -1; loupe = null; render(); };
-    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointerup', () => { if (drag >= 0) refined = false; end(); });
     canvas.addEventListener('pointercancel', end);
+
+    // Automatischer Feinabgleich an den Ringen/Drähten (js/calibrefine.js)
+    const refineEl = overlay.querySelector('.calib-refine');
+    let refined = false, gray = null;
+    const runRefine = (show) => {
+      if (!checkCalibration(pts).ok) { if (show) { refineEl.textContent = 'Erst die Punkte richtig zuordnen'; refineEl.className = 'calib-refine bad'; } return false; }
+      try {
+        if (!gray) {
+          const c = snapshot.getContext ? snapshot : null;
+          const data = c.getContext('2d').getImageData(0, 0, snapshot.width, snapshot.height).data;
+          gray = toGray(data, snapshot.width, snapshot.height);
+        }
+        const r = refineCalibration(gray, snapshot.width, snapshot.height, pts);
+        if (r.ok) {
+          r.points.forEach((p, i) => { pts[i].x = p.x; pts[i].y = p.y; });
+          refined = true;
+          refineEl.textContent = `✓ Feinabgleich: ${r.used} Kanten, Abweichung ${r.residualPx.toLocaleString('de-DE')} px, Punkte um bis zu ${r.shiftPx.toLocaleString('de-DE')} px korrigiert`;
+          refineEl.className = 'calib-refine good';
+        } else {
+          refineEl.textContent = `Feinabgleich nicht möglich: ${r.reason}. Die Punkte von Hand bleiben.`;
+          refineEl.className = 'calib-refine warn';
+        }
+        render();
+        return r.ok;
+      } catch (e) {
+        refineEl.textContent = 'Feinabgleich nicht möglich (Bild nicht lesbar). Die Punkte von Hand bleiben.';
+        refineEl.className = 'calib-refine warn';
+        return false;
+      }
+    };
 
     const close = (result) => {
       window.removeEventListener('resize', fit);
@@ -187,10 +221,13 @@ export function calibrate(snapshot, initial) {
         const c = checkCalibration(pts);
         // Spiegelverkehrt/verdreht ergibt falsche Zahlen – nur nach ausdrücklicher Bestätigung speichern
         if (!c.ok && !confirm(`${c.problems.join('\n')}\n\nTrotzdem speichern?`)) return;
+        // noch nicht fein abgeglichen → jetzt automatisch (bei Fehlschlag bleiben die Punkte von Hand)
+        if (!refined && c.ok) runRefine(false);
         try { computeHomography(pts, CALIBRATION_TARGETS); close(pts.map((p) => ({ x: +p.x.toFixed(5), y: +p.y.toFixed(5) }))); }
         catch { alert('Die Punkte liegen ungünstig – bitte neu setzen.'); }
       }
-      if (act === 'rotate') { pts.push(pts.shift()); render(); }
+      if (act === 'rotate') { pts.push(pts.shift()); refined = false; render(); }
+      if (act === 'refine') runRefine(true);
     });
     window.addEventListener('resize', fit);
     requestAnimationFrame(fit);
