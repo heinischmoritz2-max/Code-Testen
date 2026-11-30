@@ -67,3 +67,14 @@ test('Schrank-Plätze: Befestigung „auf dem Schrank“ und flacher Blick', () 
     assert.ok(cam.tiltDeg > 50, `${n}: ${cam.tiltDeg}° – flacher als die empfohlenen 35–45°`);
   }
 });
+
+test('Eigenes Objektiv je Kamera: hochkant 1× sieht wie quer 1×, Weitwinkel halbiert die Bildpunkte je mm', async () => {
+  const { cameraAt, mmPerPixel, boardInFrame } = await import('../sim/kamera-simulator.mjs');
+  const pos = { x: 50, y: -1045, z: 925 };
+  const quer = cameraAt(pos), hoch = cameraAt(pos, { width: 1080, height: 1920, hfovDeg: 37.3 }), uw = cameraAt(pos, { width: 1080, height: 1920, hfovDeg: 75.5 });
+  const px = (c) => 1 / mmPerPixel(c, { x: 0, y: 0 }).mean;
+  assert.ok(Math.abs(px(quer) - px(hoch)) / px(quer) < 0.01);
+  assert.ok(px(uw) < 0.5 * px(quer));
+  assert.equal(hoch.w, 1080); assert.equal(hoch.h, 1920); assert.equal(quer.w, undefined);
+  assert.ok(boardInFrame(hoch) && boardInFrame(uw));
+});

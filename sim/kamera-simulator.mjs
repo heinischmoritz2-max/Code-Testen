@@ -94,10 +94,19 @@ export function makeCamera(azDeg, tiltDeg, opts = {}) {
   return cam;
 }
 
-/** Kamera an fester Position (mm), auf die Scheibenmitte gerichtet. */
-export function cameraAt(pos) {
-  const fpx = CAMERA.width / 2 / Math.tan((CAMERA.hfovDeg * Math.PI) / 360);
+/** Bildgröße dieser Kamera (eigenes Objektiv / Hochformat) oder die gemeinsame. */
+const camW = (cam) => cam.w ?? CAMERA.width;
+const camH = (cam) => cam.h ?? CAMERA.height;
+
+/**
+ * Kamera an fester Position (mm), auf die Scheibenmitte gerichtet.
+ * lens (optional): eigenes Bild für diese Kamera, z. B. Hochformat oder Weitwinkel { width, height, hfovDeg }.
+ */
+export function cameraAt(pos, lens = null) {
+  const L = lens || CAMERA;
+  const fpx = L.width / 2 / Math.tan((L.hfovDeg * Math.PI) / 360);
   const cam = basis({ x: 0, y: 0, z: 0 }, pos, fpx);
+  if (lens) { cam.w = lens.width; cam.h = lens.height; }
   const d = len(pos);
   cam.distance = d;
   cam.tiltDeg = +((Math.acos(Math.max(-1, Math.min(1, pos.z / d))) * 180) / Math.PI).toFixed(1);
@@ -110,7 +119,7 @@ export function boardInFrame(cam, radius = MODEL.boardFitRadius) {
   for (let k = 0; k < 72; k++) {
     const a = (k * Math.PI) / 36;
     const p = project(cam, { x: Math.cos(a) * radius, y: Math.sin(a) * radius, z: 0 });
-    if (!p || p.u < 0 || p.u > CAMERA.width || p.v < 0 || p.v > CAMERA.height) return false;
+    if (!p || p.u < 0 || p.u > camW(cam) || p.v < 0 || p.v > camH(cam)) return false;
   }
   return true;
 }
@@ -129,12 +138,12 @@ export function project(cam, p) {
   const d = sub(p, cam.pos);
   const z = dot(d, cam.f);
   if (z <= 1) return null;
-  return { u: CAMERA.width / 2 + (cam.fpx * dot(d, cam.r)) / z, v: CAMERA.height / 2 - (cam.fpx * dot(d, cam.u)) / z };
+  return { u: camW(cam) / 2 + (cam.fpx * dot(d, cam.r)) / z, v: camH(cam) / 2 - (cam.fpx * dot(d, cam.u)) / z };
 }
 
 /** Bildpunkt → Punkt auf der Scheibe (z = 0) – das macht die Homographie der App. */
 export function backProject(cam, px) {
-  const x = (px.u - CAMERA.width / 2) / cam.fpx, y = (CAMERA.height / 2 - px.v) / cam.fpx;
+  const x = (px.u - camW(cam) / 2) / cam.fpx, y = (camH(cam) / 2 - px.v) / cam.fpx;
   const dir = add(add(cam.f, mul(cam.r, x)), mul(cam.u, y));
   const s = -cam.pos.z / dir.z;
   return { x: cam.pos.x + dir.x * s, y: cam.pos.y + dir.y * s };
@@ -260,7 +269,7 @@ export function observe(cam, camId, dart, darts, rng, H = null) {
   for (let t = 0; t <= 150; t += 3) {
     const p = along(dart, t);
     const px = project(cam, p);
-    const inFrame = px && px.u >= 0 && px.u <= CAMERA.width && px.v >= 0 && px.v <= CAMERA.height;
+    const inFrame = px && px.u >= 0 && px.u <= camW(cam) && px.v >= 0 && px.v <= camH(cam);
     const inMask = !inFrame || !MODEL.maskRadius || (() => { const q = backProject(cam, px); return Math.hypot(q.x, q.y) < MODEL.maskRadius; })();
     vis.push({ t, ok: !!inFrame && inMask && !occluded(cam, p, darts, dart, t) });
   }
