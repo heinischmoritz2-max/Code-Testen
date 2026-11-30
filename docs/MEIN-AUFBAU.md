@@ -152,5 +152,5 @@ Falsch gezählt überall ≤ 0,1 %, Kamera-Treffer praktisch 0.
 - **Decke direkt** (2,82 m hoch, 85–100 cm vor der Scheibe, Blick ≈ 48–52° von oben) geht gut und ist aus dem Weg.
 - **Türrahmen rechts** (83 cm rechts vom Bull, 90 cm vor der Scheibe, 1,6–1,8 m hoch, ≈ 43°) ist die beste Einzelstelle.
 - Mit Halter/Arm sind es bei 2 Kameras 59–62 % – ohne Halter verliert man ≈ 15 Prozentpunkte.
-- Bei manchen Flächen sind 2 Kameras nicht besser als 1: Schauen beide fast gleich, widersprechen sie sich bei knappen
-  Darts öfter, und die App fragt nach statt zu raten.
+- Bei manchen Flächen sind 2 Kameras nicht besser als 1 – vermutlich, weil sich zwei fast gleich blickende Kameras bei knappen
+  Darts öfter widersprechen und die App dann nachfragt statt zu raten (nicht einzeln nachgeprüft).
