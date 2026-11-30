@@ -11,7 +11,7 @@ import { MeasureLog } from './measure.js';
 import { BoardView } from './boardview.js';
 import { CameraNode } from './camera.js';
 import { calibrate } from './calibration.js';
-import { FusionCollector } from './fusion.js';
+import { FusionCollector, setWireRule, WIRE_RULES } from './fusion.js';
 import { DeviceHub, CameraLink, OnlineMatch, WatchHub, WatchClient, MAX_VIEWERS, parseIceServers } from './net.js';
 import { TARGETS, adapterFor } from './integrations.js';
 import { VideoWall } from './videowall.js';
@@ -58,6 +58,7 @@ const DEFAULT_SETTINGS = {
   commitSeconds: 5,
   fillMiss: true,
   sensitivity: 1,
+  wireRule: 'streng', // Sicherheitsabstand zum Draht (js/fusion.js WIRE_RULES)
   myName: '',
   peerHost: '', peerPort: '', peerPath: '', iceServers: '',
   wsUrl: '', webhookUrl: '', token: '', detectOnly: false,
@@ -73,6 +74,7 @@ const settings = { ...DEFAULT_SETTINGS, ...storedSettings };
 // Wer danach in den Einstellungen Deutsch wählt, behält Deutsch.
 if (storedSettings.speechLangV !== 2) { settings.speechLang = 'en'; settings.speechLangV = 2; }
 settings.game = { ...DEFAULT_SETTINGS.game, ...settings.game };
+setWireRule(settings.wireRule);
 if (!settings.game.participants) settings.game.participants = settings.game.players.map((name) => ({ name }));
 // Standardnamen heißen jetzt „Player 1“, „Player 2“ … statt „Spieler 1“ … (selbst gewählte Namen bleiben)
 const playerName = (n) => (typeof n === 'string' ? n.replace(/^Spieler(?= \d+$)|^Spieler$/, 'Player') : n);
@@ -434,6 +436,8 @@ const master = {
     };
     $('#measure-label').value = this.measure.label;
     $('#measure-label').onchange = (e) => this.measure.setActive(this.measure.active, e.target.value.trim());
+    $('#wire-rule').onchange = (e) => this.setWireRule(e.target.value);
+    $('#btn-wire-apply').onclick = () => this.setWireRule(this.measure.wireReport().recommend);
     $('#btn-measure-export').onclick = () => this.exportMeasure();
     $('#btn-measure-clear').onclick = () => {
       if (confirm('Alle Messdaten auf diesem Gerät löschen?')) { this.measure.clear(); this.renderMeasure(); toast('Messdaten gelöscht'); }
@@ -868,7 +872,7 @@ const master = {
     if (!this.measure.active) return;
     if (meta.source === 'camera') {
       const predicted = d.unknown && d.point ? scoreAt(d.point.x, d.point.y) : d;
-      this.measure.detection(d.rid, { segment: predicted, point: d.point, cams: meta.cams, setup: this.activeCamCount(), method: meta.method, refined: meta.refined, confidence: meta.confidence, errMm: meta.errMm, uncertain: !!meta.unknown, reasons: meta.reasons, latencyMs: meta.latencyMs });
+      this.measure.detection(d.rid, { segment: predicted, point: d.point, cams: meta.cams, setup: this.activeCamCount(), method: meta.method, refined: meta.refined, confidence: meta.confidence, errMm: meta.errMm, margin: meta.margin, uncertain: !!meta.unknown, reasons: meta.reasons, latencyMs: meta.latencyMs });
     } else if (meta.source === 'manual' && this.activeCamCount() > 0) {
       this.measure.missed(d.rid, d, d.point, this.activeCamCount());
     }
@@ -1155,7 +1159,7 @@ const master = {
     if (this.camHints.size > 60) this.camHints.delete(this.camHints.keys().next().value);
     const meta = {
       point: res.point, source: 'camera', cams: res.cams, method: res.method, rid,
-      reasons: res.reasons, confidence: res.confidence, errMm: res.errMm,
+      reasons: res.reasons, confidence: res.confidence, errMm: res.errMm, margin: res.margin,
       refined: dets.some((d) => d.refined), latencyMs,
     };
     // Nicht sicher → kein Wert. Der Dart belegt nur seinen Platz, bis der Spieler ihn einträgt.
@@ -1243,6 +1247,23 @@ const master = {
     const cols = Object.keys(st);
     $('#measure-table').innerHTML = `<tr><th></th>${cols.map((c) => `<th>${c}</th>`).join('')}</tr>`
       + rows.map(([label, key, unit]) => `<tr><td>${label}</td>${cols.map((c) => `<td>${st[c][key] ?? '–'}${st[c][key] != null ? unit : ''}</td>`).join('')}</tr>`).join('');
+    // Drahtregel: was wäre mit jeder Regel bei den gemessenen Darts passiert?
+    $('#wire-rule').value = settings.wireRule;
+    const w = m.wireReport();
+    $('#wire-table').innerHTML = '<tr><th>Regel</th><th>automatisch</th><th>davon falsch</th><th>zusätzlich</th></tr>'
+      + w.rules.map((r) => `<tr${r.id === settings.wireRule ? ' class="cur"' : ''}><td>${r.name}${r.id === w.recommend && w.darts >= 1 ? ' ✓' : ''}</td><td>${r.autoPct ?? '–'}${r.autoPct != null ? ' %' : ''}</td><td>${r.wrong}</td><td>${r.id === 'streng' ? '–' : `${r.neu} (${r.neuFalsch} falsch)`}</td></tr>`).join('');
+    $('#wire-why').textContent = `${w.why} Grundlage: ${w.darts} geprüfte Darts.`;
+    $('#btn-wire-apply').hidden = w.recommend === settings.wireRule;
+    $('#btn-wire-apply').textContent = `Empfehlung übernehmen: ${WIRE_RULES[w.recommend].name}`;
+  },
+
+  setWireRule(id) {
+    settings.wireRule = setWireRule(id).id;
+    saveSettings();
+    const r = WIRE_RULES[settings.wireRule];
+    toast(`Drahtregel: ${r.name} (${r.text})`);
+    this.logApi(`Drahtregel ${r.name}: ${r.text}`);
+    this.renderMeasure();
   },
 
   exportMeasure() {

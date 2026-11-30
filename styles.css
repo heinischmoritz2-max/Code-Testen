@@ -226,6 +226,8 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 table.measure { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.measure th, table.measure td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 table.measure td:first-child, table.measure th:first-child { text-align: left; white-space: normal; }
+h3.small-h { font-size: 14px; margin: 14px 0 4px; }
+table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(--accent, #2f6fdf) 10%, transparent); }
 @media (max-width: 480px) {
   .tab { padding: 10px 4px; font-size: 14px; }
   .actions .btn { padding: 10px 6px; }

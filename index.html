@@ -232,6 +232,16 @@
           <label class="check"><input type="checkbox" id="measure-active"> Messmodus aktiv</label>
           <label class="field">Bezeichnung der Messreihe <input id="measure-label" placeholder="z. B. 1 Kamera, LED-Ring, Abend" maxlength="60"></label>
           <div class="table-wrap"><table class="measure" id="measure-table"></table></div>
+          <h3 class="small-h">Sicherheitsabstand zum Draht</h3>
+          <p class="small">Ein Dart zählt nur ohne Rückfrage, wenn er weit genug vom nächsten Draht entfernt steckt. Je lockerer, desto weniger Rückfragen – aber nur sinnvoll, wenn die Messung an deinem Board zeigt, dass dabei nichts falsch gezählt wird.</p>
+          <label class="field">Regel <select id="wire-rule">
+            <option value="streng">streng – 2 × Messfehler + 1 mm (Standard)</option>
+            <option value="mittel">mittel – 1,5 × Messfehler + 0,5 mm</option>
+            <option value="locker">locker – 1 × Messfehler + 0,5 mm</option>
+          </select></label>
+          <div class="table-wrap"><table class="measure" id="wire-table"></table></div>
+          <p class="small" id="wire-why"></p>
+          <button class="btn small" id="btn-wire-apply" hidden>Empfehlung übernehmen</button>
           <div class="row wrap">
             <button class="btn small" id="btn-measure-export">Export (JSON)</button>
             <button class="btn small danger" id="btn-measure-clear">Messdaten löschen</button>

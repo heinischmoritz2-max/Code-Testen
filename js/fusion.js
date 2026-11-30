@@ -145,15 +145,28 @@ export function fuseDetections(dets) {
   }
   res.cams = used.map((d) => d.camId);
   res.ignored = valid.filter((d) => !used.includes(d)).map((d) => d.camId);
-  const { uncertain, reasons } = assess(res, res.method === 'best' ? valid : used, valid);
-  return { ...res, errMm: +res.errMm.toFixed(2), uncertain, reasons, candidates: uncertain ? candidates(res, valid) : [] };
+  const { uncertain, reasons, margin } = assess(res, res.method === 'best' ? valid : used, valid);
+  return { ...res, errMm: +res.errMm.toFixed(2), margin: +margin.toFixed(2), uncertain, reasons, candidates: uncertain ? candidates(res, valid) : [] };
 }
 
-// Sicherheitsfaktor: Der Abstand zum Draht muss mindestens das Doppelte der geschätzten
-// Messunsicherheit plus 1 mm betragen. Lieber einmal zu oft nachfragen als falsch werten.
-export const WIRE_SAFETY_FACTOR = 2;
-export const WIRE_SAFETY_MM = 1;
+// Sicherheitsabstand zum Draht: Ein Dart zählt nur ohne Rückfrage, wenn er mindestens
+// factor × geschätzte Messunsicherheit + mm vom nächsten Draht entfernt steckt.
+// „streng“ ist die Voreinstellung (lieber einmal zu oft nachfragen als falsch werten). Lockerer sollte
+// man nur stellen, wenn der Messmodus am eigenen Board zeigt, dass es dabei keine Fehlwertungen gibt.
+export const WIRE_RULES = {
+  streng: { id: 'streng', factor: 2, mm: 1, name: 'streng', text: '2 × Messfehler + 1 mm' },
+  mittel: { id: 'mittel', factor: 1.5, mm: 0.5, name: 'mittel', text: '1,5 × Messfehler + 0,5 mm' },
+  locker: { id: 'locker', factor: 1, mm: 0.5, name: 'locker', text: '1 × Messfehler + 0,5 mm' },
+};
+export const WIRE_SAFETY_FACTOR = WIRE_RULES.streng.factor;
+export const WIRE_SAFETY_MM = WIRE_RULES.streng.mm;
 export const MIN_CONFIDENCE = 0.4;
+let wire = WIRE_RULES.streng;
+/** Aktive Drahtregel setzen ('streng' | 'mittel' | 'locker'); Unbekanntes → streng. */
+export function setWireRule(id) { wire = WIRE_RULES[id] || WIRE_RULES.streng; return wire; }
+export function wireRule() { return wire; }
+/** Mindestabstand zum Draht (mm) für einen Dart mit dieser Unsicherheit. */
+export const wireMargin = (errMm, rule = wire) => errMm * rule.factor + rule.mm;
 
 /**
  * Entscheidet, ob ein Dart ohne Rückfrage gezählt werden darf.
@@ -162,7 +175,7 @@ export const MIN_CONFIDENCE = 0.4;
 export function assess(res, dets = [], all = dets) {
   const reasons = [];
   const margin = wireDistance(res.point.x, res.point.y);
-  if (margin < res.errMm * WIRE_SAFETY_FACTOR + WIRE_SAFETY_MM) reasons.push('nahe am Draht');
+  if (margin < wireMargin(res.errMm)) reasons.push('nahe am Draht');
   if (res.confidence < MIN_CONFIDENCE) reasons.push('Dartform unklar');
   if (res.method === 'best') reasons.push('Kameras uneinig');
   // Zwei Kameras müssen dasselbe Feld sehen. Ab drei einigen Kameras entscheidet der Draht-Abstand des
@@ -187,7 +200,7 @@ export function candidates(res, dets = []) {
   const count = new Map();
   const add = (name, w) => count.set(name, (count.get(name) || 0) + w);
   add(scoreAt(res.point.x, res.point.y).name, 3);
-  const r = res.errMm * WIRE_SAFETY_FACTOR + WIRE_SAFETY_MM;
+  const r = wireMargin(res.errMm);
   for (let k = 0; k < 16; k++) {
     const a = (k * Math.PI) / 8;
     add(scoreAt(res.point.x + Math.cos(a) * r, res.point.y + Math.sin(a) * r).name, 1);

@@ -113,3 +113,25 @@ test('3 einige Kameras: eine knapp jenseits des Drahts – Mittelwert sicher →
   const pair = fuseDetections([det('a', 0, -106.6, 0, -60, { errMm: 0.4 }), det('b', 0, -107.3, 40, -103, { errMm: 0.4 })]);
   assert.equal(pair.uncertain, true);
 });
+
+test('Drahtregel einstellbar: lockerer zählt Darts nahe am Draht, streng fragt nach; Rand wird geliefert', async () => {
+  const { setWireRule, wireRule, wireMargin, WIRE_RULES } = await import('../js/fusion.js');
+  // Dart 2 mm neben dem Draht zwischen 20 und 1 (Winkel 9°), Messfehler 0,8 mm
+  const a = (9 * Math.PI) / 180, r = 130;
+  const p = { x: Math.sin(a) * r, y: -Math.cos(a) * r };
+  const n = { x: Math.cos(a), y: Math.sin(a) };
+  const tip = { x: p.x + n.x * 2, y: p.y + n.y * 2 };
+  const det = [{ camId: 'a', tip, confidence: 0.9, errMm: 0.8 }];
+  try {
+    setWireRule('streng');
+    const s = fuseDetections(det);
+    assert.ok(s.uncertain && s.reasons.includes('nahe am Draht'), '2 mm < 2 × 0,8 + 1 = 2,6 mm');
+    assert.ok(Math.abs(s.margin - 2) < 0.1, `Rand ${s.margin}`);
+    setWireRule('mittel');
+    assert.equal(fuseDetections(det).uncertain, false, '2 mm ≥ 1,5 × 0,8 + 0,5 = 1,7 mm');
+    assert.equal(wireRule().id, 'mittel');
+    assert.equal(wireMargin(1, WIRE_RULES.locker), 1.5);
+    setWireRule('unsinn');
+    assert.equal(wireRule().id, 'streng', 'Unbekanntes fällt auf streng zurück');
+  } finally { setWireRule('streng'); }
+});

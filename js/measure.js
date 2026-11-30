@@ -1,6 +1,8 @@
 // Messmodus: protokolliert jeden Dart (Vorhersage, Konfidenz, Ergebnis nach Prüfung durch den Spieler)
 // und berechnet die Kennzahlen aus docs/TESTPLAN.md. Nur lokal gespeichert, Export als JSON.
 
+import { WIRE_RULES, wireMargin } from './fusion.js';
+
 const MAX_RECORDS = 3000;
 
 function median(arr) {
@@ -52,6 +54,7 @@ export class MeasureLog {
       predicted: { name: info.segment.name, point: round2(info.point) },
       confidence: round(info.confidence, 3),
       errMm: info.errMm ?? null,
+      margin: Number.isFinite(info.margin) ? +info.margin.toFixed(2) : null, // Abstand zum nächsten Draht (mm)
       uncertain: !!info.uncertain,
       reasons: info.reasons || [],
       latencyMs: Number.isFinite(info.latencyMs) ? Math.round(info.latencyMs) : null,
@@ -127,6 +130,9 @@ export class MeasureLog {
     return out;
   }
 
+  /** Was wäre mit lockerer Drahtregel passiert? Siehe wireRuleReport(). */
+  wireReport() { return wireRuleReport(this.records); }
+
   exportJSON() {
     return JSON.stringify({
       app: 'DartKamm', format: 'messprotokoll-v1', exportedAt: new Date().toISOString(),
@@ -166,4 +172,47 @@ export function computeStats(recs) {
     medianSpitzenfehlerMm: round(median(tipErr)),
     medianLatenzMs: lat.length ? Math.round(median(lat)) : null,
   };
+}
+
+// Mindestmengen, bevor eine lockerere Drahtregel empfohlen wird: Unter den Darts, die mit der Regel
+// automatisch gezählt würden, und unter denen, die nur durch die lockerere Regel dazukämen, darf kein
+// einziger falsch sein. Bei 0 Fehlern unter n Darts liegt die wahre Fehlerquote mit 95 % Sicherheit unter 3/n.
+export const WIRE_MIN_DARTS = 150;
+export const WIRE_MIN_NEW = 30;
+
+/**
+ * Spielt die gemessenen Darts mit jeder Drahtregel durch. Gezählt werden nur Darts mit bekanntem
+ * richtigem Feld: automatisch gewertet und nicht korrigiert, oder vom Spieler bestätigt/eingetragen.
+ * @returns {{rules: {id,name,text,darts,auto,autoPct,wrong,neu,neuFalsch,ok}[], recommend: string, why: string, darts: number}}
+ */
+export function wireRuleReport(recs) {
+  const known = recs.filter((r) => r.kind === 'detected' && Number.isFinite(r.margin) && Number.isFinite(r.errMm)
+    && ['ok', 'confirmed', 'corrected'].includes(r.outcome));
+  const blocked = (r) => (r.reasons || []).some((x) => x !== 'nahe am Draht');
+  const autoUnder = (r, rule) => !blocked(r) && r.margin >= wireMargin(r.errMm, rule);
+  const wrong = (r) => r.final?.name && r.predicted?.name && r.final.name !== r.predicted.name;
+  const strict = WIRE_RULES.streng;
+  const rules = Object.values(WIRE_RULES).map((rule) => {
+    const auto = known.filter((r) => autoUnder(r, rule));
+    const neu = auto.filter((r) => !autoUnder(r, strict));
+    const res = {
+      id: rule.id, name: rule.name, text: rule.text, darts: known.length,
+      auto: auto.length, autoPct: pct(auto.length, known.length),
+      wrong: auto.filter(wrong).length, neu: neu.length, neuFalsch: neu.filter(wrong).length,
+    };
+    res.ok = rule === strict || (res.auto >= WIRE_MIN_DARTS && res.wrong === 0 && res.neu >= WIRE_MIN_NEW && res.neuFalsch === 0);
+    return res;
+  });
+  const okRules = rules.filter((r) => r.ok);
+  const best = okRules[okRules.length - 1];
+  let why;
+  if (known.length < WIRE_MIN_DARTS) why = `Noch zu wenige geprüfte Darts (${known.length} von mindestens ${WIRE_MIN_DARTS}). Bis dahin bleibt „streng“.`;
+  else if (best.id === 'streng') {
+    const bad = rules.find((r) => r.id !== 'streng' && (r.wrong || r.neuFalsch));
+    why = bad ? `Mit „${bad.name}“ wären ${bad.wrong} Darts falsch gezählt worden – „streng“ bleibt.` : `Zu wenige Darts nahe am Draht, um eine lockerere Regel sicher zu prüfen (mindestens ${WIRE_MIN_NEW} nötig).`;
+  } else {
+    const r = rules.find((x) => x.id === best.id);
+    why = `Mit „${r.name}“ wären ${r.autoPct} % automatisch gezählt worden, davon 0 falsch (${r.neu} Darts zusätzlich, alle richtig).`;
+  }
+  return { rules, recommend: best.id, why, darts: known.length };
 }

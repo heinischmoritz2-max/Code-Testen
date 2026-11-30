@@ -44,3 +44,29 @@ test('Messmodus: Auswertung je Anzahl aufgestellter Kameras (für den Vergleich 
   assert.equal(st.gesamt.erkannt, 3);
   assert.equal(st['1 Kamera'], undefined);
 });
+
+test('Drahtregel-Auswertung: empfiehlt lockerer nur ohne einen einzigen Fehler und mit genug Darts', async () => {
+  const { wireRuleReport, WIRE_MIN_DARTS } = await import('../js/measure.js');
+  const rec = (margin, errMm, ok = true, reasons = []) => ({ kind: 'detected', margin, errMm, reasons, outcome: ok ? 'ok' : 'corrected', predicted: { name: 'S20' }, final: { name: ok ? 'S20' : 'S1' } });
+  // 160 weit weg (alle Regeln), 40 knapp: nur mit „mittel“/„locker“ automatisch (1 mm Fehler: streng 3 mm, mittel 2 mm, locker 1,5 mm)
+  const far = Array.from({ length: 160 }, () => rec(6, 1));
+  const near = Array.from({ length: 40 }, () => rec(2.2, 1, true, ['nahe am Draht']));
+  let w = wireRuleReport([...far, ...near]);
+  assert.equal(w.darts, 200);
+  assert.equal(w.recommend, 'locker');
+  const mittel = w.rules.find((r) => r.id === 'mittel');
+  assert.equal(mittel.auto, 200); assert.equal(mittel.neu, 40); assert.equal(mittel.wrong, 0);
+  // ein einziger falscher knapper Dart → zurück auf streng
+  w = wireRuleReport([...far, ...near, rec(2.2, 1, false, ['nahe am Draht'])]);
+  assert.equal(w.recommend, 'streng');
+  assert.match(w.why, /falsch/);
+  // zu wenig Daten → streng
+  w = wireRuleReport(near.slice(0, 20));
+  assert.equal(w.recommend, 'streng');
+  assert.match(w.why, new RegExp(`${WIRE_MIN_DARTS}`));
+  // andere Gründe (verdeckt, uneinig) bleiben Rückfragen – egal welche Regel
+  w = wireRuleReport([...far, ...Array.from({ length: 40 }, () => rec(5, 1, true, ['Spitze verdeckt']))]);
+  assert.equal(w.rules.find((r) => r.id === 'locker').neu, 0);
+  // ungeklärte Darts (nie eingetragen) zählen nicht
+  assert.equal(wireRuleReport([{ ...rec(5, 1), outcome: 'unconfirmed' }]).darts, 0);
+});
