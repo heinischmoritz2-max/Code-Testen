@@ -201,6 +201,7 @@ export class CameraLink extends Emitter {
     try { this.previewCall?.close(); } catch { /* egal */ }
     try {
       this.previewCall = this.peer.call(PREFIX + 'dev-' + this.code, this.previewStream, { metadata: { camId: this.info.camId } });
+      limitVideo(this.previewCall, true); // 4K-Kamera: fürs Live-Bild verkleinert senden, Erkennung bleibt in voller Auflösung
     } catch (e) { console.warn('Live-Bild konnte nicht gesendet werden', e); }
   }
 

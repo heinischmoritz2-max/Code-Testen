@@ -2,14 +2,20 @@
 //
 // Zweistufige Spitzensuche:
 //   1. grob in 320 px Breite (schnell, jedes Bild)
-//   2. fein in voller Kameraauflösung, nur im Ausschnitt um die Spitze und nur bei einem neuen Dart
+//   2. fein in voller Kameraauflösung (bis 4K), nur im Ausschnitt um die Scheibe und nur bei einem neuen Dart
 
 import { DartDetector, toGray, boxBlur, refineTip } from './detector.js';
 import { computeHomography, applyHomography, invertHomography } from './homography.js';
 import { CALIBRATION_TARGETS } from './board.js';
 
 const ANALYSIS_WIDTH = 320;
-const FULL_MAX_WIDTH = 1920;   // Obergrenze für die Feinstufe (Speicher/Leistung)
+const FULL_MAX_WIDTH = 3840;   // Feinstufe bis 4K – gelesen wird nur der Ausschnitt um die Scheibe
+// Angeforderte Kameraauflösung: 4K liefert doppelt so viele Bildpunkte je mm (genauere Spitze, weniger
+// Rückfragen). Gibt das Gerät weniger her, nimmt der Browser die nächstbeste Auflösung.
+export const RESOLUTIONS = {
+  '4k': { width: { ideal: 3840 }, height: { ideal: 2160 }, name: '4K (genauer)' },
+  hd: { width: { ideal: 1920 }, height: { ideal: 1080 }, name: 'Full HD (spart Akku)' },
+};
 const MASK_RADIUS_MM = 240;    // Auswertebereich um die Scheibe (Flights ragen über den Rand hinaus)
 
 export function encodeGray(arr) {
@@ -31,8 +37,10 @@ export class CameraNode {
    * @param {HTMLVideoElement} o.video
    * @param {(ev:object)=>void} o.onEvent erhält u. a. {type:'dart', camId, tip, tail, confidence, errMm} (mm)
    */
-  constructor({ camId, video, onEvent }) {
+  constructor({ camId, video, onEvent, resolution = '4k' }) {
     this.camId = camId;
+    this.resolution = RESOLUTIONS[resolution] ? resolution : '4k';
+    this.roi = null; // Ausschnitt der Feinstufe {x,y,w,h} in Feinstufen-Pixeln
     this.video = video;
     this.onEvent = onEvent;
     this.stream = null;
@@ -68,7 +76,8 @@ export class CameraNode {
     }
     this.stop();
     this.usedFallback = false;
-    const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+    const { width, height } = RESOLUTIONS[this.resolution];
+    const size = { width, height };
     const fallback = { facingMode: { ideal: 'environment' }, ...size };
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId }, ...size } : fallback, audio: false });
@@ -154,8 +163,7 @@ export class CameraNode {
     this.canvas.height = this.ah;
     this.fw = Math.min(vw, FULL_MAX_WIDTH);
     this.fh = Math.round((this.fw * vh) / vw);
-    this.fullCanvas.width = this.fw;
-    this.fullCanvas.height = this.fh;
+    this.updateRoi();
     this.gray = new Uint8Array(this.aw * this.ah);
     this.blur = new Uint8Array(this.aw * this.ah);
     this.fullRef = null;
@@ -187,6 +195,7 @@ export class CameraNode {
     } else {
       this.H = this.Hinv = null;
     }
+    this.updateRoi();
     this.pendingCalibRef = points ? (refImage || true) : null;
     if (this.detector) {
       this.detector.setMask(this.buildMask());
@@ -221,6 +230,29 @@ export class CameraNode {
     return mask;
   }
 
+  /** Bildauflösung der Kamera, z. B. „3840×2160“ (leer, solange kein Bild da ist). */
+  get resolutionText() { return this.vw ? `${this.vw}×${this.vh}` : ''; }
+
+  setResolution(r) { if (RESOLUTIONS[r]) this.resolution = r; }
+
+  /**
+   * Ausschnitt der Feinstufe: Rechteck um die Scheibe (Auswertebereich) in voller Auflösung. Nur dieser
+   * Teil wird bei einem neuen Dart gelesen – so bleibt 4K bei Speicher und Rechenzeit klein.
+   */
+  updateRoi() {
+    this.fullRef = null;
+    if (!this.fw) { this.roi = null; return; }
+    let roi = null;
+    if (this.Hinv) {
+      roi = roiFor(this.Hinv, this.fw, this.fh, MASK_RADIUS_MM);
+    }
+    // ohne Kalibrierung gibt es keine Feinstufe – dann das ganze Bild, aber höchstens Full HD breit
+    if (!roi) { const w = Math.min(this.fw, 1920); roi = { x: 0, y: 0, w, h: Math.round((w * this.fh) / this.fw), scaled: w !== this.fw }; }
+    this.roi = roi;
+    this.fullCanvas.width = roi.w;
+    this.fullCanvas.height = roi.h;
+  }
+
   resetReference() {
     this.detector?.reset();
     this.fullRef = null;
@@ -249,9 +281,14 @@ export class CameraNode {
   }
 
   grabFull() {
-    this.fullCtx.drawImage(this.video, 0, 0, this.fw, this.fh);
-    const data = this.fullCtx.getImageData(0, 0, this.fw, this.fh).data;
-    return toGray(data, this.fw, this.fh);
+    const r = this.roi;
+    const s = this.vw / this.fw; // Videopixel je Feinstufen-Pixel
+    if (r.scaled) this.fullCtx.drawImage(this.video, 0, 0, r.w, r.h);
+    else this.fullCtx.drawImage(this.video, r.x * s, r.y * s, r.w * s, r.h * s, 0, 0, r.w, r.h);
+    const data = this.fullCtx.getImageData(0, 0, r.w, r.h).data;
+    const g = toGray(data, r.w, r.h);
+    g.roi = r;
+    return g;
   }
 
   loop() {
@@ -315,14 +352,16 @@ export class CameraNode {
     let refined = false;
     let pxErr = this.fw / this.aw; // Unsicherheit der Grobstufe ≈ 1 Analysepixel
     let tipHidden = false;
-    if (prevFull && prevFull.length === full.length) {
+    const roi = full.roi;
+    if (prevFull && prevFull.roi === roi && prevFull.length === full.length && !roi.scaled) {
       const pxPerMm = 1 / Math.max(1e-6, this.mmPerPixel(ev.tip));
-      const r = refineTip(prevFull, full, this.fw, this.fh,
-        { x: ev.tip.x * this.fw, y: ev.tip.y * this.fh }, { x: ev.tail.x * this.fw, y: ev.tail.y * this.fh }, 22, pxPerMm);
+      // Spitze und Ende in Pixeln des Ausschnitts
+      const r = refineTip(prevFull, full, roi.w, roi.h,
+        { x: ev.tip.x * this.fw - roi.x, y: ev.tip.y * this.fh - roi.y }, { x: ev.tail.x * this.fw - roi.x, y: ev.tail.y * this.fh - roi.y }, 22, pxPerMm);
       // Verfeinerung darf die Spitze entlang des Darts verschieben (bis ca. Dartlänge), sonst verwerfen
       const coarseLen = Math.hypot((ev.tip.x - ev.tail.x) * this.fw, (ev.tip.y - ev.tail.y) * this.fh);
-      if (r && Math.hypot(r.tip.x - ev.tip.x * this.fw, r.tip.y - ev.tip.y * this.fh) < Math.max(20, coarseLen)) {
-        tipN = { x: r.tip.x / this.fw, y: r.tip.y / this.fh };
+      if (r && Math.hypot(r.tip.x + roi.x - ev.tip.x * this.fw, r.tip.y + roi.y - ev.tip.y * this.fh) < Math.max(20, coarseLen)) {
+        tipN = { x: (r.tip.x + roi.x) / this.fw, y: (r.tip.y + roi.y) / this.fh };
         refined = true;
         pxErr = r.errPx;
         tipHidden = r.tipHidden;
@@ -351,4 +390,23 @@ export class CameraNode {
       imgTail: ev.tail,
     });
   }
+}
+
+/**
+ * Rechteck (Feinstufen-Pixel) um den Kreis mit radiusMm um das Bull, aus der Homographie Scheibe → Bild.
+ * Mit 12 px Rand, auf das Bild begrenzt; null, wenn die Scheibe nicht sinnvoll im Bild liegt.
+ */
+export function roiFor(Hinv, fw, fh, radiusMm) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let k = 0; k < 72; k++) {
+    const a = (k * Math.PI) / 36;
+    const p = applyHomography(Hinv, { x: Math.cos(a) * radiusMm, y: Math.sin(a) * radiusMm });
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
+    x0 = Math.min(x0, p.x * fw); x1 = Math.max(x1, p.x * fw);
+    y0 = Math.min(y0, p.y * fh); y1 = Math.max(y1, p.y * fh);
+  }
+  const pad = 12;
+  const x = Math.max(0, Math.floor(x0 - pad)), y = Math.max(0, Math.floor(y0 - pad));
+  const w = Math.min(fw, Math.ceil(x1 + pad)) - x, h = Math.min(fh, Math.ceil(y1 + pad)) - y;
+  return w >= 32 && h >= 32 ? { x, y, w, h } : null;
 }

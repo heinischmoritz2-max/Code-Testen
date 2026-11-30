@@ -59,6 +59,7 @@ const DEFAULT_SETTINGS = {
   fillMiss: true,
   sensitivity: 1,
   wireRule: 'streng', // Sicherheitsabstand zum Draht (js/fusion.js WIRE_RULES)
+  camRes: '4k',       // Auflösung der eigenen Kamera (js/camera.js RESOLUTIONS)
   myName: '',
   peerHost: '', peerPort: '', peerPath: '', iceServers: '',
   wsUrl: '', webhookUrl: '', token: '', detectOnly: false,
@@ -135,6 +136,14 @@ function showView(name) {
   // Zuschauer-Link behält seinen Code in der Adresse (sonst funktioniert Neuladen nicht mehr)
   const keep = name === 'watch' ? location.search : '';
   history.replaceState(null, '', name === 'home' ? location.pathname : `${location.pathname}${keep}#${name}`);
+}
+
+/** „3840×2160“ → „4K (3840×2160)“ für die Anzeige. */
+function resLabel(res) {
+  const [w, h] = String(res || '').split('×').map(Number);
+  if (!w || !h) return res || '';
+  const long = Math.max(w, h);
+  return `${long >= 3800 ? '4K' : long >= 1900 ? 'Full HD' : long >= 1270 ? 'HD' : 'klein'} (${res})`;
 }
 
 function fillCameraSelect(select, current) {
@@ -606,7 +615,7 @@ const master = {
     $('#chip-cams').classList.toggle('warn', movedCams.length > 0);
     $('#cam-list').innerHTML = [...this.cams.entries()].map(([id, c]) => `
       <li><span class="dot ${c.moved ? 'bad' : c.calibrated ? 'ok' : 'warn'}"></span><span class="cam-color" style="border-color:${this.camColor(id)}"></span>${escapeHtml(c.name || id)}
-      <small class="muted">${c.local ? 'dieses Gerät' : 'gekoppelt'} · ${c.moved ? 'verschoben – neu kalibrieren' : c.calibrated ? 'kalibriert' : 'nicht kalibriert'}${c.fps ? ` · ${c.fps} fps` : ''}</small>${this.viewHint(id, c)}</li>`).join('')
+      <small class="muted">${c.local ? 'dieses Gerät' : 'gekoppelt'} · ${c.moved ? 'verschoben – neu kalibrieren' : c.calibrated ? 'kalibriert' : 'nicht kalibriert'}${c.fps ? ` · ${c.fps} fps` : ''}${c.res ? ` · ${resLabel(c.res)}` : ''}</small>${this.viewHint(id, c)}</li>`).join('')
       || '<li class="muted small">Noch keine Kamera aktiv.</li>';
     this.renderMeasure();
     this.renderRemoteCams();
@@ -2025,7 +2034,7 @@ const master = {
 
   async startLocalCam() {
     if (!this.localCam) {
-      this.localCam = new CameraNode({ camId: deviceId + '-local', video: $('#local-video'), onEvent: (ev) => this.onCameraEvent(ev) });
+      this.localCam = new CameraNode({ camId: deviceId + '-local', video: $('#local-video'), onEvent: (ev) => this.onCameraEvent(ev), resolution: settings.camRes });
       const loop = () => { if (this.localCam.running) drawOverlay($('#local-overlay'), $('#local-video'), this.localCam); requestAnimationFrame(loop); };
       requestAnimationFrame(loop);
     }
@@ -2047,7 +2056,7 @@ const master = {
       clearInterval(this.fpsTimer);
       this.fpsTimer = setInterval(() => {
         const c = this.cams.get(this.localCam.camId);
-        if (c) { c.fps = this.localCam.fps; }
+        if (c) { c.fps = this.localCam.fps; c.res = this.localCam.resolutionText; }
       }, 2000);
       this.render();
       return !!stream;
@@ -2126,7 +2135,7 @@ const master = {
     });
     this.hub.on('message', (camId, msg) => {
       if (msg.t === 'det') this.onCameraEvent({ ...msg.ev, camId });
-      else if (msg.t === 'status') { const c = this.cams.get(camId); if (c) { c.fps = msg.fps; c.calibrated = msg.calibrated; c.moved = !!msg.moved; c.hidden = !!msg.hidden; } }
+      else if (msg.t === 'status') { const c = this.cams.get(camId); if (c) { c.fps = msg.fps; c.res = msg.res || ''; c.calibrated = msg.calibrated; c.moved = !!msg.moved; c.hidden = !!msg.hidden; } }
       else if (msg.t === 'pong' && Number.isFinite(msg.a) && Number.isFinite(msg.b)) {
         // Uhrabgleich wie bei NTP: Kamerauhr − iPad-Uhr, Mittelwert über die letzten Messungen
         const now = Date.now();
@@ -2317,7 +2326,8 @@ const camView = {
     const code = joinParam || store.get('camJoinCode', '');
     $('#cam-code').value = code;
     $('#cam-sens').value = store.get('camSens', 1);
-    this.cam = new CameraNode({ camId: deviceId + '-cam', video: $('#cam-video'), onEvent: (ev) => this.onEvent(ev) });
+    $('#cam-res').value = store.get('camRes', '4k');
+    this.cam = new CameraNode({ camId: deviceId + '-cam', video: $('#cam-video'), onEvent: (ev) => this.onEvent(ev), resolution: $('#cam-res').value });
     this.link = null;
     fillCameraSelect($('#cam-select'), store.get('camDeviceSel', ''));
 
@@ -2334,9 +2344,10 @@ const camView = {
     };
     $('#cam-sens').oninput = (e) => { const v = Number(e.target.value); this.cam.setSensitivity(v); store.set('camSens', v); };
     $('#cam-select').onchange = (e) => { store.set('camDeviceSel', e.target.value); if (this.cam.running) this.startCam(); };
+    $('#cam-res').onchange = (e) => { store.set('camRes', e.target.value); this.cam.setResolution(e.target.value); if (this.cam.running) this.startCam(); };
     const loop = () => { if (this.cam.running) drawOverlay($('#cam-overlay'), $('#cam-video'), this.cam); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
-    setInterval(() => this.link?.send({ t: 'status', fps: this.cam.fps, calibrated: !!this.cam.H, moved: this.cam.moved }), 3000);
+    setInterval(() => this.link?.send({ t: 'status', fps: this.cam.fps, res: this.cam.resolutionText, calibrated: !!this.cam.H, moved: this.cam.moved }), 3000);
     if (joinParam) this.connect();
   },
 
@@ -2375,6 +2386,7 @@ const camView = {
       await this.cam.start(sel || undefined);
       if (this.cam.usedFallback) { sel = ''; $('#cam-select').value = ''; store.set('camDeviceSel', ''); toast('Gespeicherte Kamera nicht gefunden – Standardkamera wird benutzt', 4000); }
       this.cam.setSensitivity(Number($('#cam-sens').value));
+      $('#cam-res-info').textContent = `Kamerabild: ${resLabel(this.cam.resolutionText)}${this.cam.resolution === '4k' && this.cam.vw < 3000 ? ' – mehr gibt dieses Gerät im Browser nicht her' : ''}`;
       const calib = loadCalib(calibKey('cam-' + (sel || 'default')));
       this.cam.setCalibration(calib?.points || null, calib?.ref || null);
       $('#btn-cam-start').textContent = 'Kamera stoppen';
@@ -2392,7 +2404,7 @@ const camView = {
 
   /** iPhone im Hintergrund: Safari hält die Kamera an – dem iPad sofort melden (soweit iOS das noch zulässt). */
   onVisibility(visible) {
-    this.link?.send({ t: 'status', fps: visible ? this.cam.fps : 0, calibrated: !!this.cam.H, moved: this.cam.moved, hidden: !visible });
+    this.link?.send({ t: 'status', fps: visible ? this.cam.fps : 0, res: this.cam.resolutionText, calibrated: !!this.cam.H, moved: this.cam.moved, hidden: !visible });
   },
 
   reviveCam() {
@@ -2650,6 +2662,7 @@ function openSettings() {
   f.commitSeconds.value = settings.commitSeconds;
   f.fillMiss.checked = settings.fillMiss;
   f.sensitivity.value = settings.sensitivity;
+  f.camRes.value = settings.camRes;
   f.peerHost.value = settings.peerHost;
   f.peerPort.value = settings.peerPort;
   f.peerPath.value = settings.peerPath;
@@ -2664,6 +2677,8 @@ function openSettings() {
     settings.commitSeconds = Math.min(30, Math.max(1, Math.round(Number(f.commitSeconds.value) || 5)));
     settings.fillMiss = f.fillMiss.checked;
     settings.sensitivity = Number(f.sensitivity.value);
+    const resChanged = settings.camRes !== f.camRes.value;
+    settings.camRes = f.camRes.value === 'hd' ? 'hd' : '4k';
     settings.peerHost = f.peerHost.value.trim();
     settings.peerPort = f.peerPort.value.trim();
     settings.peerPath = f.peerPath.value.trim();
@@ -2672,7 +2687,8 @@ function openSettings() {
     else settings.iceServers = ice;
     saveSettings();
     master.localCam?.setSensitivity(settings.sensitivity);
-    toast('Gespeichert');
+    master.localCam?.setResolution(settings.camRes);
+    toast(resChanged && master.localCam?.running ? 'Gespeichert – neue Auflösung ab dem nächsten Kamerastart' : 'Gespeichert');
   };
   dlg.showModal();
 }
