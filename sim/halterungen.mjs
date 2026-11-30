@@ -65,9 +65,9 @@ export function surfaces() {
   add('tuerrahmen-rechts', 'Tür rechts, Rahmen', 'fest', { x: -1, y: 0, z: 0 }, wallPts.filter((p) => (p.z >= d.from - 100 && p.z <= d.from) || (p.z >= d.to && p.z <= d.to + 100)));
   add('wand-rechts', 'rechte Wand (neben der Tür)', 'fest', { x: -1, y: 0, z: 0 }, wallPts.filter((p) => p.z < d.from - 100 || p.z > d.to + 100));
   // Tür hinter der Platte – nur unter dem Regal sichtbar
-  // Decke (≈ 2,9 m, geschätzt) und Dachschräge links: Deckenhalter mit Stange 30 / 60 / 100 cm, die Stange hängt
+  // Decke (≈ 2,9 m, geschätzt) und Dachschräge links: direkt an der Decke oder Deckenhalter mit Stange 30 / 60 / 100 cm, die Stange hängt
   // senkrecht nach unten oder zeigt schräg zur Scheibe
-  const RODS = [{ L: 300, name: 'Deckenstange 30 cm' }, { L: 600, name: 'Deckenstange 60 cm' }, { L: 1000, name: 'Deckenstange 100 cm' }];
+  const RODS = [{ L: 80, name: 'direkt an der Decke (Handymitte ≈ 8 cm darunter)' }, { L: 300, name: 'Deckenstange 30 cm' }, { L: 600, name: 'Deckenstange 60 cm' }, { L: 1000, name: 'Deckenstange 100 cm' }];
   const ceilY = (x) => R.bullHeight - ceilingAt(x);
   add('decke', 'Decke', 'fest', { x: 0, y: 1, z: 0 }, range(-550, 800, 150).flatMap((x) => range(100, 1800, 150).map((z) => ({ x, y: ceilY(x), z }))), RODS);
   add('schraege', 'Dachschräge links', 'fest', { x: 0, y: 1, z: 0 }, range(-1400, -650, 150).flatMap((x) => range(100, 1800, 300).map((z) => ({ x, y: ceilY(x), z }))), RODS);
@@ -103,6 +103,21 @@ export const STRATEGIES = [
   { id: 'schrank-decke', name: 'Schrank + Decke', allow: ['schrank-seite', 'schrank-oben', 'schrank-vorn', 'decke', 'schraege'], mustAll: [['schrank-seite', 'schrank-oben', 'schrank-vorn'], ['decke', 'schraege']] },
   { id: 'frei', name: 'Freie Wahl aller Flächen', allow: null },
 ];
+
+/** Ohne Halter und Arme: Kamera steht (Regal, Schrank) oder klebt/schraubt direkt an Decke, Wand, Tür, Platte. */
+const WAND = ['wand-rechts', 'tuerrahmen-rechts', 'tuer-rechts', 'leiste-links', 'schiene-links', 'tuer-hinten'];
+const SCHRANK = ['schrank-seite', 'schrank-oben', 'schrank-vorn'];
+const DECKE = ['decke', 'schraege'];
+export const DIRECT_MAX_L = 80;
+export const DIRECT_STRATEGIES = [
+  { id: 'd-schrank', name: 'Nur Schrank (oben aufstellen / an die Seite)', allow: SCHRANK },
+  { id: 'd-decke', name: 'Nur Decke', allow: DECKE },
+  { id: 'd-wand', name: 'Nur Wände und Türen', allow: WAND },
+  { id: 'd-schrank-decke', name: 'Schrank + Decke', allow: [...SCHRANK, ...DECKE], mustAll: [SCHRANK, DECKE] },
+  { id: 'd-decke-wand', name: 'Decke + Wand/Tür', allow: [...DECKE, ...WAND], mustAll: [DECKE, WAND] },
+  { id: 'd-raum', name: 'Schrank, Decke, Wände, Türen', allow: [...SCHRANK, ...DECKE, ...WAND] },
+  { id: 'd-frei', name: 'Alles ohne Halter (auch Regal, Holzplatte)', allow: null },
+].map((s) => ({ ...s, maxL: DIRECT_MAX_L }));
 
 const PENALTY = { tuer: 2 }; // Türblatt: nach jedem Öffnen neu kalibrieren
 const where = (m) => {
@@ -157,9 +172,10 @@ export function runStrategy(strategy, singlesRes, { screen = 1200, final = 16000
   const riskDarts = throwsWithMisses(risk, seed + 200).flat();
   const cands = new Map(mountCandidates().map((c) => [c.id, c]));
   const ok = (sid) => !strategy.allow || strategy.allow.includes(sid);
+  const short = (x) => !strategy.maxL || x.L <= strategy.maxL;
   const groups = strategy.mustAll || (strategy.must ? [strategy.must] : null);
   const isMust = (sid) => !groups || groups.some((g) => g.includes(sid));
-  const valid = singlesRes.singles.filter((x) => x.valid && ok(x.surface) && cands.has(x.id)).sort((a, b) => b.score - a.score);
+  const valid = singlesRes.singles.filter((x) => x.valid && ok(x.surface) && short(x) && cands.has(x.id)).sort((a, b) => b.score - a.score);
   // Pool: beste Stellen, verschiedene Orte; ein Teil aus den Pflicht-Flächen, damit sie überhaupt vorkommen
   const poolMs = []; const seen = new Set();
   const take = (list, max) => { for (const x of list) { if (poolMs.length >= max) break; const key = `${x.surface}:${Math.round(x.pos.x / 100)}:${Math.round(x.pos.y / 100)}:${Math.round(x.pos.z / 100)}`; if (seen.has(key)) continue; seen.add(key); poolMs.push(cands.get(x.id)); } };
@@ -205,7 +221,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   } else {
     const singles = JSON.parse(fs.readFileSync(arg('--singles', 'halterungen-einzeln.json'), 'utf8'));
     const ids = String(arg('--strategy', STRATEGIES.map((x) => x.id).join(','))).split(',');
-    const res = ids.map((id) => runStrategy(STRATEGIES.find((x) => x.id === id), singles, { screen: Number(arg('--screen', 1200)), final: Number(arg('--final', 16000)), risk: Number(arg('--risk', 100000)) }));
+    const all = [...STRATEGIES, ...DIRECT_STRATEGIES];
+    const res = ids.map((id) => runStrategy(all.find((x) => x.id === id), singles, { screen: Number(arg('--screen', 1200)), final: Number(arg('--final', 16000)), risk: Number(arg('--risk', 100000)) }));
     fs.writeFileSync(arg('--out', 'halterungen-strategien.json'), JSON.stringify(res));
   }
 }

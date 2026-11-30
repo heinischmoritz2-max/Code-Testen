@@ -64,3 +64,13 @@ test('Decke und Dachschräge: Deckenstangen hängen von der Decke; Strategie Sch
   const sd = STRATEGIES.find((s) => s.id === 'schrank-decke');
   assert.equal(sd.mustAll.length, 2);
 });
+
+test('Ohne Halter: direkt an der Decke möglich, Strategien lassen nur Stellen bis 8 cm Abstand zu', async () => {
+  const { DIRECT_STRATEGIES, DIRECT_MAX_L } = await import('../sim/halterungen.mjs');
+  const direct = mountCandidates().filter((m) => m.surface === 'decke' && m.L === 80);
+  assert.ok(direct.length > 50);
+  for (const m of direct) assert.ok(m.pos.y - m.at.y === 80 && m.dir === 'n', `${m.id}: Kamera sitzt direkt unter der Decke`);
+  assert.ok(DIRECT_STRATEGIES.length >= 5);
+  for (const s of DIRECT_STRATEGIES) assert.equal(s.maxL, DIRECT_MAX_L);
+  assert.ok(mountCandidates().filter((m) => m.L <= DIRECT_MAX_L).every((m) => m.dir === 'n'), 'ohne Halter keine schräge Richtung');
+});
