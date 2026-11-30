@@ -65,9 +65,11 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
 
 * **Kamera-Erkennung** auf jedem Gerät: erkennt neue Darts per Vorher/Nachher-Vergleich, findet die
   **Spitze** (nicht Barrel oder Flight) und rechnet sie über eine Kalibrierung (Homographie) auf die Scheibe um.
-  Zweistufig: grob in kleiner Auflösung, dann fein in voller Kameraauflösung um die Spitze.
+  Zweistufig: grob in kleiner Auflösung, dann fein in voller Kameraauflösung – bis **4K**, gelesen wird nur
+  der Ausschnitt um die Scheibe (Full HD als Akku-Sparmodus). Die Kameraliste zeigt die tatsächliche Auflösung.
 * **Nichts raten:** Ist sich das System nicht sicher (Spitze zu nah am Draht im Verhältnis zur
-  Messunsicherheit, Kameras uneinig, Dart herausgefallen, Kamera verschoben), wird **kein Wert**
+  Messunsicherheit – Regel *streng*, *mittel* oder *locker*, siehe Messmodus –, Kameras uneinig,
+  Dart herausgefallen, Kamera verschoben), wird **kein Wert**
   genommen. Der Dart erscheint als „?“, die Ansage lautet „Punkte nicht erkannt“ / „Score not
   identified“, und es werden mögliche Felder zur Auswahl angeboten. Bis der Spieler eingetragen hat,
   wird nichts gewertet und es geht nicht weiter – auch nicht beim Ziehen.
@@ -79,7 +81,10 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
 * **Robust gegen Belichtungsänderungen** der iOS-Kamera (Helligkeitsausgleich) und Warnung, wenn eine
   **Kamera verrutscht** ist.
 * **Messmodus** mit Kennzahlen (Erkennungsrate, Feldgenauigkeit, Spitzenfehler in mm, Fehlalarme,
-  Latenz) und JSON-Export – für den Test an der echten Scheibe.
+  Latenz) und JSON-Export – für den Test an der echten Scheibe. Er speichert für jeden Dart den Abstand
+  zum Draht und spielt damit die Drahtregeln *streng* (2 × Fehler + 1 mm, Standard), *mittel*
+  (1,5 × + 0,5 mm) und *locker* (1 × + 0,5 mm) durch: Lockerer wird nur empfohlen, wenn mindestens
+  150 geprüfte Darts vorliegen und kein einziger falsch gezählt worden wäre.
 * **Mehrere Kameras kombiniert (2–4, getestet bis 4):** iPad (Hauptgerät) plus beliebig viele
   Zusatzkameras (iPhone, altes Handy, zweites iPad) schauen aus verschiedenen Winkeln.
   * Sind sich die Kameras einig, wird gemittelt.
@@ -170,7 +175,10 @@ hochladen. Es gibt keinen Build-Schritt.
 1. **iPad:** App öffnen → *Hauptgerät* → Tab *Kameras* → *Kamera starten* → *Kalibrieren*.
 2. **Kalibrieren:** Die vier farbigen Punkte genau auf die Mitte der Doppelfelder **20 (oben),
    6 (rechts), 3 (unten), 11 (links)** ziehen. Die eingeblendeten Ringe und Linien müssen danach
-   exakt auf der echten Scheibe liegen. Eine Lupe hilft beim Feinjustieren.
+   exakt auf der echten Scheibe liegen. Eine Lupe hilft beim Feinjustieren. Danach **Feinabgleich**:
+   Die App sucht die Kanten der Doppel-/Triple-Ringe und Segmentgrenzen (bis zu 800 Stellen) und richtet
+   die Kalibrierung daran aus (≈ 0,5 Bildpunkte genau; passiert beim Speichern auch automatisch).
+   Übernommen wird das nur, wenn die Kanten sauber passen und kein Punkt mehr als 4 mm wandert.
 3. **iPhone:** Den QR-Code auf dem iPad mit der iPhone-Kamera scannen (oder App öffnen →
    *Zusatzkamera* → Code eintippen). Die Kamera startet automatisch → ebenfalls *Kalibrieren*.
 4. Scheibe leeren, ggf. *Referenz neu* tippen – fertig. Oben rechts zeigt z. B. `📷 2/2` (kalibrierte /
@@ -342,7 +350,8 @@ absichtlich um ≈ 9 mm falsch kalibrierte Kamera bei jedem Dart überstimmt). A
 | Thema | Status |
 |---|---|
 | Messung an echter Scheibe | **offen – nur vor Ort möglich** ([Testplan](docs/TESTPLAN.md)) |
-| Automatische Scheibenerkennung (ohne 4 Punkte setzen) | nicht umgesetzt – Kalibrierung ist manuell |
+| Automatische Scheibenerkennung (ohne 4 Punkte setzen) | teilweise – 4 Punkte grob von Hand, dann automatischer Feinabgleich an den Ringen |
+| 4K im Safari auf dem iPhone | angefordert; ob das Gerät im Browser 4K liefert, zeigt die Kameraliste – am Gerät nicht geprüft |
 | Belichtung sperren in Safari/iOS | Knopf vorhanden; ob iOS es erlaubt, ist nicht verifiziert |
 | Sets; weitere Trainingsspiele (Bob's 27, 121, Shanghai …) | nicht umgesetzt (X01, Around the Clock und Cricket sind umgesetzt) |
 | Heatmap bei Eingabe über das Tastenfeld | nicht möglich – ohne Position (nur Kamera oder Antippen liefern Positionen) |
@@ -370,6 +379,7 @@ Aufbau:
 | `js/detector.js` | Dart-Erkennung (Differenzbild, Blob-Analyse, Spitze, Herausziehen) |
 | `js/camera.js` | Kamera, Vorverarbeitung, Umrechnung Bild → Scheibe |
 | `js/calibration.js` | Kalibrier-Dialog |
+| `js/calibrefine.js` | Feinabgleich der Kalibrierung an Ringen und Segmentgrenzen |
 | `js/fusion.js` | Zusammenführen mehrerer Kameras, Bewertung „sicher/unsicher“ |
 | `js/game.js` | X01-Logik, Statistik, Checkout-Wege, unsichere/bestätigte Darts |
 | `js/measure.js` | Messmodus: Protokoll und Kennzahlen |

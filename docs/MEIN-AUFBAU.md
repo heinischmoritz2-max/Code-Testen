@@ -195,3 +195,31 @@ Mit 6 Kameras an den besten Stellen sind es heute 70 % – die Platzierung allei
 Im Modell bleibt „falsch“ auch mit lockerer Regel bei ≈ 0,02 %. Das Modell kennt aber Licht, Schatten,
 Linsenverzeichnung und eine wackelnde Platte nicht. Die Regel darf deshalb nur so weit gelockert werden, wie
 Messungen am echten Board (Messmodus) es erlauben.
+
+## Umgesetzt: 4K, Feinabgleich, einstellbare Drahtregel – und 3 Kameras
+
+Die drei Hebel aus dem Abschnitt oben sind jetzt in der App:
+
+* **4K-Feinstufe** (`js/camera.js`): Kamera mit bis zu 3840×2160, die Feinstufe liest nur das Rechteck um die Scheibe.
+* **Feinabgleich der Kalibrierung** (`js/calibrefine.js`): richtet die 4 Punkte an bis zu 800 Ring- und
+  Segmentkanten aus. Synthetische Tests: Startfehler 2–4 mm → Rest ≈ 0,5 px (4K-Browser-Test: 8,1 px → 0,8 px).
+* **Drahtregel streng/mittel/locker** (`js/fusion.js`, Auswertung im Messmodus `js/measure.js`).
+
+**Empfohlener Aufbau mit 3 Kameras** – die 2-Kamera-Anleitung (Decke rechts + Schrank) plus:
+
+* Kamera 3 an der **Holzplatte rechts**: Halter 45 cm rechts vom Bull auf Bullhöhe, Arm 45 cm gerade nach vorn
+  → Kamera 45 cm rechts, 1,73 m hoch, 40 cm vor der Scheibe (Blick 48°). Bewegt sich mit der Platte mit.
+
+Nachgerechnet mit 12.000 Darts (4K, Kalibrierung mit Feinabgleich ≈ 0,5 px):
+
+| Drahtregel | 2 Kameras (Anleitung) | 3 Kameras (Anleitung + Platte) |
+|---|---|---|
+| streng | 72,8 % | 75,5 % |
+| mittel | 82,1 % | 84,5 % |
+| locker | 84,7 % | 86,6 % |
+
+Falsch gezählt im Modell ≤ 0,01 %, Kamera-Treffer ≈ 0,7 je 10.000 Darts. Alle anderen 3-Kamera-Aufbauten im Raum
+(Regal, Tür, Balken, Schrank, Decke) liegen mit den neuen Einstellungen innerhalb von ±1 Punkt.
+**85 % gibt es also mit 3 Kameras nur mit „locker“ (bzw. knapp mit „mittel“)** – und nur, wenn der Messmodus am
+echten Board bestätigt, dass dabei nichts falsch gezählt wird. Den größten Teil des Gewinns bringen die
+App-Änderungen, die dritte Kamera ≈ 2–3 Punkte (und Reserve, wenn eine Kamera verdeckt ist).
