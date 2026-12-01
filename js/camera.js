@@ -70,7 +70,12 @@ export class CameraNode {
     return devices.filter((d) => d.kind === 'videoinput');
   }
 
-  async start(deviceId) {
+  /**
+   * @param {string} [deviceId] gewünschte Kamera
+   * @param {{allowFallback?: boolean}} [o] allowFallback=false: fehlt die Kamera, nicht auf die Standardkamera
+   *        ausweichen (für USB-Kameras am Hub – sonst würde stattdessen die eingebaute Kamera geöffnet)
+   */
+  async start(deviceId, { allowFallback = true } = {}) {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error('Kamera nicht verfügbar. Die App muss über HTTPS geöffnet werden (Safari).');
     }
@@ -83,13 +88,14 @@ export class CameraNode {
       this.stream = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId }, ...size } : fallback, audio: false });
     } catch (err) {
       // gespeicherte Kamera gibt es nicht mehr (anderes Gerät, neue Kennung) → Standardkamera
-      if (!deviceId || !['OverconstrainedError', 'NotFoundError'].includes(err?.name)) throw err;
+      if (!deviceId || !allowFallback || !['OverconstrainedError', 'NotFoundError'].includes(err?.name)) throw err;
       this.stream = await navigator.mediaDevices.getUserMedia({ video: fallback, audio: false });
       this.usedFallback = true;
     }
     const track = this.stream.getVideoTracks()[0];
     // iOS beendet die Kamera z. B. beim App-Wechsel – dann neu starten (siehe App)
     track?.addEventListener('ended', () => { if (this.running) this.onEvent({ type: 'ended', camId: this.camId }); });
+    this.track = track || null;
     this.video.srcObject = this.stream;
     this.video.setAttribute('playsinline', '');
     this.video.muted = true;

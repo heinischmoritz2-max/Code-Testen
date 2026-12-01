@@ -38,6 +38,9 @@ node test/e2e/hintergrund.cjs /tmp/dartcam-e2e                 # App-Wechsel nac
 
 # Bluetooth-Verwaltung (ohne Server, ohne Hardware: Safari-artig ohne Web Bluetooth, nachgebautes Web Bluetooth + GoPro, Modul-Ausfall)
 node test/e2e/bluetooth-ui.cjs /tmp/dartcam-e2e
+
+# Mehrere Kameras an einem Gerät (USB-Hub nachgebaut + drei getrennte Chromium-Testkameras; ohne Server)
+node test/e2e/usb-hub.cjs /tmp/dartcam-e2e
 ```
 
 Erwartet:

@@ -92,6 +92,12 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
   Kamera-Aufnahme). **Safari auf dem iPad hat kein Web Bluetooth** – dort gehen nur Tasten/Fußpedale
   (Systemkopplung als Tastatur); Kamerasteuerung per Bluetooth braucht Chrome/Edge oder später eine native
   App (Brücke vorbereitet). Details, Grenzen und Testplan: [docs/BLUETOOTH.md](docs/BLUETOOTH.md).
+* **Mehrere Kameras an einem Gerät (USB-Hub):** Kameraverwaltung → „Weitere Kameras an diesem Gerät“.
+  USB-Webcams oder Actioncams (Webcam-Modus/HDMI-Capture) am Hub – jede mit eigener Erkennung und
+  Kalibrierung, alle Treffer in derselben Auswertung, Live-Bild je Kamera. Hub ab → Kameras warten, wieder
+  an → sie laufen von selbst weiter (auch mit neuen Kennungen). In Chromium mit 3 Kameras getestet;
+  **ob Safari auf dem iPad mehrere USB-Kameras gleichzeitig freigibt, ist ungeprüft** – die App erkennt
+  und meldet es, wenn nur eine geht. Details: [docs/USB-KAMERAS.md](docs/USB-KAMERAS.md).
 * **Mehrere Kameras kombiniert (2–4, getestet bis 4):** iPad (Hauptgerät) plus beliebig viele
   Zusatzkameras (iPhone, altes Handy, zweites iPad) schauen aus verschiedenen Winkeln.
   * Sind sich die Kameras einig, wird gemittelt.

@@ -330,6 +330,22 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
 .remote-cam-head i, .cam-color { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 3px solid; background: transparent !important; }
 .remote-cam-head small { color: var(--muted); }
 .cam-list small.view { color: var(--muted); }
+/* ---------- Weitere Kameras an diesem Gerät (USB-Hub) ---------- */
+.usb-cams { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.usb-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.usb-grid { display: grid; gap: 10px; margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
+.usb-cam { border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: grid; gap: 6px; }
+.usb-cam-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.usb-cam-head i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 3px solid; }
+.usb-cam select { min-width: 0; flex: 1 1 140px; }
+.usb-state { color: var(--muted); font-size: 13px; }
+.usb-state.st-running { color: var(--accent); }
+.usb-state.st-error, .usb-state.st-limit { color: var(--danger); }
+.usb-state.st-waiting { color: var(--warn); }
+.usb-msg:empty { display: none; }
+.usb-limit { color: var(--danger); }
+.usb-more summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.usb-more .row { margin: 6px 0; }
 .placement { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .placement summary { cursor: pointer; font-weight: 600; }
 .placement-body { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; margin-top: 8px; }

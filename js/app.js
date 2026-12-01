@@ -10,6 +10,7 @@ import { createBackup, parseBackup, mergeData, replaceData } from './backup.js';
 import { MeasureLog } from './measure.js';
 import { BoardView } from './boardview.js';
 import { CameraNode } from './camera.js';
+import { LocalCamSet } from './localcams.js';
 import { calibrate } from './calibration.js';
 import { FusionCollector, setWireRule, WIRE_RULES } from './fusion.js';
 import { DeviceHub, CameraLink, OnlineMatch, WatchHub, WatchClient, MAX_VIEWERS, parseIceServers } from './net.js';
@@ -122,9 +123,10 @@ document.addEventListener('visibilitychange', () => {
   if (master.inited) master.onVisibility(visible);
   if (camView.inited) camView.onVisibility(visible);
   if (!visible) return;
-  if (master.localCam?.running || camView.cam?.running) keepAwake(true);
+  if (master.localCam?.running || master.usbCams?.anyRunning() || camView.cam?.running) keepAwake(true);
   // iOS beendet die Kamera beim App-Wechsel manchmal ganz → neu starten
   master.reviveLocalCam();
+  master.usbCams?.revive();
   camView.reviveCam();
 });
 
@@ -258,7 +260,54 @@ const master = {
     fillCameraSelect($('#local-cam-select'), store.get('localCamId', ''));
     this.render();
     this.maybeBot(); // wiederhergestelltes Spiel: der Bot kann gerade am Wurf sein
+    this.initUsbCams();
     this.initBluetooth();
+  },
+
+  /**
+   * Weitere Kameras an diesem Gerät (USB-Webcams/Actioncams am Hub). Jede erkennt selbst; ihre Treffer laufen
+   * wie die der Hauptkamera und der gekoppelten Zusatzkameras in dieselbe Auswertung (this.fusion).
+   */
+  initUsbCams() {
+    const root = $('#usb-cams');
+    if (!root || !navigator.mediaDevices?.getUserMedia) return;
+    const camId = (s) => `${deviceId}-usb-${s.id}`;
+    this.usbCams = new LocalCamSet({
+      store,
+      makeNode: (s, video) => new CameraNode({ camId: camId(s), video, onEvent: (ev) => this.onCameraEvent(ev), resolution: settings.camRes }),
+      hooks: {
+        camId,
+        register: (s, node, info = {}) => {
+          const id = camId(s);
+          const c = this.cams.get(id) || { local: true, extra: true, moved: false, calibrated: false };
+          Object.assign(c, { node, name: s.name }, info);
+          this.cams.set(id, c);
+          keepAwake(true);
+          this.updateStreams();
+          this.render();
+        },
+        unregister: (s) => { if (this.cams.delete(camId(s))) { this.updateStreams(); this.render(); } },
+        calibrate: (node) => calibrate(node.snapshot(), node.calibration),
+        loadCalib: (k) => loadCalib(calibKey(k)),
+        saveCalib: (k, rec) => store.set(calibKey(k), rec),
+        removeCalib: (k) => store.remove(calibKey(k)),
+        mainTrack: () => (this.localCam?.running ? this.localCam.track : null),
+        mainDeviceId: () => (this.localCam?.running ? this.localCam.track?.getSettings?.().deviceId || null : null),
+        drawOverlay,
+        color: (id) => this.camColor(id),
+        toast,
+        settings: () => ({ sensitivity: settings.sensitivity, resolution: settings.camRes }),
+        needsTap: () => this.showBackgroundWarning('Die USB-Kameras wurden von iOS angehalten und können nur nach einem Tipp wieder starten.', true),
+      },
+    });
+    this.usbCams.mount(root);
+    setInterval(() => { for (const c of this.cams.values()) if (c.extra && c.node) { c.fps = c.node.fps; c.res = c.node.resolutionText; } }, 2000);
+    // Mit erteilter Kameraerlaubnis die gemerkten Kameras gleich starten (festes System: iPad anstecken, App öffnen).
+    if (this.usbCams.slots.some((s) => s.want)) {
+      Promise.resolve(navigator.permissions?.query({ name: 'camera' })).then((p) => {
+        if (p?.state === 'granted') this.usbCams.revive();
+      }).catch(() => {});
+    }
   },
 
   /**
@@ -526,7 +575,13 @@ const master = {
     $('#api-target').onchange = (e) => { this.setTarget(e.target.value); saveSettings(); };
     $$('#sync-conflict [data-resolve]').forEach((b) => { b.onclick = () => { this.integration.resolve?.(b.dataset.resolve); this.renderStatus(); }; });
     $('#btn-bg-ok').onclick = () => { $('#bg-warning').hidden = true; this.bgLimited = false; this.renderStatus(); };
-    $('#btn-bg-restart').onclick = async () => { if (await this.startLocalCam()) { $('#bg-warning').hidden = true; this.bgLimited = false; this.renderStatus(); } };
+    $('#btn-bg-restart').onclick = async () => {
+      // ein Tipp startet alles neu, was vorher lief: Hauptkamera und die Kameras am USB-Hub
+      const mainOk = this.localCam && this.cams.has(this.localCam.camId) ? await this.startLocalCam() : true; // lief vorher (Eintrag bleibt beim Anhalten durch iOS)
+      if (this.usbCams?.slots.some((sl) => sl.want)) await this.usbCams.startAll();
+      const usbOk = !this.usbCams || this.usbCams.slots.every((sl) => !sl.want || this.usbCams.run(sl.id).state === 'running');
+      if (mainOk && usbOk) { $('#bg-warning').hidden = true; this.bgLimited = false; this.renderStatus(); }
+    };
     // Live-Video des Gegners und Zuschauer-Link
     this.remoteWall = new VideoWall($('#remote-wall'), { emptyText: 'Warte auf das Kamerabild des Gegners …' });
     $('#btn-remote-layout').onclick = (e) => { const side = this.remoteWall.layout !== 'side'; this.remoteWall.setLayout(side ? 'side' : 'main'); e.target.textContent = side ? 'Großes Bild' : 'Nebeneinander'; };
@@ -648,7 +703,7 @@ const master = {
     $('#chip-cams').classList.toggle('warn', movedCams.length > 0);
     $('#cam-list').innerHTML = [...this.cams.entries()].map(([id, c]) => `
       <li><span class="dot ${c.moved ? 'bad' : c.calibrated ? 'ok' : 'warn'}"></span><span class="cam-color" style="border-color:${this.camColor(id)}"></span>${escapeHtml(c.name || id)}
-      <small class="muted">${c.local ? 'dieses Gerät' : 'gekoppelt'} · ${c.moved ? 'verschoben – neu kalibrieren' : c.calibrated ? 'kalibriert' : 'nicht kalibriert'}${c.fps ? ` · ${c.fps} fps` : ''}${c.res ? ` · ${resLabel(c.res)}` : ''}</small>${this.viewHint(id, c)}</li>`).join('')
+      <small class="muted">${c.extra ? 'an diesem Gerät (USB)' : c.local ? 'dieses Gerät' : 'gekoppelt'} · ${c.moved ? 'verschoben – neu kalibrieren' : c.calibrated ? 'kalibriert' : 'nicht kalibriert'}${c.fps ? ` · ${c.fps} fps` : ''}${c.res ? ` · ${resLabel(c.res)}` : ''}</small>${this.viewHint(id, c)}</li>`).join('')
       || '<li class="muted small">Noch keine Kamera aktiv.</li>';
     this.renderMeasure();
     this.renderRemoteCams();
@@ -741,6 +796,7 @@ const master = {
   streamList() {
     const out = [];
     if (this.localCam?.running && this.localCam.stream) out.push({ id: 'local', label: `${deviceLabel()} (Hauptkamera)`, stream: this.localCam.stream, primary: true });
+    if (this.usbCams) out.push(...this.usbCams.streams());
     for (const [id, c] of this.cams) if (!c.local && c.stream) out.push({ id, label: c.name || 'Zusatzkamera', stream: c.stream, primary: false });
     if (out.length && !out.some((x) => x.primary)) out[0].primary = true;
     return out;
@@ -789,7 +845,7 @@ const master = {
   // ---------- Hintergrund: was iPadOS erlaubt ----------
   /** Seite ist (nicht mehr) sichtbar. Safari hält die Kamera im Hintergrund an – das ehrlich anzeigen. */
   onVisibility(visible) {
-    const camOn = !!this.localCam?.running;
+    const camOn = !!this.localCam?.running || !!this.usbCams?.anyRunning();
     if (!visible) {
       if (camOn) { this.hiddenAt = Date.now(); this.api.send('detection_paused', { reason: 'background', camera: 'local' }); }
       return;
@@ -1159,14 +1215,15 @@ const master = {
         }
         break;
       case 'calibRef':
-        if (cam?.local) {
+        if (cam?.extra) this.usbCams?.calibRef(ev.camId, ev.image);
+        else if (cam?.local) {
           const key = calibKey($('#local-cam-select').value || 'local');
           const rec = loadCalib(key);
           if (rec) store.set(key, { ...rec, ref: ev.image });
         }
         break;
       case 'uncalibrated': toast(`${cam?.name || 'Kamera'}: bitte zuerst kalibrieren`); break;
-      case 'ended': if (cam?.local) this.reviveLocalCam(); break;
+      case 'ended': if (cam?.extra) this.usbCams?.onEnded(ev.camId); else if (cam?.local) this.reviveLocalCam(); break;
       case 'reset': this.logApi(`${cam?.name || ev.camId}: ${ev.reason}`); break;
       default: break;
     }
@@ -1320,6 +1377,7 @@ const master = {
     if (!manual) return;
     this.boardDirty = false;
     this.localCam?.resetReference();
+    this.usbCams?.resetReference();
     this.hub?.broadcast({ t: 'cmd', cmd: 'reset' });
     toast('Neue Referenz – Scheibe sollte leer sein');
   },
@@ -1644,8 +1702,9 @@ const master = {
   /** Aufstellungs-Check einer Kamera aus ihrer Kalibrierung (Blickwinkel, Auflösung, ganze Scheibe im Bild). */
   viewHint(id, c) {
     if (!c.calibrated || c.moved) return '';
-    const points = c.local ? this.localCam?.calibration : c.calibPoints;
-    const size = c.local ? { w: this.localCam?.vw, h: this.localCam?.vh } : c.size;
+    const node = c.node || (c.local ? this.localCam : null);
+    const points = node ? node.calibration : c.calibPoints;
+    const size = node ? { w: node.vw, h: node.vh } : c.size;
     if (!points) return '';
     const key = JSON.stringify([points, size]);
     if (c.viewKey !== key) { c.viewKey = key; c.view = assessView(points, size?.w ? size : undefined); }
@@ -2058,7 +2117,7 @@ const master = {
       $('#btn-local-cam').textContent = 'Kamera starten';
       $('#btn-local-calib').disabled = true;
       $('#local-hint').hidden = false;
-      keepAwake(false);
+      if (!this.usbCams?.anyRunning()) keepAwake(false);
       this.updateStreams();
       this.render();
       return;
@@ -2079,7 +2138,7 @@ const master = {
       this.localCam.setSensitivity(settings.sensitivity);
       const calib = loadCalib(calibKey(sel || 'local'));
       this.localCam.setCalibration(calib?.points || null, calib?.ref || null);
-      this.cams.set(this.localCam.camId, { name: `${deviceLabel()} (dieses Gerät)`, calibrated: !!calib, local: true, moved: false });
+      this.cams.set(this.localCam.camId, { name: `${deviceLabel()} (dieses Gerät)`, calibrated: !!calib, local: true, moved: false, node: this.localCam });
       $('#btn-local-cam').textContent = 'Kamera stoppen';
       $('#btn-local-calib').disabled = false;
       $('#local-hint').hidden = true;
@@ -2089,8 +2148,7 @@ const master = {
       if (!calib && !this.localCam.usedFallback) toast('Bitte die Kamera jetzt kalibrieren');
       clearInterval(this.fpsTimer);
       this.fpsTimer = setInterval(() => {
-        const c = this.cams.get(this.localCam.camId);
-        if (c) { c.fps = this.localCam.fps; c.res = this.localCam.resolutionText; }
+        for (const c of this.cams.values()) if (c.node) { c.fps = c.node.fps; c.res = c.node.resolutionText; }
       }, 2000);
       this.render();
       return !!stream;
@@ -2722,6 +2780,7 @@ function openSettings() {
     saveSettings();
     master.localCam?.setSensitivity(settings.sensitivity);
     master.localCam?.setResolution(settings.camRes);
+    master.usbCams?.applySettings({ sensitivity: settings.sensitivity, resolution: settings.camRes });
     toast(resChanged && master.localCam?.running ? 'Gespeichert – neue Auflösung ab dem nächsten Kamerastart' : 'Gespeichert');
   };
   dlg.showModal();
