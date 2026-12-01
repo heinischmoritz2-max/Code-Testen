@@ -235,6 +235,7 @@ const master = {
         if (type === 'turn_completed') this.logApi(`gewertet: ${payload.bust ? 'Bust' : payload.score}${payload.corrected ? ' (korrigiert)' : ''}`);
         this.announceAverage(type, payload);
         if (type === 'turn_completed') { this.syncProfileThrows(); this.saveMatch(); }
+        if (type === 'match_completed') this.btMatchEvent('end');
       },
       onCountdown: (st) => this.renderCountdown(st),
       onAdvance: () => this.advanceTurn(),
@@ -257,6 +258,38 @@ const master = {
     fillCameraSelect($('#local-cam-select'), store.get('localCamId', ''));
     this.render();
     this.maybeBot(); // wiederhergestelltes Spiel: der Bot kann gerade am Wurf sein
+    this.initBluetooth();
+  },
+
+  /**
+   * Bluetooth (Kamerasteuerung, Zubehör, Tasten/Fußpedale) – getrennt vom Video und von der Erkennung.
+   * Wird nachgeladen; jeder Fehler bleibt in diesem Abschnitt, Kameras, Erkennung und Spiel laufen weiter.
+   */
+  async initBluetooth() {
+    const root = $('#bt-section');
+    if (!root) return;
+    try {
+      const { mountBluetooth } = await import('./bt/ui.js');
+      this.bt = await mountBluetooth({
+        root, store, toast,
+        getCams: () => [...this.cams.entries()].map(([id, c]) => ({ id, name: c.name })),
+        // gleiche Wege wie die Knöpfe – mit allen Prüfungen (Bot am Wurf, Rückfrage offen …)
+        actions: {
+          next: () => $('#btn-next').click(),
+          undo: () => $('#btn-undo').click(),
+          commit: () => { if (!$('#commit-bar').hidden) $('#btn-commit-now').click(); },
+        },
+        isBlocked: () => !!document.querySelector('dialog[open], .calib-overlay'),
+      });
+    } catch (e) {
+      console.warn('Bluetooth-Verwaltung nicht geladen', e);
+      root.innerHTML = '<p class="muted small">Bluetooth-Verwaltung konnte nicht geladen werden. Kameras, Erkennung und Spiel laufen normal weiter.</p>';
+    }
+  },
+
+  /** Spielbeginn/-ende an Bluetooth-Kameras melden (optional „Aufnahme mit dem Spiel“). Nie blockierend. */
+  btMatchEvent(kind) {
+    try { const id = this.game?.config?.id; if (id) this.bt?.matchEvent(kind, id); } catch { /* Bluetooth darf das Spiel nie stören */ }
   },
 
   /** Einstellungen für ein lokales Spiel – Spielerliste immer aus den Teilnehmern. */
@@ -795,6 +828,7 @@ const master = {
     this.detectMatchId = newId();
     this.detectSeq = 1;
     if (!silent) this.api?.send('game_started', { config: this.game.config, participants: this.mode === 'local' ? this.participants : undefined });
+    if (!silent) this.btMatchEvent('start');
   },
 
   onBoardTap(segment, point) {

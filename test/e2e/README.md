@@ -35,6 +35,9 @@ node test/e2e/uebertragung-bestaetigung.cjs                    # Bestätigung, W
 node test/e2e/userscript.cjs                                   # Userscript: eigene Seite ja, DartCounter-Seite nein
 node test/e2e/live-video.cjs /tmp/dartcam-e2e                  # 2 Perspektiven an Gegner + Zuschauer-Link, Synchronisation
 node test/e2e/hintergrund.cjs /tmp/dartcam-e2e                 # App-Wechsel nachgestellt, Kamera-Neustart nur nach Tipp
+
+# Bluetooth-Verwaltung (ohne Server, ohne Hardware: Safari-artig ohne Web Bluetooth, nachgebautes Web Bluetooth + GoPro, Modul-Ausfall)
+node test/e2e/bluetooth-ui.cjs /tmp/dartcam-e2e
 ```
 
 Erwartet:

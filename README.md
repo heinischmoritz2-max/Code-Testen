@@ -85,6 +85,13 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
   zum Draht und spielt damit die Drahtregeln *streng* (2 × Fehler + 1 mm, Standard), *mittel*
   (1,5 × + 0,5 mm) und *locker* (1 × + 0,5 mm) durch: Lockerer wird nur empfohlen, wenn mindestens
   150 geprüfte Darts vorliegen und kein einziger falsch gezählt worden wäre.
+* **Bluetooth (Kameraverwaltung → „Bluetooth-Geräte“):** Steuerung und Zubehör – **nie das Videobild**.
+  GoPro über die offizielle Open-GoPro-BLE-Schnittstelle (Aufnahme starten/stoppen, Highlight, Schlafen,
+  Akku, Aufnahme-Status, Modell/Firmware, „Aufnahme mit dem Spiel“), andere BLE-Geräte über die
+  Standarddienste (Akku, Geräteinfo), Bluetooth-Tasten/Fußpedale (Weiter, Rückgängig, Jetzt werten,
+  Kamera-Aufnahme). **Safari auf dem iPad hat kein Web Bluetooth** – dort gehen nur Tasten/Fußpedale
+  (Systemkopplung als Tastatur); Kamerasteuerung per Bluetooth braucht Chrome/Edge oder später eine native
+  App (Brücke vorbereitet). Details, Grenzen und Testplan: [docs/BLUETOOTH.md](docs/BLUETOOTH.md).
 * **Mehrere Kameras kombiniert (2–4, getestet bis 4):** iPad (Hauptgerät) plus beliebig viele
   Zusatzkameras (iPhone, altes Handy, zweites iPad) schauen aus verschiedenen Winkeln.
   * Sind sich die Kameras einig, wird gemittelt.
@@ -380,6 +387,7 @@ Aufbau:
 | `js/camera.js` | Kamera, Vorverarbeitung, Umrechnung Bild → Scheibe |
 | `js/calibration.js` | Kalibrier-Dialog |
 | `js/calibrefine.js` | Feinabgleich der Kalibrierung an Ringen und Segmentgrenzen |
+| `js/bt/` | Bluetooth: Geräteverwaltung, Open GoPro BLE, Standard-GATT, Tasten/Fußpedale, Oberfläche (getrennt von Video und Erkennung) |
 | `js/fusion.js` | Zusammenführen mehrerer Kameras, Bewertung „sicher/unsicher“ |
 | `js/game.js` | X01-Logik, Statistik, Checkout-Wege, unsichere/bestätigte Darts |
 | `js/measure.js` | Messmodus: Protokoll und Kennzahlen |

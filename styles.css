@@ -391,3 +391,28 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
 .w-dart { display: inline-block; min-width: 44px; text-align: center; padding: 3px 8px; margin: 0 3px; border: 1px solid var(--line); border-radius: 6px; font-weight: 700; }
 .chip.ok { border-color: #26de81; color: #26de81; }
 .q-gut { color: #26de81; } .q-schwach { color: #feca57; } .q-schlecht { color: #ff6b6b; }
+
+/* Bluetooth-Geräte in der Kameraverwaltung (Steuerung/Zubehör – kein Video) */
+.bt { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.bt-title { font-size: 15px; margin: 0 0 4px; }
+.bt-title small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.bt-avail { margin: 6px 0; }
+.bt-msg { min-height: 1.2em; margin: 6px 0; }
+.bt-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.bt-dev { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
+.bt-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bt-chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
+.bt-chip.ok { color: var(--accent); border-color: var(--accent-2); }
+.bt-chip.busy { color: #74b9ff; }
+.bt-chip.warn { color: var(--warn); border-color: var(--warn); }
+.bt-chip.bad { color: #ff6b6b; border-color: #ff6b6b; }
+.bt-chip.info { color: var(--text); }
+.bt-error { color: var(--warn); }
+.bt-ctl { margin-top: 4px; }
+.bt-more summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.bt-more .field { margin-top: 6px; }
+.bt-more .row input { flex: 1; min-width: 0; }
+.bt-roles { border: 0; padding: 0; margin: 6px 0; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.bt-roles legend { padding: 0; margin-bottom: 2px; }
+.bt-keys { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+.bt-keys td { padding: 4px 6px 4px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }

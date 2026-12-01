@@ -1,9 +1,10 @@
 // Service Worker: App offline-fähig machen (Netzwerk zuerst, Cache als Rückfall)
-const CACHE = 'dartcam-v17';
+const CACHE = 'dartcam-v18';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icons/icon.svg',
   'js/app.js', 'js/board.js', 'js/boardview.js', 'js/calibration.js', 'js/calibrefine.js', 'js/camera.js', 'js/detector.js',
   'js/fusion.js', 'js/game.js', 'js/homography.js', 'js/net.js', 'js/api.js', 'js/measure.js', 'js/speech.js', 'js/commit.js', 'js/bot.js', 'js/bulloff.js', 'js/players.js', 'js/average.js', 'js/atc.js', 'js/cricket.js', 'js/heatmap.js', 'js/backup.js', 'js/setupcheck.js', 'js/placement.js', 'js/integrations.js', 'js/videowall.js', 'js/videosync.js',
+  'js/bt/strings.js', 'js/bt/gopro.js', 'js/bt/standard.js', 'js/bt/backends.js', 'js/bt/manager.js', 'js/bt/hid.js', 'js/bt/ui.js',
   'vendor/peerjs.min.js', 'vendor/qrcode-generator.js',
 ];
 self.addEventListener('install', (e) => {

@@ -3,11 +3,11 @@
   command = "node scripts/build-web.mjs"
   publish = "dist"
 
-# Kamera und Mikrofon nur für diese Seite erlauben; Service Worker immer frisch laden
+# Kamera und Bluetooth (Steuerung/Zubehör, Web Bluetooth) nur für diese Seite erlauben, kein Mikrofon; Service Worker immer frisch laden
 [[headers]]
   for = "/*"
   [headers.values]
-    Permissions-Policy = "camera=(self), microphone=()"
+    Permissions-Policy = "camera=(self), microphone=(), bluetooth=(self)"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
 
