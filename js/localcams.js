@@ -68,7 +68,7 @@ export class LocalCamSet {
    * @param {{get:Function, set:Function, remove?:Function}} o.store
    * @param {(slot:object, video:HTMLVideoElement) => object} o.makeNode erzeugt eine CameraNode für den Platz
    * @param {object} o.hooks Verbindung zur App:
-   *   camId(slot) · register(slot, node, info) · unregister(slot) · calibrate(node) → Promise<points|null>
+   *   camId(slot) · register(slot, node, info) · unregister(slot) · calibrate(node) → Promise<{points, lens}|null>
    *   loadCalib(key) · saveCalib(key, rec) · removeCalib(key) · mainTrack() → laufende Spur der Hauptkamera
    *   mainDeviceId() · drawOverlay(canvas, video, node) · color(camId) · toast(msg, ms) · settings() → {sensitivity, resolution}
    * @param {MediaDevices} [o.mediaDevices]
@@ -218,7 +218,7 @@ export class LocalCamSet {
       const same = this.devices.filter((x) => x.label === s.label);
       s.labelIdx = Math.max(0, same.findIndex((x) => x.deviceId === s.deviceId));
       const calib = this.h.loadCalib(this.calibKey(s));
-      r.node.setCalibration(calib?.points || null, calib?.ref || null);
+      r.node.setCalibration(calib?.points || null, calib?.ref || null, calib?.lens || null);
       r.state = 'running';
       this.persist();
       this.h.register(s, r.node, { name: s.name, calibrated: !!calib });
@@ -349,10 +349,10 @@ export class LocalCamSet {
   async calibrate(id) {
     const s = this.slot(id), r = this.run(id);
     if (!s || r.state !== 'running') return;
-    const pts = await this.h.calibrate(r.node);
-    if (!pts) return;
-    this.h.saveCalib(this.calibKey(s), { points: pts });
-    r.node.setCalibration(pts);
+    const res = await this.h.calibrate(r.node);
+    if (!res?.points) return;
+    this.h.saveCalib(this.calibKey(s), { points: res.points, lens: res.lens || null });
+    r.node.setCalibration(res.points, null, res.lens || null);
     this.h.register(s, r.node, { calibrated: true, moved: false });
     this.h.toast(`${s.name}: Kalibrierung gespeichert`);
     this.render();

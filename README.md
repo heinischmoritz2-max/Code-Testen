@@ -192,6 +192,8 @@ hochladen. Es gibt keinen Build-Schritt.
    Die App sucht die Kanten der Doppel-/Triple-Ringe und Segmentgrenzen (bis zu 800 Stellen) und richtet
    die Kalibrierung daran aus (≈ 0,5 Bildpunkte genau; passiert beim Speichern auch automatisch).
    Übernommen wird das nur, wenn die Kanten sauber passen und kein Punkt mehr als 4 mm wandert.
+   **Weitwinkel/Fischauge** (z. B. günstige Actioncams): Der Feinabgleich misst die Verzeichnung an den
+   Ringen selbst und rechnet sie heraus („Fischauge-Korrektur“) – siehe [docs/USB-KAMERAS.md](docs/USB-KAMERAS.md).
 3. **iPhone:** Den QR-Code auf dem iPad mit der iPhone-Kamera scannen (oder App öffnen →
    *Zusatzkamera* → Code eintippen). Die Kamera startet automatisch → ebenfalls *Kalibrieren*.
 4. Scheibe leeren, ggf. *Referenz neu* tippen – fertig. Oben rechts zeigt z. B. `📷 2/2` (kalibrierte /

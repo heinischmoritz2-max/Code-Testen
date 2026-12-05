@@ -41,6 +41,10 @@ node test/e2e/bluetooth-ui.cjs /tmp/dartcam-e2e
 
 # Mehrere Kameras an einem Gerät (USB-Hub nachgebaut + drei getrennte Chromium-Testkameras; ohne Server)
 node test/e2e/usb-hub.cjs /tmp/dartcam-e2e
+
+# Actioncam mit 150°-Fischauge: Feinabgleich misst die Verzeichnung, Erkennung mit/ohne Korrektur (ohne Server)
+node test/e2e/gen-video-normal.cjs /tmp/dartcam-e2e/board-fisch.y4m fisch
+node test/e2e/fischauge.cjs /tmp/dartcam-e2e
 ```
 
 Erwartet:

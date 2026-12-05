@@ -5,8 +5,8 @@
 //   2. fein in voller Kameraauflösung (bis 4K), nur im Ausschnitt um die Scheibe und nur bei einem neuen Dart
 
 import { DartDetector, toGray, boxBlur, refineTip } from './detector.js';
-import { computeHomography, applyHomography, invertHomography } from './homography.js';
-import { CALIBRATION_TARGETS } from './board.js';
+import { applyHomography } from './homography.js';
+import { makeMapping, hasLens } from './lens.js';
 
 const ANALYSIS_WIDTH = 320;
 const FULL_MAX_WIDTH = 3840;   // Feinstufe bis 4K – gelesen wird nur der Ausschnitt um die Scheibe
@@ -47,6 +47,8 @@ export class CameraNode {
     this.calibration = null; // 4 Punkte, normiert (0..1)
     this.H = null;
     this.Hinv = null;
+    this.map = null; // Bild ↔ Scheibe (mit Fischauge-Korrektur, js/lens.js)
+    this.lens = null;
     this.detector = null;
     this.canvas = document.createElement('canvas');
     this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
@@ -191,15 +193,18 @@ export class CameraNode {
    * @param {{x:number,y:number}[]|null} points normierte Bildpunkte für 20, 6, 3, 11
    * @param {{w:number,h:number,data:string}|null} refImage gespeichertes Bild der leeren Scheibe
    *        aus der Kalibrierung; fehlt es, wird das nächste ruhige Bild aufgenommen.
+   * @param {object|null} lens Verzeichnung (Weitwinkel/Fischauge, js/lens.js) oder null
    */
-  setCalibration(points, refImage = null) {
+  setCalibration(points, refImage = null, lens = null) {
     this.calibration = points;
     this.moved = false;
+    this.lens = points && hasLens(lens) ? lens : null;
     if (points) {
-      this.H = computeHomography(points, CALIBRATION_TARGETS);
-      this.Hinv = invertHomography(this.H);
+      this.map = makeMapping(points, this.lens);
+      this.H = this.map.H;
+      this.Hinv = this.map.Hinv;
     } else {
-      this.H = this.Hinv = null;
+      this.map = this.H = this.Hinv = null;
     }
     this.updateRoi();
     this.pendingCalibRef = points ? (refImage || true) : null;
@@ -229,7 +234,7 @@ export class CameraNode {
     const mask = new Uint8Array(this.aw * this.ah);
     for (let y = 0; y < this.ah; y++) {
       for (let x = 0; x < this.aw; x++) {
-        const p = applyHomography(this.H, { x: (x + 0.5) / this.aw, y: (y + 0.5) / this.ah });
+        const p = this.map.toBoard({ x: (x + 0.5) / this.aw, y: (y + 0.5) / this.ah });
         if (Number.isFinite(p.x) && Math.hypot(p.x, p.y) < MASK_RADIUS_MM) mask[y * this.aw + x] = 1;
       }
     }
@@ -249,8 +254,8 @@ export class CameraNode {
     this.fullRef = null;
     if (!this.fw) { this.roi = null; return; }
     let roi = null;
-    if (this.Hinv) {
-      roi = roiFor(this.Hinv, this.fw, this.fh, MASK_RADIUS_MM);
+    if (this.map) {
+      roi = roiFor(this.map.toImage, this.fw, this.fh, MASK_RADIUS_MM);
     }
     // ohne Kalibrierung gibt es keine Feinstufe – dann das ganze Bild, aber höchstens Full HD breit
     if (!roi) { const w = Math.min(this.fw, 1920); roi = { x: 0, y: 0, w, h: Math.round((w * this.fh) / this.fw), scaled: w !== this.fw }; }
@@ -266,14 +271,14 @@ export class CameraNode {
 
   /** Projiziert Brettkoordinaten (mm) ins normierte Kamerabild – für Overlays. */
   boardToImage(p) {
-    return this.Hinv ? applyHomography(this.Hinv, p) : null;
+    return this.map ? this.map.toImage(p) : null;
   }
 
   /** Millimeter pro Pixel (volle Auflösung) an einem normierten Bildpunkt. */
   mmPerPixel(p) {
-    const a = applyHomography(this.H, p);
-    const bx = applyHomography(this.H, { x: p.x + 1 / this.fw, y: p.y });
-    const by = applyHomography(this.H, { x: p.x, y: p.y + 1 / this.fh });
+    const a = this.map.toBoard(p);
+    const bx = this.map.toBoard({ x: p.x + 1 / this.fw, y: p.y });
+    const by = this.map.toBoard({ x: p.x, y: p.y + 1 / this.fh });
     return (Math.hypot(bx.x - a.x, bx.y - a.y) + Math.hypot(by.x - a.x, by.y - a.y)) / 2;
   }
 
@@ -345,7 +350,7 @@ export class CameraNode {
     }
 
     if (ev.type === 'removal') {
-      const at = ev.at && this.H ? applyHomography(this.H, ev.at) : null;
+      const at = ev.at && this.map ? this.map.toBoard(ev.at) : null;
       this.onEvent({ type: 'removal', camId: this.camId, at });
       return;
     }
@@ -373,8 +378,8 @@ export class CameraNode {
         tipHidden = r.tipHidden;
       }
     }
-    const tip = applyHomography(this.H, tipN);
-    const tail = applyHomography(this.H, ev.tail);
+    const tip = this.map.toBoard(tipN);
+    const tail = this.map.toBoard(ev.tail);
     const mmPx = this.mmPerPixel(tipN);
     this.lastDart = { img: tipN, imgTail: ev.tail };
     this.onEvent({
@@ -399,14 +404,16 @@ export class CameraNode {
 }
 
 /**
- * Rechteck (Feinstufen-Pixel) um den Kreis mit radiusMm um das Bull, aus der Homographie Scheibe → Bild.
+ * Rechteck (Feinstufen-Pixel) um den Kreis mit radiusMm um das Bull, aus der Abbildung Scheibe → Bild
+ * (Homographie Hinv oder Funktion, z. B. mit Fischauge-Korrektur).
  * Mit 12 px Rand, auf das Bild begrenzt; null, wenn die Scheibe nicht sinnvoll im Bild liegt.
  */
-export function roiFor(Hinv, fw, fh, radiusMm) {
+export function roiFor(toImage, fw, fh, radiusMm) {
+  const proj = typeof toImage === 'function' ? toImage : (q) => applyHomography(toImage, q);
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (let k = 0; k < 72; k++) {
     const a = (k * Math.PI) / 36;
-    const p = applyHomography(Hinv, { x: Math.cos(a) * radiusMm, y: Math.sin(a) * radiusMm });
+    const p = proj({ x: Math.cos(a) * radiusMm, y: Math.sin(a) * radiusMm });
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
     x0 = Math.min(x0, p.x * fw); x1 = Math.max(x1, p.x * fw);
     y0 = Math.min(y0, p.y * fh); y1 = Math.max(y1, p.y * fh);

@@ -1,8 +1,9 @@
 // Kalibrierungs-Dialog: 4 Punkte auf dem Kamerabild auf die Doppelfelder 20, 6, 3 und 11 ziehen.
 
 import { CALIBRATION_TARGETS, RADII, SEGMENTS } from './board.js';
-import { computeHomography, applyHomography, invertHomography } from './homography.js';
+import { computeHomography } from './homography.js';
 import { checkCalibration, assessView } from './setupcheck.js';
+import { makeMapping, hasLens, lensText } from './lens.js';
 import { refineCalibration } from './calibrefine.js';
 import { toGray } from './detector.js';
 
@@ -14,18 +15,22 @@ const COLORS = ['#ff4757', '#2ed573', '#1e90ff', '#ffa502'];
 /**
  * @param {HTMLCanvasElement} snapshot Standbild der Kamera
  * @param {{x,y}[]|null} initial bisherige Kalibrierung
- * @returns {Promise<{x,y}[]|null>}
+ * @param {object|null} [initialLens] bisherige Verzeichnung (Weitwinkel/Fischauge, js/lens.js)
+ * @returns {Promise<{points:{x,y}[], lens:object|null}|null>}
  */
-export function calibrate(snapshot, initial) {
+export function calibrate(snapshot, initial, initialLens = null) {
   return new Promise((resolve) => {
     const pts = (initial || DEFAULT_POINTS).map((p) => ({ ...p }));
+    // Verzeichnung gilt nur für dasselbe Bildformat
+    let lens = hasLens(initialLens) && Math.abs(initialLens.aspect - snapshot.width / snapshot.height) < 0.01 ? { ...initialLens } : null;
     const overlay = document.createElement('div');
     overlay.className = 'calib-overlay';
     overlay.innerHTML = `
       <div class="calib-head">
         <strong>Kamera kalibrieren</strong>
         <span>Ziehe jeden farbigen Punkt genau auf die Mitte des jeweiligen <b>Doppelfelds</b>.
-        Danach „Feinabgleich“: Die App richtet die Ringe automatisch an den Kanten der Scheibe aus.</span>
+        Danach „Feinabgleich“: Die App richtet die Ringe automatisch an den Kanten der Scheibe aus.
+        Weitwinkel/Actioncam: Die Ringe passen erst nach dem Feinabgleich – er misst das Fischauge selbst.</span>
         <span class="calib-check" aria-live="polite"></span>
         <span class="calib-refine" aria-live="polite"></span>
       </div>
@@ -62,10 +67,10 @@ export function calibrate(snapshot, initial) {
     const render = () => {
       const W = canvas.width, H = canvas.height;
       ctx.drawImage(snapshot, 0, 0, W, H);
-      let Hinv = null;
-      try { Hinv = invertHomography(computeHomography(pts, CALIBRATION_TARGETS)); } catch { /* degeneriert */ }
-      if (Hinv) {
-        const proj = (x, y) => { const p = applyHomography(Hinv, { x, y }); return [p.x * W, p.y * H]; };
+      let map = null;
+      try { map = makeMapping(pts, lens); } catch { /* degeneriert */ }
+      if (map) {
+        const proj = (x, y) => { const p = map.toImage({ x, y }); return [p.x * W, p.y * H]; };
         ctx.lineWidth = Math.max(1, W / 500);
         ctx.strokeStyle = 'rgba(0,255,255,0.85)';
         for (const r of [RADII.doubleOut, RADII.doubleIn, RADII.tripleOut, RADII.tripleIn, RADII.outerBull]) {
@@ -80,9 +85,12 @@ export function calibrate(snapshot, initial) {
         ctx.beginPath();
         for (let i = 0; i < 20; i++) {
           const rad = ((i * 18 + 9) * Math.PI) / 180;
-          const [x0, y0] = proj(Math.sin(rad) * RADII.outerBull, -Math.cos(rad) * RADII.outerBull);
-          const [x1, y1] = proj(Math.sin(rad) * RADII.doubleOut, -Math.cos(rad) * RADII.doubleOut);
-          ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+          // in Stücken – mit Fischauge-Korrektur sind die Drähte im Bild gebogen
+          for (let k = 0; k <= 12; k++) {
+            const r = RADII.outerBull + ((RADII.doubleOut - RADII.outerBull) * k) / 12;
+            const [x, y] = proj(Math.sin(rad) * r, -Math.cos(rad) * r);
+            k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+          }
         }
         ctx.stroke();
         ctx.fillStyle = 'rgba(0,255,255,0.95)';
@@ -116,7 +124,7 @@ export function calibrate(snapshot, initial) {
     const showCheck = () => {
       const c = checkCalibration(pts);
       if (!c.ok) { checkEl.textContent = `⚠️ ${c.problems.join(' · ')}`; checkEl.className = 'calib-check bad'; return; }
-      const v = assessView(pts, { w: snapshot.width, h: snapshot.height });
+      const v = assessView(pts, { w: snapshot.width, h: snapshot.height }, lens);
       if (!v) { checkEl.textContent = ''; return; }
       checkEl.textContent = `${v.rating === 'gut' ? '✓' : '⚠️'} ${v.text}${v.notes.length ? ` – ${v.notes.join('; ')}` : ''}`;
       checkEl.className = `calib-check ${v.rating === 'gut' ? 'good' : v.rating === 'ok' ? 'warn' : 'bad'}`;
@@ -190,11 +198,12 @@ export function calibrate(snapshot, initial) {
           const data = c.getContext('2d').getImageData(0, 0, snapshot.width, snapshot.height).data;
           gray = toGray(data, snapshot.width, snapshot.height);
         }
-        const r = refineCalibration(gray, snapshot.width, snapshot.height, pts);
+        const r = refineCalibration(gray, snapshot.width, snapshot.height, pts, { lens });
         if (r.ok) {
           r.points.forEach((p, i) => { pts[i].x = p.x; pts[i].y = p.y; });
+          lens = r.lens;
           refined = true;
-          refineEl.textContent = `✓ Feinabgleich: ${r.used} Kanten, Abweichung ${r.residualPx.toLocaleString('de-DE')} px, Punkte um bis zu ${r.shiftPx.toLocaleString('de-DE')} px korrigiert`;
+          refineEl.textContent = `✓ Feinabgleich: ${r.used} Kanten, Abweichung ${r.residualPx.toLocaleString('de-DE')} px, Punkte um bis zu ${r.shiftPx.toLocaleString('de-DE')} px korrigiert${lens ? ` · ${lensText(lens)} – Ringe und Drähte werden entzerrt` : ''}`;
           refineEl.className = 'calib-refine good';
         } else {
           refineEl.textContent = `Feinabgleich nicht möglich: ${r.reason}. Die Punkte von Hand bleiben.`;
@@ -223,7 +232,7 @@ export function calibrate(snapshot, initial) {
         if (!c.ok && !confirm(`${c.problems.join('\n')}\n\nTrotzdem speichern?`)) return;
         // noch nicht fein abgeglichen → jetzt automatisch (bei Fehlschlag bleiben die Punkte von Hand)
         if (!refined && c.ok) runRefine(false);
-        try { computeHomography(pts, CALIBRATION_TARGETS); close(pts.map((p) => ({ x: +p.x.toFixed(5), y: +p.y.toFixed(5) }))); }
+        try { computeHomography(pts, CALIBRATION_TARGETS); close({ points: pts.map((p) => ({ x: +p.x.toFixed(5), y: +p.y.toFixed(5) })), lens }); }
         catch { alert('Die Punkte liegen ungünstig – bitte neu setzen.'); }
       }
       if (act === 'rotate') { pts.push(pts.shift()); refined = false; render(); }

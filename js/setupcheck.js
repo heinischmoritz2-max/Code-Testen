@@ -7,7 +7,8 @@
 //    größte/kleinste Millimeter pro Pixel in der Bildmitte der Scheibe ergibt die Neigung.
 // Die Richtwerte stammen aus dem Kamera-Simulator (sim/kamera-simulator.mjs, docs/KAMERA-PLATZIERUNG.md).
 
-import { computeHomography, applyHomography, invertHomography } from './homography.js';
+import { computeHomography } from './homography.js';
+import { makeMapping } from './lens.js';
 import { CALIBRATION_TARGETS, RADII } from './board.js';
 
 /** Richtwerte (siehe docs/KAMERA-PLATZIERUNG.md) */
@@ -56,19 +57,20 @@ export function checkCalibration(points) {
  * Blickwinkel und Auflösung aus der Kalibrierung.
  * @param {{x,y}[]} points Kalibrierpunkte (normiert)
  * @param {{w:number,h:number}} size Videogröße in Pixeln (volle Auflösung, max. 1920 breit wie die Feinstufe)
+ * @param {object|null} [lens] Verzeichnung (Weitwinkel/Fischauge), siehe js/lens.js
  * @returns {{tiltDeg:number, pxPerMm:number, pxPerMmBest:number, inFrame:boolean, rating:'gut'|'ok'|'schlecht', notes:string[], text:string}|null}
  */
-export function assessView(points, size = { w: 1920, h: 1080 }) {
-  let H, Hinv;
-  try { H = computeHomography(points, CALIBRATION_TARGETS); Hinv = invertHomography(H); } catch { return null; }
+export function assessView(points, size = { w: 1920, h: 1080 }, lens = null) {
+  let m;
+  try { m = makeMapping(points, lens); } catch { return null; }
   const w = Math.min(size.w || 1920, 1920);
   const h = (size.h || 1080) * (w / (size.w || 1920));
-  const c = applyHomography(Hinv, { x: 0, y: 0 }); // Bull im Bild
-  const b0 = applyHomography(H, c);
+  const c = m.toImage({ x: 0, y: 0 }); // Bull im Bild
+  const b0 = m.toBoard(c);
   let maxMm = 0, minMm = Infinity;
   for (let a = 0; a < 180; a += 7.5) {
     const r = (a * Math.PI) / 180;
-    const b = applyHomography(H, { x: c.x + Math.cos(r) / w, y: c.y + Math.sin(r) / h });
+    const b = m.toBoard({ x: c.x + Math.cos(r) / w, y: c.y + Math.sin(r) / h });
     const d = Math.hypot(b.x - b0.x, b.y - b0.y);
     maxMm = Math.max(maxMm, d); minMm = Math.min(minMm, d);
   }
@@ -78,7 +80,7 @@ export function assessView(points, size = { w: 1920, h: 1080 }) {
   let inFrame = true;
   for (let k = 0; k < 36; k++) {
     const a = (k * Math.PI) / 18;
-    const p = applyHomography(Hinv, { x: Math.cos(a) * RADII.doubleOut, y: Math.sin(a) * RADII.doubleOut });
+    const p = m.toImage({ x: Math.cos(a) * RADII.doubleOut, y: Math.sin(a) * RADII.doubleOut });
     if (!(p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)) { inFrame = false; break; }
   }
   const L = VIEW_LIMITS;

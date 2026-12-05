@@ -97,7 +97,7 @@ function setup({ devices, single = false, saved = null, mainTrack = null } = {})
     camId: (s) => `dev-usb-${s.id}`,
     register: (s, node, info) => cams.set(`dev-usb-${s.id}`, { ...(cams.get(`dev-usb-${s.id}`) || {}), node, name: s.name, ...info }),
     unregister: (s) => cams.delete(`dev-usb-${s.id}`),
-    calibrate: async () => [[1, 2], [3, 4], [5, 6], [7, 8]],
+    calibrate: async () => ({ points: [[1, 2], [3, 4], [5, 6], [7, 8]], lens: null }),
     loadCalib: (k) => store.get(`calib.${k}`, null),
     saveCalib: (k, v) => store.set(`calib.${k}`, v),
     removeCalib: (k) => store.remove(`calib.${k}`),

@@ -1,4 +1,7 @@
-// Erzeugt ein Y4M-Testvideo: Scheibe, 3 Darts (T20, D16, Bull-nah S25), Hand, leere Scheibe
+// Erzeugt ein Y4M-Testvideo: Scheibe, 3 Darts (T20, D12, 25), Hand, leere Scheibe
+// Aufruf: node gen-video-normal.cjs ziel.y4m [einzeln|fisch]
+//   einzeln – Darts einzeln ziehen (kleine Hand)
+//   fisch   – Bild wie von einer günstigen Actioncam: 150°-Fischauge über die Bilddiagonale (äquidistant)
 const { chromium } = require('playwright');
 const fs = require('fs');
 const W = 640, H = 480, FPS = 15;
@@ -6,7 +9,8 @@ const W = 640, H = 480, FPS = 15;
   const b = await chromium.launch(); const p = await b.newPage();
   await p.setContent('<canvas id=c width=640 height=480></canvas>');
   const single = process.argv[3] === 'einzeln'; // Darts einzeln ziehen (kleine Hand, keine große Verdeckung)
-  const frames = await p.evaluate(({ W, H, FPS, single }) => {
+  const fish = process.argv[3] === 'fisch';
+  const frames = await p.evaluate(({ W, H, FPS, single, fish }) => {
     const c = document.getElementById('c'); const ctx = c.getContext('2d');
     const S = 1.2, SY = 0.8, CX = 320, CY = 240;
     const SEG = [20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
@@ -34,7 +38,32 @@ const W = 640, H = 480, FPS = 15;
     }
     const darts = [[0,-103,50,-70],[-87,-140,-60,-50],[3,9,55,-60]]; // T20, D16-Bereich, 25
     const out = [];
-    const grab = () => { const d = ctx.getImageData(0,0,W,H).data; const o = new Uint8Array(W*H*3/2); const U0=W*H, V0=W*H*5/4;
+    // Fischauge: für jeden Bildpunkt der Kamera die Stelle im geraden Bild (Tabelle einmal berechnen)
+    let fishMap = null;
+    if (fish) {
+      const A = W / H, S = 0.5 * Math.hypot(A, 1), TM = 75 * Math.PI / 180;
+      fishMap = new Float32Array(W * H * 2);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const X = ((x + 0.5) / W - 0.5) * A, Y = (y + 0.5) / H - 0.5, rd = Math.hypot(X, Y) / S;
+        const k = rd < 1e-9 ? 1 : Math.tan(rd * TM) / TM / rd;
+        fishMap[(y * W + x) * 2] = ((X * k) / A + 0.5) * W - 0.5; fishMap[(y * W + x) * 2 + 1] = (Y * k + 0.5) * H - 0.5;
+      }
+    }
+    const warp = (src) => {
+      const o = new Uint8ClampedArray(W * H * 4);
+      for (let i = 0; i < W * H; i++) {
+        const sx = fishMap[i * 2], sy = fishMap[i * 2 + 1];
+        const x0 = Math.floor(sx), y0 = Math.floor(sy), fx = sx - x0, fy = sy - y0;
+        if (x0 < 0 || y0 < 0 || x0 >= W - 1 || y0 >= H - 1) { o[i * 4 + 3] = 255; continue; }
+        for (let c = 0; c < 3; c++) {
+          const a = src[(y0 * W + x0) * 4 + c], b = src[(y0 * W + x0 + 1) * 4 + c], cc = src[((y0 + 1) * W + x0) * 4 + c], d = src[((y0 + 1) * W + x0 + 1) * 4 + c];
+          o[i * 4 + c] = a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + cc * (1 - fx) * fy + d * fx * fy;
+        }
+        o[i * 4 + 3] = 255;
+      }
+      return o;
+    };
+    const grab = () => { let d = ctx.getImageData(0,0,W,H).data; if (fish) d = warp(d); const o = new Uint8Array(W*H*3/2); const U0=W*H, V0=W*H*5/4;
       for (let y=0;y<H;y++) for (let x=0;x<W;x++){ const i=(y*W+x)*4; const r=d[i],g=d[i+1],bb=d[i+2];
         o[y*W+x]=0.299*r+0.587*g+0.114*bb;
         if(!(x%2)&&!(y%2)){const j=(y/2)*(W/2)+x/2; o[U0+j]=128-0.1687*r-0.3313*g+0.5*bb; o[V0+j]=128+0.5*r-0.4187*g-0.0813*bb;}}
@@ -56,7 +85,7 @@ const W = 640, H = 480, FPS = 15;
     }
     for (let n = 0; n < 40; n++) { sceneSet([]); grab(); }
     return out;
-  }, { W, H, FPS, single });
+  }, { W, H, FPS, single, fish });
   const fd = fs.openSync(process.argv[2], 'w');
   fs.writeSync(fd, `YUV4MPEG2 W${W} H${H} F${FPS}:1 Ip A1:1 C420jpeg\n`);
   for (const f of frames) { fs.writeSync(fd, 'FRAME\n'); fs.writeSync(fd, Buffer.from(f, 'base64')); }

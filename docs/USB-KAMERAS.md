@@ -54,8 +54,41 @@ USB-Kameras.
 * **Autofokus:** Webcams wie die C920 stellen gern auf den Dart scharf und verschieben dadurch das Bild
   minimal. Nach dem Kalibrieren bei leerer Scheibe **„Fokus sperren“** tippen. Ob das klappt, hängt von
   Kamera und Browser ab; die App meldet, was gesperrt wurde.
-* **Actioncams:** nur im Webcam-Modus (USB) oder über einen HDMI-Capture-Stick – „Linear“/ohne Fischauge
-  einstellen. Bluetooth überträgt kein Videobild (siehe [BLUETOOTH.md](BLUETOOTH.md)).
+* **Actioncams:** nur im Webcam-Modus (USB, oft „PC Camera“/„PCCAM“) oder über einen HDMI-Capture-Stick.
+  WLAN der Kamera und Bluetooth liefern kein Bild für den Browser (siehe [BLUETOOTH.md](BLUETOOTH.md)).
+  Im Webcam-Modus liefern günstige Actioncams oft weniger als die aufgedruckte Auflösung (720p oder
+  640×480) – die Kameraliste zeigt die echte Auflösung.
+
+## Weitwinkel/Fischauge (günstige Actioncams)
+
+Ein Fischauge biegt die Scheibe: Ringe und Drähte sind im Bild gekrümmt. Ohne Korrektur liegen die Treffer
+dann mehrere Millimeter daneben. **Der Feinabgleich beim Kalibrieren misst das Fischauge selbst** – an den
+Kanten von Doppel-, Triple- und Bull-Ringen und den Drähten – und rechnet es danach überall heraus
+(Erkennung, Feinstufe, Ringe im Live-Bild, Aufstellungs-Check). Angaben zur Kamera braucht es nicht.
+
+So geht's: Kamera kalibrieren → die vier Punkte auf die Doppelfelder 20, 6, 3, 11 setzen (die Ringe
+passen dabei noch nicht, das ist normal) → **Feinabgleich**. Erkennt die App ein Fischauge, steht dort
+„Fischauge-Korrektur (stark/mittel/leicht)“ und die Ringe liegen danach auf der gebogenen Scheibe. Die
+Korrektur wird mit der Kalibrierung gespeichert (je Kamera) und in der Kameraliste angezeigt.
+
+* Übernommen wird die Korrektur nur, wenn sie die Kanten deutlich besser trifft als ohne – bei geraden
+  Objektiven bleibt alles wie bisher.
+* Modell: Divisionsmodell mit zwei Werten um die Bildmitte (`js/lens.js`). Bildet ein echtes 150°-Fischauge
+  im Bereich der Scheibe auf Bruchteile eines Pixels nach. Bei extremen Objektiven (deutlich über 160°)
+  oder schief eingebauter Linse kann es an Grenzen kommen – dann meldet der Feinabgleich „Kanten passen
+  nicht sauber zusammen“.
+* Scheibe möglichst groß und mittig ins Bild – am Bildrand ist ein Fischauge am ungenauesten und die
+  Auflösung pro Millimeter am kleinsten.
+
+| Test | Ergebnis |
+|---|---|
+| Synthetisches Bild, echtes 150°-Fischauge (Unit `test/lens.test.js`) | Verzeichnung gemessen (k1 −0,56, k2 −0,10), Ringe < 1 px genau, Treffer < 0,8 mm; ohne Korrektur > 6 px daneben |
+| Gerades Objektiv | keine Korrektur erfunden |
+| Browser, Actioncam-Video 640×480 mit 150°-Fischauge (`test/e2e/fischauge.cjs`) | Fischauge erkannt (k1 −0,55, k2 −0,11), Darts 0,2 / 0,7 / 1,6 mm neben der wahren Stelle, wahrscheinlichste Wertung T20, D12, 25. Ohne Korrektur: 4,5 / 2,8 / 2,4 mm, S20 statt T20 vermutet, Bull unsicher |
+| Echte Actioncam | **offen** |
+
+Bei 640×480 bleiben Darts nahe an einem Draht trotzdem oft „unsicher“ (≈ 1 px/mm) – das ist die
+Auflösung, nicht das Objektiv. Mehr Kameras oder eine höhere Auflösung helfen dagegen.
 * **Leistung:** Jede Kamera hat ihre eigene Erkennung. Auf dem Desktop liefen 3 × 4K gleichzeitig; wie
   viele ein iPad flüssig schafft, ist nicht gemessen. Die Kameraliste zeigt je Kamera die Bilder pro Sekunde.
 * Höchstens 6 weitere Kameras.

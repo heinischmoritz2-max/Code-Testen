@@ -1,7 +1,6 @@
 // DartKamm – App-Steuerung (Hauptgerät, Zusatzkamera, Online, Schnittstelle)
 
-import { scoreAt, seg, parseSegment, centerOf, CALIBRATION_TARGETS } from './board.js';
-import { computeHomography, invertHomography, applyHomography } from './homography.js';
+import { scoreAt, seg, parseSegment, centerOf } from './board.js';
 import { newId, isPossibleTotal } from './game.js';
 import { createGame, gameFromJSON, ATC_HIT_LABEL } from './atc.js';
 import { CRICKET_NUMBERS } from './cricket.js';
@@ -25,6 +24,7 @@ import { BullOff } from './bulloff.js';
 import { PlayerStore } from './players.js';
 import { liveAverages, threeDartAvg, dartsNeeded, fmtAvg, speakAvg } from './average.js';
 import { assessView } from './setupcheck.js';
+import { makeMapping, lensText } from './lens.js';
 import { placementFor, placementSvg } from './placement.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -287,7 +287,7 @@ const master = {
           this.render();
         },
         unregister: (s) => { if (this.cams.delete(camId(s))) { this.updateStreams(); this.render(); } },
-        calibrate: (node) => calibrate(node.snapshot(), node.calibration),
+        calibrate: (node) => calibrate(node.snapshot(), node.calibration, node.lens),
         loadCalib: (k) => loadCalib(calibKey(k)),
         saveCalib: (k, rec) => store.set(calibKey(k), rec),
         removeCalib: (k) => store.remove(calibKey(k)),
@@ -1705,22 +1705,26 @@ const master = {
     const node = c.node || (c.local ? this.localCam : null);
     const points = node ? node.calibration : c.calibPoints;
     const size = node ? { w: node.vw, h: node.vh } : c.size;
+    const lens = node ? node.lens : c.calibLens;
     if (!points) return '';
-    const key = JSON.stringify([points, size]);
-    if (c.viewKey !== key) { c.viewKey = key; c.view = assessView(points, size?.w ? size : undefined); }
+    const key = JSON.stringify([points, size, lens]);
+    if (c.viewKey !== key) { c.viewKey = key; c.view = assessView(points, size?.w ? size : undefined, lens); }
     const v = c.view;
     if (!v) return '';
-    return `<br><small class="view view-${v.rating}">${v.rating === 'gut' ? '✓' : '⚠️'} ${escapeHtml(v.text)}${v.notes.length ? ` – ${escapeHtml(v.notes.join('; '))}` : ''}</small>`;
+    const lt = lensText(lens);
+    return `<br><small class="view view-${v.rating}">${v.rating === 'gut' ? '✓' : '⚠️'} ${escapeHtml(v.text)}${lt ? ` · ${escapeHtml(lt)}` : ''}${v.notes.length ? ` – ${escapeHtml(v.notes.join('; '))}` : ''}</small>`;
   },
 
   /** Kalibrierung einer Zusatzkamera übernehmen (nur für die Anzeige der Ringe im Live-Bild). */
-  setRemoteCalib(camId, points) {
+  setRemoteCalib(camId, points, lens = null) {
     const c = this.cams.get(camId);
     if (!c) return;
     c.calibPoints = points || null;
+    c.calibLens = lens || null;
     try {
-      c.Hinv = points ? invertHomography(computeHomography(points, CALIBRATION_TARGETS)) : null;
-    } catch { c.Hinv = null; }
+      c.map = points ? makeMapping(points, lens) : null;
+    } catch { c.map = null; }
+    c.Hinv = c.map?.Hinv || null;
   },
 
   /** Kacheln mit dem Live-Bild jeder Zusatzkamera (Video bleibt erhalten, nur Texte werden aktualisiert). */
@@ -1757,7 +1761,7 @@ const master = {
     for (const [id, tile] of this.remoteTiles) {
       const c = this.cams.get(id);
       if (!c || !tile.stream) continue;
-      const camLike = { Hinv: c.Hinv, boardToImage: (p) => applyHomography(c.Hinv, p), lastDart: c.lastDart };
+      const camLike = { Hinv: c.Hinv, boardToImage: (p) => c.map.toImage(p), lastDart: c.lastDart };
       drawOverlay(tile.canvas, tile.video, camLike);
     }
   },
@@ -2137,7 +2141,7 @@ const master = {
       if (this.localCam.usedFallback) { sel = ''; $('#local-cam-select').value = ''; store.set('localCamId', ''); toast('Gespeicherte Kamera nicht gefunden – Standardkamera wird benutzt', 4000); }
       this.localCam.setSensitivity(settings.sensitivity);
       const calib = loadCalib(calibKey(sel || 'local'));
-      this.localCam.setCalibration(calib?.points || null, calib?.ref || null);
+      this.localCam.setCalibration(calib?.points || null, calib?.ref || null, calib?.lens || null);
       this.cams.set(this.localCam.camId, { name: `${deviceLabel()} (dieses Gerät)`, calibrated: !!calib, local: true, moved: false, node: this.localCam });
       $('#btn-local-cam').textContent = 'Kamera stoppen';
       $('#btn-local-calib').disabled = false;
@@ -2177,10 +2181,10 @@ const master = {
     const cam = this.localCam;
     if (!cam?.running) return;
     const sel = $('#local-cam-select').value || 'local';
-    const pts = await calibrate(cam.snapshot(), cam.calibration);
-    if (!pts) return;
-    store.set(calibKey(sel), { points: pts }); // Bild der leeren Scheibe folgt mit dem nächsten ruhigen Bild
-    cam.setCalibration(pts);
+    const res = await calibrate(cam.snapshot(), cam.calibration, cam.lens);
+    if (!res) return;
+    store.set(calibKey(sel), { points: res.points, lens: res.lens }); // Bild der leeren Scheibe folgt mit dem nächsten ruhigen Bild
+    cam.setCalibration(res.points, null, res.lens);
     Object.assign(this.cams.get(cam.camId), { calibrated: true, moved: false });
     toast('Kalibrierung gespeichert');
     this.render();
@@ -2204,7 +2208,7 @@ const master = {
       let name = prev.name?.startsWith(base) && !taken.has(prev.name) ? prev.name : base;
       for (let k = 2; taken.has(name); k++) name = `${base} ${k}`;
       this.cams.set(camId, { ...prev, name, calibrated: info.calibrated, local: false, moved: info.calibrated ? !!info.moved : false, size: info.size || prev.size || null });
-      this.setRemoteCalib(camId, info.calib);
+      this.setRemoteCalib(camId, info.calib, info.lens);
       if (!known) toast(`Kamera „${name}“ verbunden`);
       if (!known && this.lostCams.delete(camId)) this.api.send('connection_restored', { component: 'camera', camera: { id: camId, name } });
       this.hub.send(camId, { t: 'ping', a: Date.now() });
@@ -2448,7 +2452,7 @@ const camView = {
     if (!code) return toast('Code vom Hauptgerät eingeben');
     store.set('camJoinCode', code);
     this.link?.close();
-    this.link = new CameraLink(settings, { camId: this.cam.camId, name: deviceLabel(), calibrated: !!this.cam.H, calib: this.cam.calibration, size: this.cam.vw ? { w: this.cam.vw, h: this.cam.vh } : null });
+    this.link = new CameraLink(settings, { camId: this.cam.camId, name: deviceLabel(), calibrated: !!this.cam.H, calib: this.cam.calibration, lens: this.cam.lens, size: this.cam.vw ? { w: this.cam.vw, h: this.cam.vh } : null });
     this.link.on('status', (text, ok) => { $('#cam-conn').textContent = text; $('#cam-conn').classList.toggle('ok', ok); });
     this.link.on('message', (msg) => {
       if (msg.t === 'cmd' && msg.cmd === 'reset') this.cam.resetReference();
@@ -2480,12 +2484,12 @@ const camView = {
       this.cam.setSensitivity(Number($('#cam-sens').value));
       $('#cam-res-info').textContent = `Kamerabild: ${resLabel(this.cam.resolutionText)}${this.cam.resolution === '4k' && this.cam.vw < 3000 ? ' – mehr gibt dieses Gerät im Browser nicht her' : ''}`;
       const calib = loadCalib(calibKey('cam-' + (sel || 'default')));
-      this.cam.setCalibration(calib?.points || null, calib?.ref || null);
+      this.cam.setCalibration(calib?.points || null, calib?.ref || null, calib?.lens || null);
       $('#btn-cam-start').textContent = 'Kamera stoppen';
       $('#btn-cam-calib').disabled = false;
       $('#cam-hint').hidden = true;
       keepAwake(true);
-      this.link?.updateInfo({ calibrated: !!calib, calib: calib?.points || null, size: { w: this.cam.vw, h: this.cam.vh } });
+      this.link?.updateInfo({ calibrated: !!calib, calib: calib?.points || null, lens: this.cam.lens, size: { w: this.cam.vw, h: this.cam.vh } });
       this.link?.setPreviewStream(this.cam.stream); // Live-Bild fürs iPad
       fillCameraSelect($('#cam-select'), sel);
       if (!calib && !this.cam.usedFallback) toast('Bitte jetzt kalibrieren');
@@ -2509,11 +2513,11 @@ const camView = {
   },
 
   async calibrate() {
-    const pts = await calibrate(this.cam.snapshot(), this.cam.calibration);
-    if (!pts) return;
-    store.set(calibKey('cam-' + ($('#cam-select').value || 'default')), { points: pts });
-    this.cam.setCalibration(pts);
-    this.link?.updateInfo({ calibrated: true, moved: false, calib: pts, size: { w: this.cam.vw, h: this.cam.vh } });
+    const res = await calibrate(this.cam.snapshot(), this.cam.calibration, this.cam.lens);
+    if (!res) return;
+    store.set(calibKey('cam-' + ($('#cam-select').value || 'default')), { points: res.points, lens: res.lens });
+    this.cam.setCalibration(res.points, null, res.lens);
+    this.link?.updateInfo({ calibrated: true, moved: false, calib: res.points, lens: res.lens, size: { w: this.cam.vw, h: this.cam.vh } });
     toast('Kalibrierung gespeichert');
   },
 
