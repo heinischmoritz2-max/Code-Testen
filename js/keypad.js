@@ -1,0 +1,81 @@
+// Tastenfeld für die Eingabe einzelner Darts (fest im Spielbildschirm).
+// Double/Triple gelten für den nächsten Dart und springen danach auf Single zurück.
+import { seg } from './board.js';
+
+/**
+ * Taste + Multiplikator → Feld.
+ * '25' = Single-Bull (mit Double gedrückt: Bull 50), 'B' = Bull 50, '0' = daneben.
+ * @returns {{segment: object}|{error: string}}
+ */
+export function padSegment(key, mult = 1) {
+  if (key === '0') return { segment: seg(0, 0) };
+  if (key === 'B') return mult === 3 ? { error: 'Triple-Bull gibt es nicht' } : { segment: seg(25, 2) };
+  if (key === '25') {
+    if (mult === 3) return { error: 'Triple-Bull gibt es nicht' };
+    return { segment: seg(25, mult === 2 ? 2 : 1) };
+  }
+  const n = Number(key);
+  if (!Number.isInteger(n) || n < 1 || n > 20) return { error: 'Unbekannte Taste' };
+  return { segment: seg(n, mult === 2 || mult === 3 ? mult : 1) };
+}
+
+export class DartPad {
+  /**
+   * @param {HTMLElement} root
+   * @param {{onDart:(segment)=>void, onError?:(msg:string)=>void, canEnter?:()=>string|null}} opts
+   *   canEnter gibt einen Hinweistext zurück, wenn gerade nichts eingetragen werden darf.
+   */
+  constructor(root, { onDart, onError, canEnter } = {}) {
+    this.root = root;
+    this.onDart = onDart;
+    this.onError = onError || (() => {});
+    this.canEnter = canEnter || (() => null);
+    this.mult = 1;
+    this.build();
+  }
+
+  build() {
+    const b = (key, html, cls = '') => `<button type="button" data-key="${key}" class="${cls}">${html}</button>`;
+    const nums = Array.from({ length: 20 }, (_, i) => b(String(i + 1), String(i + 1), 'num')).join('');
+    this.root.innerHTML = `
+      <div class="pad-top">
+        ${b('D', 'Double', 'mod d')}
+        ${b('T', 'Triple', 'mod t')}
+        ${b('25', '25<small>Single-Bull</small>', 'bull')}
+        ${b('B', 'Bull<small>50</small>', 'bull')}
+      </div>
+      <div class="pad-nums">${nums}</div>
+      <div class="pad-bottom">${b('0', '0 <small>Daneben</small>', 'miss')}</div>`;
+    this.root.onclick = (e) => {
+      const btn = e.target.closest('button[data-key]');
+      if (btn) this.press(btn.dataset.key);
+    };
+    this.setMult(1);
+  }
+
+  /** Eine Taste drücken (auch für Tests). Gibt das Feld zurück oder null. */
+  press(key) {
+    if (key === 'D' || key === 'T') {
+      const m = key === 'D' ? 2 : 3;
+      this.setMult(this.mult === m ? 1 : m);
+      return null;
+    }
+    const blocked = this.canEnter();
+    if (blocked) { this.onError(blocked); return null; }
+    const r = padSegment(key, this.mult);
+    if (r.error) { this.onError(r.error); return null; }
+    this.setMult(1);
+    this.onDart?.(r.segment);
+    return r.segment;
+  }
+
+  setMult(m) {
+    this.mult = m;
+    this.root.classList.toggle('m2', m === 2);
+    this.root.classList.toggle('m3', m === 3);
+    this.root.querySelector('[data-key="D"]')?.classList.toggle('active', m === 2);
+    this.root.querySelector('[data-key="T"]')?.classList.toggle('active', m === 3);
+    const pre = m === 2 ? 'D' : m === 3 ? 'T' : '';
+    this.root.querySelectorAll('.num').forEach((n) => { n.textContent = pre + n.dataset.key; });
+  }
+}

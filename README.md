@@ -111,6 +111,9 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
 * **X01** (101–1001), Double/Master/Single Out, Double In, mehrere Legs, bis zu 8 Spieler,
   3-Dart-Average, Checkout-Vorschläge, Sprachansage der Punkte.
 * **Korrektur & manuelle Eingabe:** auf ein Dart-Feld tippen, dann auf die Scheibe oder das Tastenfeld.
+* **Tastenfeld im Spielbildschirm:** *Double* oder *Triple* antippen (gilt für den nächsten Dart),
+  dann die Zahl; *25* = Single-Bull, *Bull* = 50 (Double + 25 ergibt ebenfalls Bull), *0* = daneben.
+  Über „Tastenfeld“ ein-/ausklappbar, die Wahl bleibt gespeichert.
 * **Online spielen**
   * *Privat:* Spiel erstellen → 5-stelligen Code an Freund schicken → der tritt bei.
   * *Schnellspiel gegen Fremde:* Lobby mit automatischer Gegnersuche (gleicher Spielmodus).
@@ -207,7 +210,7 @@ Die Kalibrierung wird pro Gerät gespeichert. Nur wenn ein Gerät verschoben wur
 * Nach drei Darts die Darts ziehen → automatisch ist der nächste Spieler dran.
   (Wurden weniger Darts erkannt, zählen die fehlenden als 0 – in den Einstellungen abschaltbar.)
 * **Falsch erkannt?** Auf das Dart-Feld (1–3) tippen und dann auf die richtige Stelle der Scheibe
-  oder auf *Eingabe*. **Rückgängig** nimmt den letzten Dart zurück, **Weiter** beendet die Aufnahme.
+  oder ins Tastenfeld. **Rückgängig** nimmt den letzten Dart zurück, **Weiter** beendet die Aufnahme.
 * **Weiter gedrückt, bevor gezogen wurde?** Kein Problem: Bis die Scheibe leer ist (höchstens ca. 8 s,
   jedes erkannte Ziehen verlängert um 4 s) zählen Kamera-Treffer nicht für den nächsten Spieler –
   eine beim Ziehen kurz ruhende Hand wird so nicht zum „Dart“.

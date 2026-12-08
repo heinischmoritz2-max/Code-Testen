@@ -26,6 +26,7 @@ import { liveAverages, threeDartAvg, dartsNeeded, fmtAvg, speakAvg } from './ave
 import { assessView } from './setupcheck.js';
 import { makeMapping, lensText } from './lens.js';
 import { placementFor, placementSvg } from './placement.js';
+import { DartPad, padSegment } from './keypad.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -472,6 +473,18 @@ const master = {
         onTotal: (t, d) => this.enterTotal(t, d),
       });
     };
+    this.dartPad = new DartPad($('#dart-pad'), {
+      onDart: (s) => this.manualDart(s),
+      onError: (msg) => toast(msg),
+      canEnter: () => {
+        if (this.phase === 'bulloff') return 'Beim Ausbullen auf der Scheibe die Stelle antippen oder „Daneben“';
+        if (this.isBotTurn()) return 'Der Bot ist am Wurf';
+        return null;
+      },
+    });
+    const padWrap = $('#dart-pad-wrap');
+    padWrap.open = store.get('dartPadOpen', true) !== false;
+    padWrap.ontoggle = () => store.set('dartPadOpen', padWrap.open);
     $('#btn-undo').onclick = () => {
       if (this.isBotTurn() && this.phase === 'game') return toast('Der Bot ist am Wurf – Rückgängig nach seinem Zug');
       this.action({ kind: 'undo' });
@@ -505,7 +518,7 @@ const master = {
         if (this.mode !== 'detect' && this.game.state.turn.total != null) return toast('Summen-Eingabe: mit „Rückgängig“ zurücknehmen und neu eintragen', 4000);
         this.selected = this.selected === i ? -1 : i;
         this.render();
-        if (this.selected >= 0) toast(`Dart ${i + 1}: Tippe auf die Scheibe oder „Eingabe“`);
+        if (this.selected >= 0) toast(`Dart ${i + 1}: Tippe auf die Scheibe oder ins Tastenfeld`);
       };
     });
     $$('.tab').forEach((t) => {
@@ -2672,18 +2685,15 @@ const keypad = {
   build(dlg) {
     const keys = $('#keys');
     for (let n = 1; n <= 20; n++) keys.appendChild(Object.assign(document.createElement('button'), { type: 'button', textContent: n, value: n }));
-    for (const [label, val] of [['25', '25'], ['Bull', 'B'], ['Daneben', '0']]) {
+    for (const [label, val] of [['25 (Single-Bull)', '25'], ['Bull (50)', 'B'], ['Daneben', '0']]) {
       keys.appendChild(Object.assign(document.createElement('button'), { type: 'button', textContent: label, value: val, className: 'wide' }));
     }
     keys.onclick = (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      let s;
-      if (b.value === 'B') s = seg(25, 2);
-      else if (b.value === '25') s = seg(25, 1);
-      else if (b.value === '0') s = seg(0, 0);
-      else s = seg(Number(b.value), this.mult);
-      this.cb?.(s);
+      const r = padSegment(b.value, this.mult);
+      if (r.error) return toast(r.error);
+      this.cb?.(r.segment);
       this.setMult(1);
       if (this.title.includes('korrigieren') || master.summary().turn.darts.length >= 3) dlg.close();
     };

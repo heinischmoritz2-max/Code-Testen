@@ -122,6 +122,15 @@
             <button class="btn small ghost" id="btn-bg-ok">Verstanden</button>
           </div>
         </div>
+        <details class="dart-pad-wrap" id="dart-pad-wrap" open>
+          <summary>Tastenfeld <small class="muted" id="dart-pad-hint"></small></summary>
+          <div class="dart-pad" id="dart-pad"></div>
+        </details>
+        <div class="actions">
+          <button class="btn" id="btn-undo">↶ Rückgängig</button>
+          <button class="btn" id="btn-keypad">⌨︎ Eingabe</button>
+          <button class="btn primary" id="btn-next">Weiter ›</button>
+        </div>
         <div class="avg-box" id="avg-box" hidden>
           <div class="avg-head">
             <span><span id="avg-title">Schnitt</span> – <b id="avg-name"></b></span>
@@ -133,17 +142,12 @@
           <div class="avg-main"><b id="avg-match">–</b><small>3-Dart-Schnitt im Spiel</small></div>
           <div class="avg-grid" id="avg-grid"></div>
         </div>
-        <div class="actions">
-          <button class="btn" id="btn-undo">↶ Rückgängig</button>
-          <button class="btn" id="btn-keypad">⌨︎ Eingabe</button>
-          <button class="btn primary" id="btn-next">Weiter ›</button>
-        </div>
       </section>
 
       <section class="panel side-panel">
         <div id="board" class="board-wrap"></div>
         <div class="cam-legend" id="cam-legend" hidden></div>
-        <p class="muted small center">Tippe auf die Scheibe, um einen Dart einzutragen. Tippe zuerst auf ein Dart-Feld oben, um es zu korrigieren.</p>
+        <p class="muted small center">Tippe auf die Scheibe oder nutze das Tastenfeld, um einen Dart einzutragen. Tippe zuerst auf ein Dart-Feld oben, um es zu korrigieren.</p>
 
         <div class="tabs">
           <button class="tab active" data-tab="cams">Kameraverwaltung</button>
