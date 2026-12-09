@@ -54,6 +54,9 @@ node test/e2e/weiterspielen.cjs /tmp/dartcam-e2e
 
 # Seite bleibt beim Eintippen stehen (Safari-Verhalten nachgestellt), eigenes Scrollen bleibt frei
 node test/e2e/seite-bleibt-stehen.cjs
+
+# 5-s-Korrekturfenster als grüner Streifen rechts: 100 → 80 → 60 → 40 → 20 %, danach wieder voll und ruhig
+node test/e2e/timer-streifen.cjs /tmp/dartcam-e2e
 ```
 
 Erwartet:

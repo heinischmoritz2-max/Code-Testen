@@ -739,15 +739,24 @@ const master = {
     this.renderRemoteCams();
   },
 
-  /** Balken „Wertung in … s“ mit „Jetzt werten“ / „Anhalten“. */
+  /**
+   * Korrekturfenster: grüner Streifen am rechten Rand, jede Sekunde ein Stück kürzer;
+   * nach dem Werten wieder voll und ruhig. (Die unsichtbare Leiste dient nur Bluetooth-Tasten.)
+   */
   renderCountdown(st) {
     const bar = $('#commit-bar');
+    const stripe = $('#commit-stripe');
+    const fill = $('#commit-fill');
     clearInterval(this.countdownTimer);
-    if (!st) { bar.hidden = true; return; }
+    stripe.hidden = !settings.commitDelay || this.mode === 'detect';
+    const full = () => { fill.style.height = '100%'; };
+    if (!st) { bar.hidden = true; full(); return; }
     bar.hidden = false;
     const draw = () => {
       const s = this.commits.countdownState();
-      if (!s) { bar.hidden = true; clearInterval(this.countdownTimer); return; }
+      if (!s) { bar.hidden = true; full(); clearInterval(this.countdownTimer); return; }
+      const steps = Math.max(1, Math.round(s.totalMs / 1000));
+      fill.style.height = s.paused ? '100%' : `${(Math.ceil(s.remainingMs / 1000) / steps) * 100}%`;
       $('#commit-text').textContent = s.paused
         ? 'Wertung angehalten – prüfen, dann „Jetzt werten“'
         : `Wertung in ${Math.ceil(s.remainingMs / 1000)} s – jetzt noch korrigieren`;

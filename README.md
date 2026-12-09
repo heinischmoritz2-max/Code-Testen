@@ -77,7 +77,9 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
   Aufnahme („100“, „Überworfen“ / „Bust“, „Leg gewonnen“ / „Game shot“) und Hinweise.
 * **Korrekturzeit vor dem Werten** (Standard 5 s, einstellbar 1–30 s, abschaltbar): Die Punkte werden
   sofort angesagt, aber erst danach gewertet – also an andere Apps gemeldet und zur nächsten Aufnahme
-  geschaltet. Jede Korrektur startet die Zeit neu; *Anhalten* und *Jetzt werten* sind jederzeit möglich.
+  geschaltet. Jede Korrektur startet die Zeit neu. Angezeigt als grüner Streifen am rechten Rand, der
+  jede Sekunde ein Stück kürzer wird und nach dem Werten wieder voll stehen bleibt. *Weiter* wertet
+  sofort; Bluetooth-Tasten können weiter „Jetzt werten“ auslösen.
 * **Robust gegen Belichtungsänderungen** der iOS-Kamera (Helligkeitsausgleich) und Warnung, wenn eine
   **Kamera verrutscht** ist.
 * **Messmodus** mit Kennzahlen (Erkennungsrate, Feldgenauigkeit, Spitzenfehler in mm, Fehlalarme,
