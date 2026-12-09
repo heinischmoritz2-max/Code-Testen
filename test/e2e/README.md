@@ -51,6 +51,9 @@ node test/e2e/tastenfeld.cjs /tmp/dartcam-e2e
 
 # Weiter spielen: Legs einstellen, Start erst mit „Weiter“, Beginner wechselt, Gesamtstand (auch nach Neuladen)
 node test/e2e/weiterspielen.cjs /tmp/dartcam-e2e
+
+# Seite bleibt beim Eintippen stehen (Safari-Verhalten nachgestellt), eigenes Scrollen bleibt frei
+node test/e2e/seite-bleibt-stehen.cjs
 ```
 
 Erwartet:

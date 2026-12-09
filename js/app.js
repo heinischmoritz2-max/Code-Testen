@@ -27,6 +27,7 @@ import { assessView } from './setupcheck.js';
 import { makeMapping, lensText } from './lens.js';
 import { placementFor, placementSvg } from './placement.js';
 import { DartPad, padSegment } from './keypad.js';
+import { installScrollAnchor } from './scrollanchor.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -3033,6 +3034,12 @@ function boot() {
   document.addEventListener('touchend', unlock, true);
   document.addEventListener('click', unlock, true);
   $$('[data-go]').forEach((b) => { b.addEventListener('click', () => showView(b.dataset.go)); });
+  // Beim Eintippen bleibt die Seite stehen: das angetippte Bedienfeld behält seine Lage,
+  // auch wenn darüber Leisten erscheinen oder verschwinden (Safari hat keine Scroll-Verankerung).
+  installScrollAnchor({
+    selector: '.dart-pad-wrap, .actions, .turn, .players, .avg-box, .bulloff',
+    observe: $$('.score-panel > *'),
+  });
   $('#btn-home-players').addEventListener('click', () => { showView('master'); master.openPlayers(); });
   if (!window.isSecureContext) $('#https-warning').hidden = false;
   const params = new URLSearchParams(location.search);
