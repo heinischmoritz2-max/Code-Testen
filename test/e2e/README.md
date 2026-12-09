@@ -57,6 +57,13 @@ node test/e2e/seite-bleibt-stehen.cjs
 
 # 5-s-Korrekturfenster als grüner Streifen rechts: 100 → 80 → 60 → 40 → 20 %, danach wieder voll und ruhig
 node test/e2e/timer-streifen.cjs /tmp/dartcam-e2e
+
+# Zentrale Kameraverwaltung „Alle Kameras“: Kamera dieses Geräts + 2 USB-Kameras (Hub nachgebaut) + Zusatzgerät
+# (zweiter Browser). Braucht App auf :8080 und PeerServer auf 127.0.0.1:9000, board.y4m + boardB.y4m.
+# Prüft echtes Ein/Aus (Videospur beendet, Zusatzgerät hält an und bestätigt), Alle-Aktionen mit Ausnahme,
+# Rollen (Übersicht/Kontrolle/Live), Vorschau pausieren/groß, Umbenennen, Auflösung, stehendes Bild,
+# Kabel gezogen (Warnung), schnelles Mehrfachtippen, Adresse prüfen, USB hinzufügen, Neuladen, Vergessen.
+node test/e2e/kameraverwaltung.cjs /tmp/dartcam-e2e
 ```
 
 Erwartet:

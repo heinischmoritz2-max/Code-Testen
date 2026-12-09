@@ -124,7 +124,7 @@ export class DeviceHub extends Emitter {
         this.conns.set(msg.camId, conn);
         // alles weitergeben, was die Kamera über sich meldet (Kalibrierung für die Ringe im Live-Bild,
         // „verschoben“, Bildgröße für den Aufstellungs-Check)
-        this.emit('camera', msg.camId, { name: msg.name, calibrated: msg.calibrated, calib: msg.calib || null, lens: msg.lens || null, moved: !!msg.moved, size: msg.size || null });
+        this.emit('camera', msg.camId, { name: msg.name, calibrated: msg.calibrated, calib: msg.calib || null, lens: msg.lens || null, moved: !!msg.moved, size: msg.size || null, calibAt: msg.calibAt || null, calibSize: msg.calibSize || null });
         return;
       }
       if (conn.camId) this.emit('message', conn.camId, msg);

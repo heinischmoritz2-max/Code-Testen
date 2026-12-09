@@ -159,6 +159,8 @@
         </div>
 
         <div class="tab-body active" data-tab="cams">
+          <section class="cam-center" id="cam-center" aria-label="Alle Kameras"></section>
+          <h3 class="cam-setup-head">Kamera dieses Geräts einrichten</h3>
           <div class="cam-local">
             <div class="video-box">
               <video id="local-video" playsinline muted></video>
@@ -182,8 +184,11 @@
             <div class="qr" id="pair-qr"></div>
           </div>
           <section class="usb-cams" id="usb-cams" aria-label="Weitere Kameras an diesem Gerät"></section>
-          <ul class="cam-list" id="cam-list"></ul>
-          <div class="remote-cams" id="remote-cams"></div>
+          <details class="cam-more" id="cam-more">
+            <summary>Kurzliste und Aufstellungs-Check aller Kameras</summary>
+            <ul class="cam-list" id="cam-list"></ul>
+            <div class="remote-cams" id="remote-cams"></div>
+          </details>
           <section class="bt" id="bt-section" aria-label="Bluetooth-Geräte"></section>
           <details class="placement" id="placement">
             <summary>Wo stelle ich die Kameras hin? (1–6 Kameras)</summary>
@@ -305,6 +310,7 @@
         <input id="cam-code" placeholder="Kopplungscode" maxlength="6" autocapitalize="characters" autocomplete="off">
         <button class="btn primary" id="btn-cam-connect">Verbinden</button>
       </div>
+      <p class="cam-paused" id="cam-paused" hidden>⏸ Vom Hauptgerät deaktiviert – die Kamera ist angehalten. Am iPad unter „Alle Kameras“ wieder aktivieren.</p>
       <div class="video-box big">
         <video id="cam-video" playsinline muted></video>
         <canvas id="cam-overlay"></canvas>

@@ -94,6 +94,17 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
   Kamera-Aufnahme). **Safari auf dem iPad hat kein Web Bluetooth** – dort gehen nur Tasten/Fußpedale
   (Systemkopplung als Tastatur); Kamerasteuerung per Bluetooth braucht Chrome/Edge oder später eine native
   App (Brücke vorbereitet). Details, Grenzen und Testplan: [docs/BLUETOOTH.md](docs/BLUETOOTH.md).
+* **Alle Kameras zentral am iPad (Kameraverwaltung → „Alle Kameras“):** jede Kamera als Karte –
+  Kamera dieses Geräts (als Hauptkamera gekennzeichnet), USB-Kameras am Hub und gekoppelte Zusatzgeräte,
+  auch gerade nicht erreichbare. Je Kamera: echter Status (verbunden, Video kommt an, Bild steht,
+  Kalibrierung, wertet mit oder nicht), Livebild (pausierbar, groß), **Aktiv**-Schalter (deaktiviert =
+  Aufnahme wird wirklich beendet bzw. am Zusatzgerät angehalten und von dort bestätigt; Treffer werden
+  sofort verworfen), Einstellungen (Name, Rolle Wertungs-/Kontroll-/Übersichtskamera, Livebild für
+  Zuschauer, Auflösung, Belichtung sperren, Kalibrieren, von Alle-Aktionen ausnehmen) und die Aktionen
+  „Alle Kameras aktivieren / Zusatzkameras deaktivieren / verbinden / Verbindungen trennen / neu suchen“.
+  Fällt eine Wertungskamera aus, warnt die App deutlich – sie schaltet nie still auf eine andere
+  Kalibrierung um. Akku und Signalstärke werden nicht angezeigt, weil der Browser sie nicht liefert.
+  Details: [docs/KAMERAVERWALTUNG.md](docs/KAMERAVERWALTUNG.md).
 * **Mehrere Kameras an einem Gerät (USB-Hub):** Kameraverwaltung → „Weitere Kameras an diesem Gerät“.
   USB-Webcams oder Actioncams (Webcam-Modus/HDMI-Capture) am Hub – jede mit eigener Erkennung und
   Kalibrierung, alle Treffer in derselben Auswertung, Live-Bild je Kamera. Hub ab → Kameras warten, wieder

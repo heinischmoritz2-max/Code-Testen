@@ -136,6 +136,7 @@ export class CameraNode {
 
   stop() {
     this.running = false;
+    this.lastFrameAt = 0;
     if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
     this.stream = null;
   }
@@ -314,6 +315,8 @@ export class CameraNode {
       if (now - last < 66) return; // ~15 Bilder/s genügen und schonen den Akku
       last = now;
       if (this.paused || !this.video.videoWidth) return;
+      // Kommen noch neue Bilder? (Hub abgezogen, Kamera eingefroren → die Zeit des Videos bleibt stehen)
+      if (this.video.currentTime !== this.lastVideoTime) { this.lastVideoTime = this.video.currentTime; this.lastFrameAt = Date.now(); }
       this.ctx.drawImage(this.video, 0, 0, this.aw, this.ah);
       const data = this.ctx.getImageData(0, 0, this.aw, this.ah).data;
       toGray(data, this.aw, this.ah, this.gray);

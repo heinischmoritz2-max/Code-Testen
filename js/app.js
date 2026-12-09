@@ -28,6 +28,8 @@ import { makeMapping, lensText } from './lens.js';
 import { placementFor, placementSvg } from './placement.js';
 import { DartPad, padSegment } from './keypad.js';
 import { installScrollAnchor } from './scrollanchor.js';
+import { CameraRegistry, describe, lostScorers, checkOnly } from './camregistry.js';
+import { CamCenter } from './camcenter.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -218,9 +220,11 @@ const master = {
     this.board = new BoardView($('#board'), { onTap: (s, p) => this.onBoardTap(s, p) });
     this.fusion = new FusionCollector({
       windowMs: 900,
-      expectedCams: () => [...this.cams.values()].filter((c) => c.calibrated).length || 1,
+      expectedCams: () => this.scoringCamIds().length || 1, // nur aktivierte, kalibrierte Wertungs-/Kontrollkameras
       onResult: (res, dets) => this.onFusedDart(res, dets),
     });
+    this.registry = new CameraRegistry(store); // Rolle, Ein/Aus, Livebild je Kamera, bekannte Zusatzgeräte
+    this.compStopped = new Set(); // Zusatzgeräte, deren Aufnahme vom iPad angehalten wurde (aber aktiviert)
     this.clockOffset = new Map(); // camId → Uhrdifferenz (Kamera minus iPad) in ms
     this.camHints = new Map();    // Dart-ID → was jede Kamera gesehen hat
     this.remoteTiles = new Map(); // camId → Live-Bild-Kachel einer Zusatzkamera
@@ -263,6 +267,7 @@ const master = {
     this.render();
     this.maybeBot(); // wiederhergestelltes Spiel: der Bot kann gerade am Wurf sein
     this.initUsbCams();
+    this.initCamCenter();
     this.initBluetooth();
   },
 
@@ -276,11 +281,13 @@ const master = {
     const camId = (s) => `${deviceId}-usb-${s.id}`;
     this.usbCams = new LocalCamSet({
       store,
-      makeNode: (s, video) => new CameraNode({ camId: camId(s), video, onEvent: (ev) => this.onCameraEvent(ev), resolution: settings.camRes }),
+      makeNode: (s, video) => new CameraNode({ camId: camId(s), video, onEvent: (ev) => this.onCameraEvent(ev), resolution: this.resFor(camId(s)) }),
       hooks: {
         camId,
         register: (s, node, info = {}) => {
           const id = camId(s);
+          // Start über die Kachel/Anschließen = ausdrücklich gewollt → in der App aktiviert
+          if (!this.registry.prefs(id).enabled) this.registry.set(id, { enabled: true });
           const c = this.cams.get(id) || { local: true, extra: true, moved: false, calibrated: false };
           Object.assign(c, { node, name: s.name }, info);
           this.cams.set(id, c);
@@ -298,7 +305,7 @@ const master = {
         drawOverlay,
         color: (id) => this.camColor(id),
         toast,
-        settings: () => ({ sensitivity: settings.sensitivity, resolution: settings.camRes }),
+        settings: (s) => ({ sensitivity: settings.sensitivity, resolution: s ? this.resFor(camId(s)) : settings.camRes }),
         needsTap: () => this.showBackgroundWarning('Die USB-Kameras wurden von iOS angehalten und können nur nach einem Tipp wieder starten.', true),
       },
     });
@@ -310,6 +317,226 @@ const master = {
         if (p?.state === 'granted') this.usbCams.revive();
       }).catch(() => {});
     }
+  },
+
+  // ---------- Alle Kameras: zentrale Kameraverwaltung (siehe js/camregistry.js, js/camcenter.js) ----------
+  mainCamId() { return deviceId + '-local'; },
+  usbCamId(s) { return `${deviceId}-usb-${s.id}`; },
+  usbSlotOf(id) { return this.usbCams?.slots.find((s) => this.usbCamId(s) === id) || null; },
+  /** Auflösung einer Kamera: eigene Einstellung, sonst die allgemeine. */
+  resFor(id) { return this.registry?.prefs(id).res || settings.camRes; },
+
+  /** Kameras, deren Treffer in die Auswertung gehen: aktiviert, Rolle Wertung/Kontrolle, kalibriert. */
+  scoringCamIds() {
+    return [...this.cams.entries()].filter(([id, c]) => c.calibrated && this.registry.scoring(id)).map(([id]) => id);
+  },
+
+  initCamCenter() {
+    const root = $('#cam-center');
+    if (!root) return;
+    this.camCenter = new CamCenter({
+      root, registry: this.registry, toast,
+      source: {
+        list: () => this.camEntries(),
+        act: (id, op, arg) => this.camAct(id, op, arg),
+        rescan: () => this.rescanCams(),
+        addUsb: () => this.addUsbCam(),
+        pairCode: () => $('#pair-code').textContent,
+        showPairing: () => {
+          const el = $('.pairing');
+          el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el?.classList.add('flash');
+          setTimeout(() => el?.classList.remove('flash'), 1600);
+        },
+      },
+    });
+    this.camCenter.mount();
+    this.scorerState = new Map();
+    this.scorerLost = new Map(); // Name → seit wann ohne Bild
+    setInterval(() => this.camTick(), 2000);
+    // Kamera dieses Geräts wie beim letzten Mal wieder starten – nur mit bereits erteilter Kameraerlaubnis
+    if (store.get('mainCamWant', false) && this.registry.prefs(this.mainCamId()).enabled && navigator.mediaDevices?.getUserMedia) {
+      Promise.resolve(navigator.permissions?.query({ name: 'camera' })).then((p) => {
+        if (p?.state === 'granted' && !this.localCam?.running) this.startLocalCam();
+      }).catch(() => {});
+    }
+  },
+
+  /** Alle Kameras mit dem tatsächlich gemeldeten Zustand (nichts geraten, nichts erfunden). */
+  camEntries() {
+    const now = Date.now();
+    const out = [];
+    const frameAge = (n) => (n?.running && n.lastFrameAt ? now - n.lastFrameAt : null);
+    const resChanged = (cal, n) => !!(cal?.size?.w && n?.vw && (cal.size.w !== n.vw || cal.size.h !== n.vh));
+    const calMeta = (cal) => (cal ? { at: cal.at || null, size: cal.size || null } : null);
+    // Kamera dieses Geräts
+    const mid = this.mainCamId();
+    const n = this.localCam?.running ? this.localCam : null;
+    const mc = this.cams.get(mid);
+    const mcal = loadCalib(calibKey($('#local-cam-select').value || 'local'));
+    out.push({
+      id: mid, kind: 'main', name: mc?.defaultName || `${deviceLabel()} (dieses Gerät)`,
+      present: !!n, running: !!n, starting: !!this.mainStarting, stopped: !n,
+      video: !!n?.stream, stream: n?.stream || null, frames: null, fps: n?.fps || 0, lastFrameAge: frameAge(n),
+      calibrated: n ? !!mc?.calibrated : !!mcal, moved: !!(n && mc?.moved), calib: calMeta(mcal), resChanged: resChanged(mcal, n),
+      resText: n ? resLabel(n.resolutionText) : '',
+      caps: { res: true, resDefault: settings.camRes, lock: true, calibHere: true, reref: true },
+    });
+    // USB-Kameras am Hub
+    for (const s of this.usbCams?.slots || []) {
+      const id = this.usbCamId(s);
+      const r = this.usbCams.run(s.id);
+      const node = r.state === 'running' ? r.node : null;
+      const c = this.cams.get(id);
+      const cal = loadCalib(calibKey(this.usbCams.calibKey(s)));
+      out.push({
+        id, kind: 'usb', name: s.name,
+        present: !!node, running: !!node || !!s.want, starting: r.state === 'starting', stopped: !s.want && r.state === 'off',
+        video: !!node?.stream, stream: node?.stream || null, frames: null, fps: node?.fps || 0, lastFrameAge: frameAge(node),
+        calibrated: node ? !!c?.calibrated : !!cal, moved: !!(node && c?.moved), calib: calMeta(cal), resChanged: resChanged(cal, node),
+        resText: node ? resLabel(node.resolutionText) : '',
+        waitMsg: ['waiting', 'limit'].includes(r.state) ? r.msg : (s.want && r.state === 'off' ? 'Noch nicht gestartet – „Kamera verbinden“ tippen' : ''),
+        error: r.state === 'error' ? (r.msg || 'Kamera konnte nicht gestartet werden') : null,
+        caps: { res: true, resDefault: settings.camRes, lock: true, calibHere: true, reref: true, remove: true },
+      });
+    }
+    // Zusatzgeräte (verbunden und bekannte, gerade nicht erreichbare)
+    const seen = new Set();
+    for (const [id, c] of this.cams) {
+      if (c.local) continue;
+      seen.add(id);
+      const ack = c.active === false ? 'stopped' : c.active === true ? 'running' : null;
+      const silent = c.lastStatusAt && now - c.lastStatusAt > 10000;
+      out.push({
+        id, kind: 'companion', name: c.name,
+        present: true, running: ack !== 'stopped', ack, hidden: !!c.hidden,
+        video: !!c.stream, stream: c.stream || null, frames: Number.isFinite(c.fps) ? c.fps : null, fps: c.fps || 0, lastFrameAge: null,
+        calibrated: !!c.calibrated, moved: !!c.moved, rtt: Number.isFinite(c.rtt) ? c.rtt : null,
+        calib: c.calibAt || c.calibSize ? { at: c.calibAt || null, size: c.calibSize || null } : null,
+        resChanged: !!(c.calibrated && c.calibSize?.w && c.size?.w && (c.calibSize.w !== c.size.w || c.calibSize.h !== c.size.h)),
+        resText: c.res ? resLabel(c.res) : '',
+        error: silent ? 'Zusatzgerät antwortet nicht – Verbindung wird wiederhergestellt' : null,
+        caps: { res: true, resDefault: null, lock: true, calibRemote: true, reref: true },
+      });
+    }
+    for (const k of this.registry.known()) {
+      if (seen.has(k.id) || k.kind !== 'companion') continue;
+      out.push({ id: k.id, kind: 'companion', name: k.name || 'Zusatzgerät', present: false, running: false, video: false, stream: null, calibrated: false, calib: null, caps: { forget: true } });
+    }
+    // Wird die Kamera gerade wirklich für die Wertung benutzt?
+    for (const e of out) {
+      const role = this.registry.scoring(e.id);
+      const st = describe({ ...e, enabled: true });
+      e.used = role && e.present && e.running && e.video && e.calibrated && !e.moved && st.video === 'Bilder kommen an' ? role : null;
+    }
+    return out;
+  },
+
+  /** Befehle aus „Alle Kameras“ mit den vorhandenen Bausteinen ausführen. */
+  async camAct(id, op, arg) {
+    const slot = this.usbSlotOf(id);
+    const kind = id === this.mainCamId() ? 'main' : slot ? 'usb' : 'companion';
+    const present = kind !== 'companion' || this.cams.has(id);
+    switch (op) {
+      case 'enable':
+        this.registry.set(id, { enabled: true });
+        if (kind === 'companion') { if (present) await this.camAct(id, 'start'); }
+        else await this.camAct(id, 'start');
+        break;
+      case 'disable':
+        this.registry.set(id, { enabled: false });
+        this.compStopped.delete(id);
+        if (kind === 'companion') { if (present) this.sendCompanion(id, 'pause'); }
+        else await this.camAct(id, 'stop');
+        this.logApi(`${this.cams.get(id)?.name || id}: in der App deaktiviert`);
+        break;
+      case 'start':
+        if (!this.registry.prefs(id).enabled) throw new Error('Kamera ist in der App deaktiviert');
+        if (kind === 'main') { if (!this.localCam?.running && await this.startLocalCam()) store.set('mainCamWant', true); }
+        else if (kind === 'usb') await this.usbCams.start(slot.id);
+        else { this.compStopped.delete(id); this.sendCompanion(id, 'resume'); }
+        break;
+      case 'stop':
+        if (kind === 'main') { if (this.localCam?.running) this.stopLocalCam(); }
+        else if (kind === 'usb') this.usbCams.stop(slot.id);
+        else { this.compStopped.add(id); if (present) this.sendCompanion(id, 'pause'); }
+        break;
+      case 'res':
+        if (kind === 'main') { this.localCam?.setResolution(this.resFor(id)); if (this.localCam?.running) await this.startLocalCam(); }
+        else if (kind === 'usb') { const r = this.usbCams.run(slot.id); r.node?.setResolution(this.resFor(id)); if (r.state === 'running') await this.usbCams.start(slot.id); }
+        else if (arg) this.sendCompanion(id, 'res', arg);
+        break;
+      case 'lock':
+        if (kind === 'main') await $('#btn-lock-cam').onclick();
+        else if (kind === 'usb') await this.usbCams.lock(slot.id);
+        else this.sendCompanion(id, 'lock');
+        break;
+      case 'reref':
+        if (kind === 'main') { if (!this.localCam?.running) throw new Error('Zuerst die Kamera verbinden'); this.localCam.resetReference(); }
+        else if (kind === 'usb') { const r = this.usbCams.run(slot.id); if (r.state !== 'running') throw new Error('Zuerst die Kamera verbinden'); r.node.resetReference(); }
+        else this.sendCompanion(id, 'reset');
+        toast('Neue Referenz (leere Scheibe)');
+        break;
+      case 'calibrate':
+        if (kind === 'main') { if (!this.localCam?.running) throw new Error('Zuerst die Kamera verbinden'); await this.calibrateLocal(); }
+        else if (kind === 'usb') { if (this.usbCams.run(slot.id).state !== 'running') throw new Error('Zuerst die Kamera verbinden'); await this.usbCams.calibrate(slot.id); }
+        break;
+      case 'rename': {
+        const name = String(arg || '').trim().slice(0, 30);
+        if (!name) break;
+        if (kind === 'usb') { this.usbCams.rename(slot.id, name); this.registry.set(id, { name: '' }); }
+        const c = this.cams.get(id);
+        if (c) c.name = name;
+        if (kind === 'companion') this.registry.remember(id, { kind: 'companion', name });
+        break;
+      }
+      case 'remove':
+        if (kind === 'usb') await this.usbCams.remove(slot.id);
+        break;
+      default: break; // 'prefsChanged', 'forget': nur neu zeichnen
+    }
+    this.updateStreams();
+    this.render();
+  },
+
+  sendCompanion(id, cmd, value) {
+    if (!this.cams.has(id)) throw new Error('Zusatzgerät ist nicht verbunden');
+    this.hub?.send(id, { t: 'cmd', cmd, value });
+  },
+
+  async rescanCams() {
+    fillCameraSelect($('#local-cam-select'), store.get('localCamId', ''));
+    if (this.usbCams) { await this.usbCams.listDevices(); this.usbCams.onDeviceChange(); }
+    this.hub?.broadcast({ t: 'ping', a: Date.now() });
+  },
+
+  async addUsbCam() {
+    if (!this.usbCams) { toast('Dieser Browser erlaubt keinen Kamerazugriff'); return; }
+    const s = this.usbCams.add();
+    if (s) { await this.usbCams.start(s.id); this.camCenter?.render(); }
+  },
+
+  /** Alle 2 s: Status aktualisieren und warnen, wenn eine Wertungskamera kein Bild mehr liefert. */
+  camTick() {
+    const list = this.camEntries();
+    const now = new Map(list.map((e) => [e.id, { name: this.registry.prefs(e.id).name || e.name, ok: e.used === 'score', wanted: this.registry.scoring(e.id) === 'score' }]));
+    const lost = lostScorers(this.scorerState, now);
+    this.scorerState = now;
+    let changed = false;
+    for (const name of lost) {
+      this.scorerLost.set(name, Date.now());
+      changed = true;
+      toast(`⚠️ Wertungskamera „${name}“ liefert kein Bild mehr – ihre Treffer fehlen`, 6000);
+      this.logApi(`Wertungskamera ohne Bild: ${name} (es wird nicht still auf eine andere Kamera umgestellt)`);
+      this.api.send('connection_lost', { component: 'camera', camera: { name }, reason: 'Wertungskamera liefert kein Bild' });
+    }
+    // Warnung endet, wenn die Kamera wieder wertet oder der Nutzer sie deaktiviert/umgestellt hat
+    for (const name of [...this.scorerLost.keys()]) {
+      const e = [...now.values()].find((v) => v.name === name);
+      if (!e || e.ok || !e.wanted) { this.scorerLost.delete(name); changed = true; }
+    }
+    if (changed) this.render();
+    this.camCenter?.render();
   },
 
   /**
@@ -701,7 +928,8 @@ const master = {
 
     const movedCams = [...this.cams.values()].filter((c) => c.moved);
     let msg = '';
-    if (movedCams.length) msg = `⚠️ Kamera verschoben (${movedCams.map((c) => escapeHtml(c.name)).join(', ')}) – bitte neu kalibrieren. `;
+    if (this.scorerLost?.size) msg = `⚠️ Wertungskamera ohne Bild: ${[...this.scorerLost.keys()].map(escapeHtml).join(', ')} – ihre Treffer fehlen (es wird nicht auf eine andere Kamera umgestellt). Kamera prüfen oder unter „Alle Kameras“ deaktivieren. `;
+    if (movedCams.length) msg += `⚠️ Kamera verschoben (${movedCams.map((c) => escapeHtml(c.name)).join(', ')}) – bitte neu kalibrieren. `;
     if (sum.finished) msg += `🏆 ${escapeHtml(sum.players[sum.winner].name)} gewinnt das Spiel!`;
     else if (sum.legOver) msg += `🎯 Leg an ${escapeHtml(sum.players[sum.current].name)} – „Weiter“ für das nächste Leg`;
     else if (ui >= 0) msg += `Dart ${ui + 1} nicht erkannt – bitte eintragen, sonst geht es nicht weiter`;
@@ -834,9 +1062,10 @@ const master = {
   /** Alle eigenen Perspektiven: Kamera dieses Geräts + Live-Bilder der Zusatzkameras. */
   streamList() {
     const out = [];
-    if (this.localCam?.running && this.localCam.stream) out.push({ id: 'local', label: `${deviceLabel()} (Hauptkamera)`, stream: this.localCam.stream, primary: true });
-    if (this.usbCams) out.push(...this.usbCams.streams());
-    for (const [id, c] of this.cams) if (!c.local && c.stream) out.push({ id, label: c.name || 'Zusatzkamera', stream: c.stream, primary: false });
+    const live = (id) => !this.registry || this.registry.live(id); // „Als Live-Kamera verwenden“ und aktiviert
+    if (this.localCam?.running && this.localCam.stream && live(this.mainCamId())) out.push({ id: 'local', label: `${this.cams.get(this.mainCamId())?.name || deviceLabel()} (Hauptkamera)`, stream: this.localCam.stream, primary: true });
+    if (this.usbCams) out.push(...this.usbCams.streams().filter((x) => live(x.id)));
+    for (const [id, c] of this.cams) if (!c.local && c.stream && live(id)) out.push({ id, label: c.name || 'Zusatzkamera', stream: c.stream, primary: false });
     if (out.length && !out.some((x) => x.primary)) out[0].primary = true;
     return out;
   },
@@ -1237,6 +1466,12 @@ const master = {
   // ---------- Kamera-Ereignisse ----------
   onCameraEvent(ev) {
     const cam = this.cams.get(ev.camId);
+    // Deaktivierte Kameras und Übersichtskameras: Erkennung wird nicht verwendet (sofort, auch bevor das
+    // Zusatzgerät das Anhalten bestätigt hat)
+    if ((ev.type === 'dart' || ev.type === 'takeout' || ev.type === 'removal') && !this.registry.scoring(ev.camId)) {
+      if (ev.type === 'dart') this.logApi(`${cam?.name || 'Kamera'}: Treffer nicht verwendet (${this.registry.prefs(ev.camId).enabled ? 'Übersichtskamera' : 'in der App deaktiviert'})`);
+      return;
+    }
     switch (ev.type) {
       case 'dart':
         if (cam && !cam.local && ev.imgTip) cam.lastDart = { img: ev.imgTip, imgTail: ev.imgTail || ev.imgTip };
@@ -1280,11 +1515,16 @@ const master = {
 
   onFusedDart(res, dets) {
     if (this.pulling()) { this.logApi('Kamera-Treffer ignoriert: Darts werden gerade gezogen'); return; }
+    // Nur Kontrollkameras haben den Dart gesehen → nie automatisch werten, sondern zur Auswahl anbieten
+    const usedDets = dets.filter((d) => !res.ignored?.includes(d.camId));
+    if (checkOnly(usedDets, (id) => this.registry.scoring(id)) && !res.reasons.includes('nur Kontrollkamera')) {
+      res = { ...res, uncertain: true, reasons: [...res.reasons, 'nur Kontrollkamera'] };
+    }
     this.boardDirty = true;
     if (this.phase === 'bulloff' && this.mode === 'local') {
       if (this.isBotTurn()) return;
       // Für den Abstand zur Mitte zählt nur, ob die Spitze sicher gefunden wurde – nicht die Drahtnähe
-      const doubt = res.reasons.filter((r) => r !== 'nahe am Draht' && r !== 'Kameras sehen verschiedene Felder');
+      const doubt = res.reasons.filter((r) => r !== 'nahe am Draht' && r !== 'Kameras sehen verschiedene Felder'); // „nur Kontrollkamera“ bleibt ein Zweifel
       this.bullRecord({ point: res.point, errMm: res.errMm, source: 'camera', uncertain: doubt.length > 0 });
       return;
     }
@@ -2210,18 +2450,22 @@ const master = {
 
   // ---------- Lokale Kamera ----------
   async toggleLocalCam() {
-    if (this.localCam?.running) {
-      this.localCam.stop();
-      this.cams.delete(this.localCam.camId);
-      $('#btn-local-cam').textContent = 'Kamera starten';
-      $('#btn-local-calib').disabled = true;
-      $('#local-hint').hidden = false;
-      if (!this.usbCams?.anyRunning()) keepAwake(false);
-      this.updateStreams();
-      this.render();
-      return;
-    }
-    await this.startLocalCam();
+    if (this.localCam?.running) { this.stopLocalCam(); return; }
+    // Start über den Knopf = ausdrücklich gewollt → in der App aktiviert
+    if (!this.registry.prefs(this.mainCamId()).enabled) this.registry.set(this.mainCamId(), { enabled: true });
+    if (await this.startLocalCam()) store.set('mainCamWant', true);
+  },
+
+  stopLocalCam() {
+    this.localCam.stop();
+    this.cams.delete(this.localCam.camId);
+    store.set('mainCamWant', false);
+    $('#btn-local-cam').textContent = 'Kamera starten';
+    $('#btn-local-calib').disabled = true;
+    $('#local-hint').hidden = false;
+    if (!this.usbCams?.anyRunning()) keepAwake(false);
+    this.updateStreams();
+    this.render();
   },
 
   async startLocalCam() {
@@ -2232,12 +2476,15 @@ const master = {
     }
     try {
       let sel = $('#local-cam-select').value;
+      this.mainStarting = true;
+      this.localCam.setResolution(this.resFor(this.mainCamId()));
       const stream = await this.localCam.start(sel || undefined);
       if (this.localCam.usedFallback) { sel = ''; $('#local-cam-select').value = ''; store.set('localCamId', ''); toast('Gespeicherte Kamera nicht gefunden – Standardkamera wird benutzt', 4000); }
       this.localCam.setSensitivity(settings.sensitivity);
       const calib = loadCalib(calibKey(sel || 'local'));
       this.localCam.setCalibration(calib?.points || null, calib?.ref || null, calib?.lens || null);
-      this.cams.set(this.localCam.camId, { name: `${deviceLabel()} (dieses Gerät)`, calibrated: !!calib, local: true, moved: false, node: this.localCam });
+      const defaultName = `${deviceLabel()} (dieses Gerät)`;
+      this.cams.set(this.localCam.camId, { name: this.registry.prefs(this.localCam.camId).name || defaultName, defaultName, calibrated: !!calib, local: true, moved: false, node: this.localCam });
       $('#btn-local-cam').textContent = 'Kamera stoppen';
       $('#btn-local-calib').disabled = false;
       $('#local-hint').hidden = true;
@@ -2256,6 +2503,8 @@ const master = {
       // dann einen Knopf anbieten – ein Tipp darauf gilt als Nutzeraktion.
       if (e?.name === 'NotAllowedError' && this.reviving) this.showBackgroundWarning('Die Kamera wurde von iOS angehalten und kann nur nach einem Tipp wieder starten.', true);
       else toast(e.message || 'Kamera konnte nicht gestartet werden', 4000);
+    } finally {
+      this.mainStarting = false;
     }
     this.render();
     return false;
@@ -2278,7 +2527,7 @@ const master = {
     const sel = $('#local-cam-select').value || 'local';
     const res = await calibrate(cam.snapshot(), cam.calibration, cam.lens);
     if (!res) return;
-    store.set(calibKey(sel), { points: res.points, lens: res.lens }); // Bild der leeren Scheibe folgt mit dem nächsten ruhigen Bild
+    store.set(calibKey(sel), { points: res.points, lens: res.lens, at: Date.now(), size: { w: cam.vw, h: cam.vh } }); // Bild der leeren Scheibe folgt mit dem nächsten ruhigen Bild
     cam.setCalibration(res.points, null, res.lens);
     Object.assign(this.cams.get(cam.camId), { calibrated: true, moved: false });
     toast('Kalibrierung gespeichert');
@@ -2302,7 +2551,12 @@ const master = {
       const taken = new Set([...this.cams].filter(([id]) => id !== camId).map(([, c]) => c.name));
       let name = prev.name?.startsWith(base) && !taken.has(prev.name) ? prev.name : base;
       for (let k = 2; taken.has(name); k++) name = `${base} ${k}`;
-      this.cams.set(camId, { ...prev, name, calibrated: info.calibrated, local: false, moved: info.calibrated ? !!info.moved : false, size: info.size || prev.size || null });
+      const custom = this.registry.prefs(camId).name;
+      if (custom) name = custom;
+      this.cams.set(camId, { ...prev, name, calibrated: info.calibrated, local: false, moved: info.calibrated ? !!info.moved : false, size: info.size || prev.size || null, calibAt: info.calibAt || null, calibSize: info.calibSize || null, lastStatusAt: Date.now() });
+      this.registry.remember(camId, { kind: 'companion', name });
+      // in der App deaktiviert oder vom iPad angehalten → beim (Wieder-)Verbinden gleich wieder anhalten
+      if (!this.registry.prefs(camId).enabled || this.compStopped.has(camId)) this.hub.send(camId, { t: 'cmd', cmd: 'pause' });
       this.setRemoteCalib(camId, info.calib, info.lens);
       if (!known) toast(`Kamera „${name}“ verbunden`);
       if (!known && this.lostCams.delete(camId)) this.api.send('connection_restored', { component: 'camera', camera: { id: camId, name } });
@@ -2326,11 +2580,21 @@ const master = {
     });
     this.hub.on('message', (camId, msg) => {
       if (msg.t === 'det') this.onCameraEvent({ ...msg.ev, camId });
-      else if (msg.t === 'status') { const c = this.cams.get(camId); if (c) { c.fps = msg.fps; c.res = msg.res || ''; c.calibrated = msg.calibrated; c.moved = !!msg.moved; c.hidden = !!msg.hidden; } }
+      else if (msg.t === 'status') {
+        const c = this.cams.get(camId);
+        if (c) {
+          Object.assign(c, { fps: msg.fps, res: msg.res || '', calibrated: msg.calibrated, moved: !!msg.moved, hidden: !!msg.hidden, lastStatusAt: Date.now() });
+          // active: läuft die Kamera dort wirklich? (Bestätigung – ältere Versionen melden es nicht)
+          if (typeof msg.active === 'boolean') c.active = msg.active;
+        }
+      }
+      else if (msg.t === 'note') toast(`${this.cams.get(camId)?.name || 'Zusatzkamera'}: ${String(msg.text || '').slice(0, 120)}`, 4000)
       else if (msg.t === 'pong' && Number.isFinite(msg.a) && Number.isFinite(msg.b)) {
         // Uhrabgleich wie bei NTP: Kamerauhr − iPad-Uhr, Mittelwert über die letzten Messungen
         const now = Date.now();
         const rtt = now - msg.a;
+        const cc = this.cams.get(camId);
+        if (cc) cc.rtt = rtt;
         if (rtt < 1000) {
           const off = msg.b - (msg.a + rtt / 2);
           const hist = (this.offsetHist ||= new Map()).get(camId) || [];
@@ -2538,7 +2802,7 @@ const camView = {
     $('#cam-res').onchange = (e) => { store.set('camRes', e.target.value); this.cam.setResolution(e.target.value); if (this.cam.running) this.startCam(); };
     const loop = () => { if (this.cam.running) drawOverlay($('#cam-overlay'), $('#cam-video'), this.cam); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
-    setInterval(() => this.link?.send({ t: 'status', fps: this.cam.fps, res: this.cam.resolutionText, calibrated: !!this.cam.H, moved: this.cam.moved }), 3000);
+    setInterval(() => this.sendStatus(), 3000);
     if (joinParam) this.connect();
   },
 
@@ -2550,25 +2814,72 @@ const camView = {
     this.link = new CameraLink(settings, { camId: this.cam.camId, name: deviceLabel(), calibrated: !!this.cam.H, calib: this.cam.calibration, lens: this.cam.lens, size: this.cam.vw ? { w: this.cam.vw, h: this.cam.vh } : null });
     this.link.on('status', (text, ok) => { $('#cam-conn').textContent = text; $('#cam-conn').classList.toggle('ok', ok); });
     this.link.on('message', (msg) => {
-      if (msg.t === 'cmd' && msg.cmd === 'reset') this.cam.resetReference();
+      if (msg.t === 'cmd') this.onMasterCmd(msg);
       if (msg.t === 'ping') this.link.send({ t: 'pong', a: msg.a, b: Date.now() }); // Uhrabgleich
       if (msg.t === 'state') this.renderState(msg.state);
     });
     try { await this.link.connect(code); } catch (e) { toast(e.message || 'Verbindung fehlgeschlagen'); }
-    if (!this.cam.running) await this.startCam();
+    if (this.pausedByMaster) this.sendStatus();
+    else if (!this.cam.running) await this.startCam();
     else this.link.setPreviewStream(this.cam.stream);
+  },
+
+  /** Zustand ans Hauptgerät: active = Kamera läuft hier wirklich (Bestätigung für „aktiviert/angehalten“). */
+  sendStatus(extra = {}) {
+    this.link?.send({ t: 'status', fps: this.cam.fps, res: this.cam.resolutionText, calibrated: !!this.cam.H, moved: this.cam.moved, active: !!this.cam.running, paused: !!this.pausedByMaster, ...extra });
+  },
+
+  /** Befehle des Hauptgeräts (zentrale Kameraverwaltung am iPad). */
+  async onMasterCmd(msg) {
+    switch (msg.cmd) {
+      case 'reset': this.cam.resetReference(); break;
+      case 'pause':
+        this.pausedByMaster = true;
+        if (this.cam.running) this.stopCam();
+        $('#cam-paused').hidden = false;
+        break;
+      case 'resume':
+        this.pausedByMaster = false;
+        $('#cam-paused').hidden = true;
+        if (!this.cam.running) await this.startCam();
+        break;
+      case 'res':
+        if (!['hd', '4k'].includes(msg.value)) break;
+        $('#cam-res').value = msg.value;
+        store.set('camRes', msg.value);
+        this.cam.setResolution(msg.value);
+        if (this.cam.running) await this.startCam();
+        break;
+      case 'lock': {
+        const locked = this.cam.running ? await this.cam.lockCameraSettings() : null;
+        const text = locked == null ? 'Kamera läuft nicht – nichts gesperrt' : locked.length ? 'Belichtung/Fokus gesperrt' : 'Dieser Browser erlaubt kein Sperren – Helligkeitsausgleich ist aktiv';
+        this.link?.send({ t: 'note', text });
+        break;
+      }
+      default: break;
+    }
+    this.sendStatus();
+  },
+
+  stopCam() {
+    this.cam.stop();
+    $('#btn-cam-start').textContent = 'Kamera starten';
+    $('#btn-cam-calib').disabled = true;
+    $('#cam-hint').hidden = false;
+    $('#cam-hint').textContent = 'Kamera aus';
+    keepAwake(false);
   },
 
   async toggleCam() {
     if (this.cam.running) {
-      this.cam.stop();
-      $('#btn-cam-start').textContent = 'Kamera starten';
-      $('#btn-cam-calib').disabled = true;
-      $('#cam-hint').hidden = false;
-      keepAwake(false);
+      this.stopCam();
+      this.sendStatus();
       return;
     }
-    this.startCam();
+    this.pausedByMaster = false; // hier bewusst gestartet
+    $('#cam-paused').hidden = true;
+    await this.startCam();
+    this.sendStatus();
   },
 
   async startCam() {
@@ -2584,7 +2895,7 @@ const camView = {
       $('#btn-cam-calib').disabled = false;
       $('#cam-hint').hidden = true;
       keepAwake(true);
-      this.link?.updateInfo({ calibrated: !!calib, calib: calib?.points || null, lens: this.cam.lens, size: { w: this.cam.vw, h: this.cam.vh } });
+      this.link?.updateInfo({ calibrated: !!calib, calib: calib?.points || null, lens: this.cam.lens, size: { w: this.cam.vw, h: this.cam.vh }, calibAt: calib?.at || null, calibSize: calib?.size || null });
       this.link?.setPreviewStream(this.cam.stream); // Live-Bild fürs iPad
       fillCameraSelect($('#cam-select'), sel);
       if (!calib && !this.cam.usedFallback) toast('Bitte jetzt kalibrieren');
@@ -2595,7 +2906,7 @@ const camView = {
 
   /** iPhone im Hintergrund: Safari hält die Kamera an – dem iPad sofort melden (soweit iOS das noch zulässt). */
   onVisibility(visible) {
-    this.link?.send({ t: 'status', fps: visible ? this.cam.fps : 0, res: this.cam.resolutionText, calibrated: !!this.cam.H, moved: this.cam.moved, hidden: !visible });
+    this.sendStatus({ fps: visible ? this.cam.fps : 0, hidden: !visible });
   },
 
   reviveCam() {
@@ -2610,9 +2921,10 @@ const camView = {
   async calibrate() {
     const res = await calibrate(this.cam.snapshot(), this.cam.calibration, this.cam.lens);
     if (!res) return;
-    store.set(calibKey('cam-' + ($('#cam-select').value || 'default')), { points: res.points, lens: res.lens });
+    const meta = { at: Date.now(), size: { w: this.cam.vw, h: this.cam.vh } };
+    store.set(calibKey('cam-' + ($('#cam-select').value || 'default')), { points: res.points, lens: res.lens, ...meta });
     this.cam.setCalibration(res.points, null, res.lens);
-    this.link?.updateInfo({ calibrated: true, moved: false, calib: res.points, lens: res.lens, size: { w: this.cam.vw, h: this.cam.vh } });
+    this.link?.updateInfo({ calibrated: true, moved: false, calib: res.points, lens: res.lens, size: meta.size, calibAt: meta.at, calibSize: meta.size });
     toast('Kalibrierung gespeichert');
   },
 
@@ -2875,8 +3187,9 @@ function openSettings() {
     else settings.iceServers = ice;
     saveSettings();
     master.localCam?.setSensitivity(settings.sensitivity);
-    master.localCam?.setResolution(settings.camRes);
-    master.usbCams?.applySettings({ sensitivity: settings.sensitivity, resolution: settings.camRes });
+    master.localCam?.setResolution(master.resFor(master.mainCamId()));
+    master.usbCams?.applySettings({ sensitivity: settings.sensitivity });
+    for (const s of master.usbCams?.slots || []) master.usbCams.run(s.id).node?.setResolution(master.resFor(master.usbCamId(s)));
     toast(resChanged && master.localCam?.running ? 'Gespeichert – neue Auflösung ab dem nächsten Kamerastart' : 'Gespeichert');
   };
   dlg.showModal();

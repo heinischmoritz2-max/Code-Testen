@@ -207,7 +207,7 @@ export class LocalCamSet {
     const before = force ? [] : this.liveTracks(id);
     try {
       if (!r.node) r.node = this.makeNode(s, this.root ? this.makeTile(s).video : null);
-      const st = this.h.settings?.() || {};
+      const st = this.h.settings?.(s) || {};
       if (st.resolution) r.node.setResolution?.(st.resolution);
       await r.node.start(deviceId, { allowFallback: false });
       if (st.sensitivity) r.node.setSensitivity?.(st.sensitivity);
@@ -351,7 +351,7 @@ export class LocalCamSet {
     if (!s || r.state !== 'running') return;
     const res = await this.h.calibrate(r.node);
     if (!res?.points) return;
-    this.h.saveCalib(this.calibKey(s), { points: res.points, lens: res.lens || null });
+    this.h.saveCalib(this.calibKey(s), { points: res.points, lens: res.lens || null, at: Date.now(), size: r.node.vw ? { w: r.node.vw, h: r.node.vh } : null });
     r.node.setCalibration(res.points, null, res.lens || null);
     this.h.register(s, r.node, { calibrated: true, moved: false });
     this.h.toast(`${s.name}: Kalibrierung gespeichert`);
