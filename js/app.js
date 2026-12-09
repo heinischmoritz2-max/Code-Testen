@@ -358,6 +358,7 @@ const master = {
       this.game = saved.game;
       this.participants = saved.participants;
       this.matchCfg = saved.matchCfg;
+      this.series = saved.series;
       if (saved.committed) this.commits.committed.set(saved.committed[0], saved.committed[1]);
       if (announce) toast('Laufendes Spiel wiederhergestellt');
       this.api?.send('game_started', { config: this.game.config, participants: this.participants, resumed: true });
@@ -378,6 +379,7 @@ const master = {
     store.set('match', {
       v: 1, savedAt: Date.now(), game: this.game.toJSON(), participants: this.participants, matchCfg: this.matchCfg,
       committed: this.commits.isCommitted(view) ? [view.key, view.signature] : null,
+      series: this.series || null,
     });
   },
 
@@ -389,7 +391,8 @@ const master = {
       const game = gameFromJSON(m.game);
       const parts = (Array.isArray(m.participants) ? m.participants : []).map((p) => ({ ...p, name: playerName(p.name) }));
       if (game.state.finished || parts.length !== game.state.players.length) return null;
-      return { game, participants: parts.map((p) => ({ ...p })), matchCfg: m.matchCfg || game.config, committed: Array.isArray(m.committed) ? m.committed : null };
+      const series = Array.isArray(m.series) && m.series.length === parts.length && m.series.every((x) => Number.isInteger(x) && x >= 0) ? m.series : null;
+      return { game, participants: parts.map((p) => ({ ...p })), matchCfg: m.matchCfg || game.config, committed: Array.isArray(m.committed) ? m.committed : null, series };
     } catch { return null; }
   },
 
@@ -463,7 +466,19 @@ const master = {
 
   // ---------- UI ----------
   bindUi() {
-    $('#btn-next').onclick = () => this.action({ kind: 'next' });
+    $('#btn-next').onclick = () => {
+      if (this.canContinueMatch()) return this.continueMatch();
+      this.action({ kind: 'next' });
+    };
+    $('#match-stats').onclick = (e) => {
+      const step = e.target.closest('[data-rlegs]');
+      if (step) {
+        this.rematchLegs = Math.min(21, Math.max(1, (this.rematchLegs || 1) + Number(step.dataset.rlegs)));
+        this.renderMatchStats();
+        return;
+      }
+      if (e.target.closest('#btn-rematch')) this.continueMatch();
+    };
     $('#btn-keypad').onclick = () => {
       if (this.isBotTurn()) return toast('Der Bot ist am Wurf');
       keypad.open(this.selected >= 0 ? `Dart ${this.selected + 1} korrigieren` : 'Dart eintragen', (s) => this.manualDart(s), {
@@ -706,6 +721,7 @@ const master = {
     this.board.setTarget(this.isAtc() && !sum.finished && !sum.legOver && this.phase !== 'bulloff' ? sum.target : null, sum.config.atcHit);
     this.renderBullOff();
     this.renderMatchStats();
+    $('#btn-next').textContent = this.canContinueMatch() ? 'Weiter spielen ›' : 'Weiter ›';
     this.renderAverage(sum);
     this.renderCricket(sum);
 
@@ -1411,8 +1427,10 @@ const master = {
   },
 
   /** Neues lokales Spiel mit Teilnehmern; optional mit Ausbullen. */
-  startMatch(cfg, participants, starter = 'order') {
+  startMatch(cfg, participants, starter = 'order', { series = null } = {}) {
     clearTimeout(this.botTimer); this.botTimer = null;
+    this.series = series; // Gesamtstand über mehrere Matches („Weiter spielen“)
+    this.rematchLegs = null;
     clearTimeout(this.bullStartTimer);
     clearTimeout(this.bullRethrowTimer);
     this.mode = 'local';
@@ -1429,7 +1447,8 @@ const master = {
       this.afterChange();
       return;
     }
-    const first = starter === 'random' ? Math.floor(Math.random() * this.participants.length) : 0;
+    const first = starter === 'random' ? Math.floor(Math.random() * this.participants.length)
+      : Number.isInteger(starter) && starter >= 0 && starter < this.participants.length ? starter : 0;
     this.phase = 'game';
     this.bull = null;
     this.newLocalGame({ ...base, firstPlayer: first });
@@ -1570,6 +1589,7 @@ const master = {
       this.matchRecorded = true;
       const parts = g.config.players.map((_, i) => ({ profileId: this.participants?.[i]?.profileId || null, bot: this.participants?.[i]?.bot || null }));
       this.playerStore.recordMatch(g, parts);
+      this.rematchLegs = g.config.legsToWin || 1;
     }
     const rows = this.isCricket()
       ? [['MPR (Marks pro Aufnahme)', 'mpr'], ['Marks', 'marks'], ['Punkte', 'points'], ['Darts', 'darts'], ['Beste Aufnahme (Marks)', 'bestTurnMarks'], ['5+ Marks', 'fiveMarks'], ['9 Marks', 'nineMarks'], ['Legs', 'legs']]
@@ -1579,7 +1599,59 @@ const master = {
     const stats = g.state.players.map((_, i) => g.playerStats(i));
     box.hidden = false;
     box.innerHTML = `<table class="measure"><tr><th>Statistik</th>${g.state.players.map((p) => `<th>${escapeHtml(p.name)}</th>`).join('')}</tr>`
-      + rows.map(([label, k]) => `<tr><td>${label}</td>${stats.map((s) => `<td>${fmtStat(k, s[k])}</td>`).join('')}</tr>`).join('') + '</table>';
+      + rows.map(([label, k]) => `<tr><td>${label}</td>${stats.map((s) => `<td>${fmtStat(k, s[k])}</td>`).join('')}</tr>`).join('') + '</table>'
+      + this.rematchHtml();
+  },
+
+  /** Nach dem Match: gleiche Spieler und Regeln, Anzahl Legs wählbar – startet erst mit „Weiter“. */
+  canContinueMatch() {
+    return this.mode === 'local' && this.phase === 'game' && !!this.game?.state.finished && !!this.participants?.length;
+  },
+
+  nextStarter() {
+    const n = this.participants?.length || 1;
+    return ((this.game?.config.firstPlayer ?? 0) + 1) % n;
+  },
+
+  rematchHtml() {
+    if (!this.canContinueMatch()) return '';
+    const legs = this.rematchLegs || this.game.config.legsToWin || 1;
+    const names = this.game.state.players.map((p) => p.name);
+    // Gesamtstand über alle Matches dieser Runde (das gerade beendete eingerechnet)
+    const won = this.seriesWith(this.game.state.winner);
+    const series = won.reduce((a, b) => a + b, 0) > 1
+      ? `<div class="rematch-series">Gesamtstand: ${names.map((n, i) => `${escapeHtml(n)} <b>${won[i]}</b>`).join(' · ')}</div>` : '';
+    const span = names.length === 2 && legs > 1 ? ` (höchstens ${2 * legs - 1} Legs)` : '';
+    return `<div class="rematch" id="rematch">
+      <div><b>Weiter spielen</b> <span class="muted small">– gleiche Spieler und Regeln</span></div>
+      ${series}
+      <div class="rematch-legs">
+        <span>Legs zum Sieg</span>
+        <button type="button" class="btn small" data-rlegs="-1" aria-label="Weniger Legs"${legs <= 1 ? ' disabled' : ''}>−</button>
+        <b id="rematch-legs">${legs}</b>
+        <button type="button" class="btn small" data-rlegs="1" aria-label="Mehr Legs"${legs >= 21 ? ' disabled' : ''}>+</button>
+      </div>
+      <p class="muted small">${legs === 1 ? 'Ein Leg entscheidet.' : `Wer zuerst ${legs} Legs gewinnt${span}.`} Es beginnt: <b>${escapeHtml(names[this.nextStarter()] || '')}</b></p>
+      <button type="button" class="btn primary" id="btn-rematch">Weiter ›</button>
+    </div>`;
+  },
+
+  seriesWith(winner) {
+    const n = this.game.state.players.length;
+    const won = this.series?.length === n ? [...this.series] : Array(n).fill(0);
+    if (winner != null && winner >= 0 && winner < n) won[winner]++;
+    return won;
+  },
+
+  continueMatch() {
+    if (!this.canContinueMatch()) return;
+    const legs = this.rematchLegs || this.game.config.legsToWin || 1;
+    const series = this.seriesWith(this.game.state.winner);
+    const { firstPlayer, id, ...cfg } = { ...(this.matchCfg || this.game.config), legsToWin: legs };
+    settings.game = { ...settings.game, legsToWin: legs };
+    saveSettings();
+    this.startMatch(cfg, this.participants, this.nextStarter(), { series });
+    toast(`Neues Match – ${this.participants[this.game.config.firstPlayer]?.name} beginnt`);
   },
 
   /** Aufnahme als Summe eintragen (Tastenfeld „Aufnahme“). */

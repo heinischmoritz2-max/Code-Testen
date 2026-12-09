@@ -111,6 +111,9 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
 * **X01** (101–1001), Double/Master/Single Out, Double In, mehrere Legs, bis zu 8 Spieler,
   3-Dart-Average, Checkout-Vorschläge, Sprachansage der Punkte.
 * **Korrektur & manuelle Eingabe:** auf ein Dart-Feld tippen, dann auf die Scheibe oder das Tastenfeld.
+* **Weiter spielen nach dem Match:** Unter der Statistik die Anzahl Legs zum Sieg einstellen (− / +),
+  dann *Weiter*. Gleiche Spieler und Regeln, der Beginner wechselt, ein Gesamtstand zählt die
+  gewonnenen Matches. Es geht erst mit *Weiter* los, nie von selbst; *Neues Spiel* setzt alles zurück.
 * **Tastenfeld im Spielbildschirm:** *Double* oder *Triple* antippen (gilt für den nächsten Dart),
   dann die Zahl; *25* = Single-Bull, *Bull* = 50 (Double + 25 ergibt ebenfalls Bull), *0* = daneben.
   Über „Tastenfeld“ ein-/ausklappbar, die Wahl bleibt gespeichert.
