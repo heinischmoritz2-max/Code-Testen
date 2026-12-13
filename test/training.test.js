@@ -1,0 +1,230 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createGame, gameFromJSON } from '../js/atc.js';
+import { parseSegment } from '../js/board.js';
+import { botDart, mulberry32 } from '../js/bot.js';
+import { Checkout121Game, Bobs27Game, ShanghaiGame, HalveItGame, HighscoreGame, isTrainingMode, trainingLobbyKey, describeTraining, HALVE_IT_TARGETS } from '../js/training.js';
+
+const d = (g, n, meta) => g.dart(parseSegment(n), meta);
+const visit = (g, ...darts) => { for (const x of darts) d(g, x); g.next(); };
+
+test('createGame kennt alle neuen Modi', () => {
+  for (const [mode, C] of [['c121', Checkout121Game], ['bobs27', Bobs27Game], ['shanghai', ShanghaiGame], ['halveit', HalveItGame], ['highscore', HighscoreGame]]) {
+    const g = createGame({ mode, players: ['A'] });
+    assert.ok(g instanceof C, mode);
+    assert.ok(g.isTraining);
+    assert.ok(isTrainingMode(mode));
+    assert.ok(trainingLobbyKey({ mode }));
+    assert.ok(describeTraining({ mode }));
+    assert.equal(typeof g.title(), 'string');
+  }
+  assert.equal(isTrainingMode('x01'), false);
+  assert.equal(isTrainingMode('toString'), false);
+});
+
+test('121: Checkout mit Double Out → Ziel +1, Fehlversuch nach 9 Darts', () => {
+  const g = new Checkout121Game({ players: ['A'], coRounds: 3 });
+  assert.equal(g.state.players[0].score, 121);
+  visit(g, 'T20', 'T11', 'D14'); // 60 + 33 + 28 = 121
+  let p = g.state.players[0];
+  assert.equal(p.successes, 1);
+  assert.equal(p.target, 122);
+  assert.equal(p.score, 122);
+  assert.equal(p.highest, 121);
+  // 122 nicht geschafft: drei Aufnahmen, dann gleiches Ziel (Standard)
+  visit(g, 'S20', 'S20', 'S20'); // 62 Rest
+  assert.equal(g.state.players[0].score, 62);
+  visit(g, 'S20', 'S1', 'S1');   // 40
+  assert.equal(g.dartsLeft(), 3);
+  visit(g, 'S20', 'S10', 'S1');  // 9 Darts vorbei
+  p = g.state.players[0];
+  assert.equal(p.round, 2);
+  assert.equal(p.target, 122, 'Fehlversuch: Ziel bleibt');
+  assert.equal(p.score, 122);
+  // Bust zählt als Aufnahme, Rest zurück
+  visit(g, 'T20', 'T20');        // 2 Rest
+  visit(g, 'S2');                // Bust (Rest 0 ohne Doppel)
+  assert.equal(g.state.players[0].score, 2);
+  visit(g, 'D1');                // Checkout im dritten Versuch, Aufnahme 3
+  assert.ok(g.state.finished);
+  assert.equal(g.state.winner, 0);
+  const st = g.playerStats(0);
+  assert.equal(st.successes, 2);
+  assert.equal(st.attempts, 3);
+  assert.equal(st.highest, 122);
+  assert.equal(st.successRate, 66.7);
+});
+
+test('121: „zurück auf Start“, Wechsel der Spieler je Aufnahme, Höchstgrenze 170', () => {
+  const g = new Checkout121Game({ players: ['A', 'B'], coRounds: 2, coFail: 'reset', coStart: 170 });
+  visit(g, 'T20', 'T20', 'Bull'); // A: 170 geschafft → bleibt 170
+  assert.equal(g.state.players[0].target, 170);
+  assert.equal(g.state.current, 1);
+  visit(g, 'S1');                 // B Aufnahme 1
+  assert.equal(g.state.current, 0, 'abwechselnd je Aufnahme');
+  const g2 = new Checkout121Game({ players: ['A'], coRounds: 2, coFail: 'reset', coStart: 121 });
+  visit(g2, 'T20', 'T11', 'D14'); // 121 ✓ → 122
+  visit(g2); visit(g2); visit(g2); // 9 Darts daneben
+  assert.equal(g2.state.players[0].target, 121, 'zurück auf Start');
+  assert.equal(g2.state.players[0].darts, 12, 'fehlende Darts zählen');
+});
+
+test('121: Checkout-Hinweis, keine Summen-Eingabe, Rückgängig per Replay', () => {
+  const g = new Checkout121Game({ players: ['A'] });
+  assert.deepEqual(g.summary().checkout, ['T20', 'T7', 'D20']);
+  assert.equal(g.total(60), false);
+  d(g, 'T20');
+  assert.equal(g.state.players[0].score, 61);
+  g.undo();
+  assert.equal(g.state.players[0].score, 121);
+  assert.match(g.hint(g.summary()), /Ziel 121 · noch 9 Darts/);
+});
+
+test("Bob's 27: Doppel zählen doppelt, ohne Treffer Abzug, unter 0 ausgeschieden", () => {
+  const g = new Bobs27Game({ players: ['A', 'B'] });
+  assert.equal(g.state.players[0].score, 27);
+  visit(g, 'D1', 'D1', 'S1');    // A: +2 +2 = 31
+  assert.equal(g.state.players[0].score, 31);
+  visit(g, 'S1', 'S1', 'T1');    // B: kein Doppel → −2 = 25
+  assert.equal(g.state.players[1].score, 25);
+  assert.equal(g.state.turns.at(-1).penalty, 2);
+  // B fällt bis D7 unter 0 (25 − 4 − 6 − 8 − 10 = −3)
+  for (let r = 2; r <= 5; r++) { visit(g, `D${r}`); visit(g); }
+  assert.ok(g.state.players[1].out, 'B unter 0 → raus');
+  assert.equal(g.state.players[1].score, -3);
+  assert.equal(g.state.current, 0);
+  visit(g, 'D6');
+  assert.equal(g.state.current, 0, 'ausgeschiedene Spieler werden übersprungen');
+  // A trifft nichts mehr: 71 → 57 → 41 → 23 → 3 → −19 bei D11 → auch raus, Spiel vorbei
+  while (!g.state.finished) visit(g);
+  assert.ok(g.state.players[0].out);
+  assert.equal(g.state.players[0].score, -19);
+  assert.equal(g.playerStats(0).reached, 'D11');
+  assert.equal(g.state.winner, 1, 'höherer (weniger negativer) Stand gewinnt');
+  assert.equal(g.rounds, 21);
+});
+
+test("Bob's 27: weiter bei Minus, ohne Bull", () => {
+  const g = new Bobs27Game({ players: ['A'], bobsMinus: true, bobsBull: false });
+  for (let r = 0; r < 20; r++) visit(g);
+  assert.ok(g.state.finished);
+  assert.equal(g.state.players[0].score, 27 - 420);
+  assert.equal(g.state.players[0].out, false);
+});
+
+test('Shanghai: nur die Rundenzahl zählt, Shanghai gewinnt sofort', () => {
+  const g = new ShanghaiGame({ players: ['A', 'B'] });
+  visit(g, 'T1', 'S1', 'S20');  // A: 3 + 1 = 4
+  assert.equal(g.state.players[0].score, 4);
+  visit(g, 'S1');               // B: 1
+  d(g, 'S2'); d(g, 'D2');
+  assert.equal(g.state.finished, false);
+  d(g, 'T2');                   // A: Shanghai in Runde 2
+  assert.ok(g.state.finished);
+  assert.equal(g.state.winner, 0);
+  assert.ok(g.state.turns.at(-1).checkout);
+  assert.equal(g.speech(g.summary(), 'de'), 'Shanghai!');
+  // ohne Sofortsieg: 7 Runden, Punkte entscheiden
+  const h = new ShanghaiGame({ players: ['A', 'B'], shWin: false });
+  for (let r = 1; r <= 7; r++) { visit(h, `S${r}`, `D${r}`, `T${r}`); visit(h, `S${r}`); }
+  assert.ok(h.state.finished);
+  assert.equal(h.state.players[0].score, 6 * 28);
+  assert.equal(h.state.winner, 0);
+});
+
+test('Halve-It: Ziele, Doppel/Triple/Bull-Runden, ohne Treffer halbiert', () => {
+  const g = new HalveItGame({ players: ['A'] });
+  assert.equal(g.rounds, HALVE_IT_TARGETS.length);
+  visit(g, 'T12', 'S12', 'S5'); // 36 + 12 = 48
+  assert.equal(g.state.players[0].score, 48);
+  visit(g, 'S20');              // 13 verfehlt → 24
+  assert.equal(g.state.players[0].score, 24);
+  assert.ok(g.state.turns.at(-1).halved);
+  visit(g, 'S14');              // 38
+  visit(g, 'D20', 'Bull');      // Doppel-Runde: D20 = 40, Bull (Doppel) = 50 → 128
+  assert.equal(g.state.players[0].score, 128);
+  visit(g); visit(g); visit(g); // 15,16,17 verfehlt → 64, 32, 16
+  assert.equal(g.state.players[0].score, 16);
+  visit(g, 'T19');              // Triple-Runde: 57 → 73
+  assert.equal(g.state.players[0].score, 73);
+  visit(g); visit(g); visit(g); // 18,19,20 → 36, 18, 9
+  visit(g, 'S25');              // Bull-Runde: 25 → 34
+  assert.ok(g.state.finished);
+  assert.equal(g.state.players[0].score, 34);
+  assert.equal(g.playerStats(0).halved, 7);
+  assert.deepEqual(g.boardTarget(), null, 'nach Spielende kein Ziel');
+  const g2 = new HalveItGame({ players: ['A'] });
+  for (let i = 0; i < 3; i++) visit(g2, `S${12 + i}`);
+  assert.deepEqual(g2.boardTarget(), { number: 'D', hit: 'double' });
+});
+
+test('Highscore: alle Punkte, Summen-Eingabe, Statistik', () => {
+  const g = new HighscoreGame({ players: ['A', 'B'], hsRounds: 2 });
+  visit(g, 'T20', 'T20', 'T20');
+  assert.equal(g.total(100), true, 'Summe für B');
+  g.next();
+  assert.equal(g.state.players[1].score, 100);
+  visit(g, 'S1');
+  assert.equal(g.total(26), true);
+  g.next();
+  assert.ok(g.state.finished);
+  assert.equal(g.state.winner, 0);
+  const a = g.playerStats(0);
+  assert.equal(a.score, 181);
+  assert.equal(a.s180, 1);
+  assert.equal(a.perTurn, 90.5);
+  assert.equal(g.playerStats(1).score, 126);
+});
+
+test('Nicht erkannter Dart: zählt nichts, „Weiter“ gesperrt, Eintragen rechnet neu', () => {
+  const g = new HalveItGame({ players: ['A'] });
+  d(g, 'S12');
+  g.unknownDart({ guesses: ['S12', 'S5'] });
+  d(g, 'S12');
+  assert.equal(g.state.players[0].score, 12, 'Dart nach dem unbekannten wartet');
+  assert.equal(g.next(), false);
+  g.correct(1, parseSegment('T12'));
+  assert.equal(g.state.players[0].score, 12 + 36 + 12);
+  assert.equal(g.next(), true);
+});
+
+test('Gleiche Dart-Kennung zählt nie zweimal; Replay nach JSON gleich', () => {
+  for (const mode of ['c121', 'bobs27', 'shanghai', 'halveit', 'highscore']) {
+    const g = createGame({ mode, players: ['A', 'B'] });
+    assert.equal(d(g, 'D1', { rid: 'x1' }), true);
+    assert.equal(d(g, 'D1', { rid: 'x1' }), false, mode);
+    d(g, 'S12'); g.next(); d(g, 'T20'); g.next(); d(g, 'D2');
+    const h = gameFromJSON(JSON.parse(JSON.stringify(g.toJSON())));
+    assert.deepEqual(h.summary().players, g.summary().players, mode);
+    assert.equal(h.constructor, g.constructor);
+  }
+});
+
+test('Bot spielt jeden Modus regelkonform bis zum Ende', () => {
+  for (const mode of ['c121', 'bobs27', 'shanghai', 'halveit', 'highscore']) {
+    const g = createGame({ mode, players: ['Bot', 'Bot 2'], coRounds: 3 });
+    const rng = mulberry32(7);
+    let guard = 0;
+    while (!g.state.finished && guard++ < 2000) {
+      if (g.state.turn.complete) { g.next(); continue; }
+      const t = botDart(g, 5, rng);
+      g.dart(t.segment, { point: t.point, source: 'bot' });
+    }
+    assert.ok(g.state.finished, mode);
+    assert.ok(g.state.winner === 0 || g.state.winner === 1);
+  }
+});
+
+test('Starker Bot trifft bei Bob’s 27 mehr Doppel als ein Anfänger', () => {
+  const play = (lvl) => {
+    let hits = 0;
+    for (let k = 0; k < 20; k++) {
+      const g = new Bobs27Game({ players: ['Bot'], bobsMinus: true });
+      const rng = mulberry32(100 + k);
+      while (!g.state.finished) { if (g.state.turn.complete) { g.next(); continue; } const t = botDart(g, lvl, rng); g.dart(t.segment, { point: t.point }); }
+      hits += g.playerStats(0).hits;
+    }
+    return hits;
+  };
+  assert.ok(play(6) > play(1) * 2);
+});

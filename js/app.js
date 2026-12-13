@@ -4,6 +4,7 @@ import { scoreAt, seg, parseSegment, centerOf } from './board.js';
 import { newId, isPossibleTotal, isRepeatedNext } from './game.js';
 import { createGame, gameFromJSON, ATC_HIT_LABEL } from './atc.js';
 import { CRICKET_NUMBERS } from './cricket.js';
+import { isTrainingMode, describeTraining, trainingLobbyKey, TRAINING_MODES } from './training.js';
 import { densityGrid, analyzeThrows } from './heatmap.js';
 import { createBackup, parseBackup, mergeData, replaceData } from './backup.js';
 import { MeasureLog } from './measure.js';
@@ -728,7 +729,7 @@ const master = {
     $('#btn-keypad').onclick = () => {
       if (this.isBotTurn()) return toast('Der Bot ist am Wurf');
       keypad.open(this.selected >= 0 ? `Dart ${this.selected + 1} korrigieren` : 'Dart eintragen', (s) => this.manualDart(s), {
-        allowTotal: this.selected < 0 && this.isX01(),
+        allowTotal: this.selected < 0 && this.allowsTotal(),
         remaining: () => this.game.currentPlayer.score,
         minCheckoutDarts: (score) => this.game.minCheckoutDarts(score),
         onTotal: (t, d) => this.enterTotal(t, d),
@@ -894,16 +895,20 @@ const master = {
       playersEl.innerHTML = '<div class="player active"><div class="p-name">Würfe werden an die Schnittstelle weitergeleitet</div></div>';
       $('#leg-label').textContent = '';
     } else {
-      $('#leg-label').textContent = this.isCricket()
+      $('#leg-label').textContent = this.isTraining()
+        ? this.game.title()
+        : this.isCricket()
         ? `Cricket · ${sum.config.cricketVariant === 'cutthroat' ? 'Cut-Throat' : 'Standard'} · Leg ${sum.legNo}`
         : this.isAtc()
         ? `Around the Clock · ${ATC_HIT_LABEL[sum.config.atcHit] || ''}${sum.config.atcBull ? ' · mit Bull' : ''}${sum.config.atcJump ? ' · Springen' : ''} · Leg ${sum.legNo}`
         : `${sum.config.startScore} · ${{ double: 'Double Out', master: 'Master Out', single: 'Single Out' }[sum.config.outMode]} · Leg ${sum.legNo}`;
       playersEl.innerHTML = sum.players.map((p, i) => `
-        <div class="player ${i === sum.current && !sum.finished ? 'active' : ''} ${sum.winner === i ? 'winner' : ''}">
+        <div class="player ${i === sum.current && !sum.finished ? 'active' : ''} ${sum.winner === i ? 'winner' : ''}${p.out ? ' out' : ''}">
           <div class="p-name">${escapeHtml(p.name)}${this.mode === 'online' && i === this.myIndex ? ' <small>(du)</small>' : ''}${this.participant(i)?.bot ? ` <span class="bot">🤖 Ø ~${botLevel(this.participant(i).bot).average}</span>` : ''}</div>
           <div class="p-score">${escapeHtml(p.display ?? p.score)}</div>
-          <div class="p-stats">${this.isCricket()
+          <div class="p-stats">${this.isTraining()
+            ? this.game.chips(i).map((c) => `<span>${escapeHtml(c)}</span>`).join('')
+            : this.isCricket()
             ? `<span>Legs ${p.legs}</span><span>MPR ${p.mpr != null ? p.mpr.toFixed(2) : '–'}</span><span>Offen ${p.open.length}</span><span>Darts ${p.darts}</span>`
             : this.isAtc()
             ? `<span>Legs ${p.legs}</span><span>Ziel ${escapeHtml(p.display)}</span><span>Treffer ${p.hitRate != null ? fmtAvg(p.hitRate) + ' %' : '–'}</span><span>Darts ${p.darts}</span>`
@@ -916,7 +921,9 @@ const master = {
     $$('#turn-darts .dart-box').forEach((b, i) => {
       const d = darts[i];
       let sub = '';
+      const trNote = d && this.isTraining() ? this.game.dartNote(d) : null;
       if (d?.unknown) sub = '<em>nicht erkannt</em>';
+      else if (trNote) sub = `<em>${escapeHtml(trNote)}</em>`;
       else if (d && this.isAtc() && !d.deferred) sub = d.hit ? '<em>✓ Treffer</em>' : '<em>kein Treffer</em>';
       else if (d && this.isCricket() && !d.deferred) sub = d.marks ? `<em>${d.marks} Mark${d.marks === 1 ? '' : 's'}${d.points ? ` · +${d.points}` : ''}</em>` : '<em>–</em>';
       else if (d?.deferred) sub = '<em>wartet</em>';
@@ -927,8 +934,9 @@ const master = {
       b.classList.toggle('uncertain', !!d?.unknown);
       b.classList.toggle('selected', this.selected === i);
     });
-    $('#turn-total').textContent = this.isAtc() ? `+${sum.turn.score}` : sum.turn.score;
-    $('.turn-total small').textContent = this.isAtc() ? 'Felder weiter' : this.isCricket() ? 'Marks' : 'Aufnahme';
+    const trTurn = this.isTraining() ? this.game.turnInfo(sum) : null;
+    $('#turn-total').textContent = trTurn ? trTurn.value : this.isAtc() ? `+${sum.turn.score}` : sum.turn.score;
+    $('.turn-total small').textContent = trTurn ? trTurn.label : this.isAtc() ? 'Felder weiter' : this.isCricket() ? 'Marks' : 'Aufnahme';
 
     // Nicht erkannter Dart: Auswahl anbieten, nie selbst entscheiden
     const ui = darts.findIndex((d) => d.unknown);
@@ -950,7 +958,8 @@ const master = {
     let msg = '';
     if (this.scorerLost?.size) msg = `⚠️ Wertungskamera ohne Bild: ${[...this.scorerLost.keys()].map(escapeHtml).join(', ')} – ihre Treffer fehlen (es wird nicht auf eine andere Kamera umgestellt). Kamera prüfen oder unter „Alle Kameras“ deaktivieren. `;
     if (movedCams.length) msg += `⚠️ Kamera verschoben (${movedCams.map((c) => escapeHtml(c.name)).join(', ')}) – bitte neu kalibrieren. `;
-    if (sum.finished) msg += `🏆 ${escapeHtml(sum.players[sum.winner].name)} gewinnt das Spiel!`;
+    if (sum.finished && sum.tie) msg += `🤝 Punktgleich – ${escapeHtml(sum.players[sum.winner].name)} gewinnt nach Treffern/Darts`;
+    else if (sum.finished) msg += `🏆 ${escapeHtml(sum.players[sum.winner].name)} gewinnt das Spiel!`;
     else if (sum.legOver) msg += `🎯 Leg an ${escapeHtml(sum.players[sum.current].name)} – „Weiter“ für das nächste Leg`;
     else if (ui >= 0) msg += `Dart ${ui + 1} nicht erkannt – bitte eintragen, sonst geht es nicht weiter`;
     else if (sum.turn.bust) msg += '💥 Überworfen (Bust) – Darts ziehen';
@@ -958,7 +967,9 @@ const master = {
     else if (this.mode === 'online' && sum.current !== this.myIndex) msg += `${escapeHtml(sum.players[sum.current]?.name || 'Gegner')} ist am Wurf`;
     else if (this.isBotTurn()) msg += `🤖 ${escapeHtml(sum.players[sum.current].name)} wirft …`;
     $('#message').innerHTML = msg;
-    $('#checkout').textContent = this.isCricket()
+    $('#checkout').textContent = this.isTraining()
+      ? this.game.hint(sum)
+      : this.isCricket()
       ? (sum.finished || sum.legOver ? '' : `Offen: ${sum.players[sum.turn.player].open.map((n) => (n === 25 ? 'Bull' : n)).join(', ') || '– alles zu'}`)
       : this.isAtc()
       ? (sum.finished || sum.legOver ? '' : `Ziel: ${sum.targetLabel}`)
@@ -967,7 +978,9 @@ const master = {
     if (sum.turn.total != null) $('#turn-darts .dart-box').innerHTML = `${sum.turn.total}<em>Summe</em>`;
     this.board.setDarts(darts.map((d) => ({ ...d, uncertain: d.unknown, point: d.point || (d.unknown ? null : centerOf(d.number, d.multiplier)) })), this.selected);
     this.renderCamHints(darts);
-    this.board.setTarget(this.isAtc() && !sum.finished && !sum.legOver && this.phase !== 'bulloff' ? sum.target : null, sum.config.atcHit);
+    const trTarget = this.isTraining() && this.phase !== 'bulloff' ? this.game.boardTarget() : null;
+    if (trTarget) this.board.setTarget(trTarget.number, trTarget.hit);
+    else this.board.setTarget(this.isAtc() && !sum.finished && !sum.legOver && this.phase !== 'bulloff' ? sum.target : null, sum.config.atcHit);
     this.renderBullOff();
     this.renderMatchStats();
     $('#btn-next').textContent = this.canContinueMatch() ? 'Weiter spielen ›' : 'Weiter ›';
@@ -1038,7 +1051,8 @@ const master = {
     const player = detect ? null : { id: t.player, name: sum.players[t.player]?.name };
     const extra = [];
     if (t.bust) extra.push(['bust_detected', { player, score: sum.players[t.player]?.score }]);
-    if (t.checkout) {
+    // Trainingsspiele haben keine Legs: ein Checkout bei 121 beendet nur einen Versuch
+    if (t.checkout && !(this.isTraining() && !sum.finished)) {
       extra.push(['leg_completed', { winner: player, legNo: sum.legNo, legs: sum.players.map((p) => p.legs) }]);
       if (sum.finished) extra.push(['match_completed', { winner: player, players: sum.players }]);
     }
@@ -1342,7 +1356,8 @@ const master = {
     // Doppeltes „Weiter“ (Knopf + automatisch, iPhone, Pedal …) würde den nächsten Spieler mit 0 überspringen
     if (a.kind === 'next' && from === 'me') {
       const st = this.mode === 'detect' ? null : this.game.state;
-      const inTurn = this.mode === 'detect' ? this.detectTurn.length : st.turn.darts.length;
+      // Summen-Eingabe zählt als gefüllte Aufnahme (sie hat keine Einzeldarts)
+      const inTurn = this.mode === 'detect' ? this.detectTurn.length : st.turn.darts.length || (st.turn.total != null ? 1 : 0);
       if (isRepeatedNext(this.lastNextAt, Date.now(), inTurn, !!st?.legOver)) {
         this.logApi('doppeltes „Weiter“ ignoriert');
         toast('Schon weitergeschaltet – für eine leere Aufnahme kurz warten und erneut „Weiter“', 2500);
@@ -1887,7 +1902,9 @@ const master = {
       this.playerStore.recordMatch(g, parts);
       this.rematchLegs = g.config.legsToWin || 1;
     }
-    const rows = this.isCricket()
+    const rows = this.isTraining()
+      ? g.statRows()
+      : this.isCricket()
       ? [['MPR (Marks pro Aufnahme)', 'mpr'], ['Marks', 'marks'], ['Punkte', 'points'], ['Darts', 'darts'], ['Beste Aufnahme (Marks)', 'bestTurnMarks'], ['5+ Marks', 'fiveMarks'], ['9 Marks', 'nineMarks'], ['Legs', 'legs']]
       : this.isAtc()
       ? [['Darts', 'darts'], ['Treffer', 'hits'], ['Trefferquote', 'hitRate'], ['Darts pro Feld', 'dartsPerTarget'], ['Bestes Leg (Darts)', 'bestLeg'], ['Legs', 'legs']]
@@ -1918,6 +1935,14 @@ const master = {
     const series = won.reduce((a, b) => a + b, 0) > 1
       ? `<div class="rematch-series">Gesamtstand: ${names.map((n, i) => `${escapeHtml(n)} <b>${won[i]}</b>`).join(' · ')}</div>` : '';
     const span = names.length === 2 && legs > 1 ? ` (höchstens ${2 * legs - 1} Legs)` : '';
+    if (this.isTraining()) {
+      return `<div class="rematch" id="rematch">
+      <div><b>Nochmal spielen</b> <span class="muted small">– gleiche Spieler und Regeln</span></div>
+      ${series}
+      <p class="muted small">Es beginnt: <b>${escapeHtml(names[this.nextStarter()] || '')}</b></p>
+      <button type="button" class="btn primary" id="btn-rematch">Weiter ›</button>
+    </div>`;
+    }
     return `<div class="rematch" id="rematch">
       <div><b>Weiter spielen</b> <span class="muted small">– gleiche Spieler und Regeln</span></div>
       ${series}
@@ -1947,14 +1972,14 @@ const master = {
     settings.game = { ...settings.game, legsToWin: legs };
     saveSettings();
     this.startMatch(cfg, this.participants, this.nextStarter(), { series });
-    toast(`Neues Match – ${this.participants[this.game.config.firstPlayer]?.name} beginnt`);
+    toast(`${this.isTraining() ? 'Neues Spiel' : 'Neues Match'} – ${this.participants[this.game.config.firstPlayer]?.name} beginnt`);
   },
 
   /** Aufnahme als Summe eintragen (Tastenfeld „Aufnahme“). */
   enterTotal(total, checkoutDarts) {
     const g = this.game;
     if (this.mode === 'detect') return toast('Im Modus „Nur Erkennung“ nicht möglich');
-    if (!this.isX01()) return toast('In diesem Spielmodus jeden Dart einzeln eintragen');
+    if (!this.allowsTotal()) return toast('In diesem Spielmodus jeden Dart einzeln eintragen');
     const check = () => {
       if (this.isBotTurn()) return 'Der Bot ist am Wurf';
       if (!this.isMyTurn()) return 'Der Gegner ist am Wurf';
@@ -1974,10 +1999,18 @@ const master = {
 
   isAtc() { return this.game?.config.mode === 'atc' && this.mode !== 'detect'; },
   isCricket() { return this.game?.config.mode === 'cricket' && this.mode !== 'detect'; },
-  isX01() { return this.mode !== 'detect' && !this.isAtc() && !this.isCricket(); },
+  /** Trainings-/Partyspiele (121, Bob's 27, Shanghai, Halve-It, Highscore) mit eigener Anzeige-Schnittstelle. */
+  isTraining() { return !!this.game?.isTraining && this.mode !== 'detect'; },
+  isX01() { return this.mode !== 'detect' && !this.isAtc() && !this.isCricket() && !this.isTraining(); },
+  /** Aufnahme als Summe eintragen: X01 und Highscore. */
+  allowsTotal() { return this.isX01() || (this.isTraining() && this.game.config.mode === 'highscore'); },
 
   /** Ansage nach einer Aufnahme: X01 = Punkte, Around the Clock = nächstes Ziel. */
   speakTurn(sum) {
+    if (this.isTraining()) {
+      const text = this.game.speech(sum, settings.speechLang);
+      if (text) { this.speaker.say(text); return; }
+    }
     if (sum.mode === 'cricket' && !sum.turn.checkout) {
       this.speaker.say(phrase(settings.speechLang, 'cricketMarks', sum.turn.score));
       return;
@@ -2178,6 +2211,15 @@ const master = {
     const i = sum.turn.player;
     $('#avg-name').textContent = sum.players[i]?.name || '';
     $('#btn-heat-game').hidden = false;
+    if (this.isTraining()) {
+      const b = this.game.avgBox(i);
+      $('#avg-title').textContent = b.title;
+      $('#avg-match').textContent = b.big;
+      $('#avg-match').nextElementSibling.textContent = b.bigLabel;
+      $('#avg-grid').innerHTML = b.cells.map(([k, v]) => `<div><small>${escapeHtml(k)}</small><b>${escapeHtml(v)}</b></div>`).join('');
+      $('#btn-avg-calc').hidden = true;
+      return;
+    }
     if (this.isCricket()) {
       const st = this.game.playerStats(i);
       const pl = sum.players[i];
@@ -2233,7 +2275,7 @@ const master = {
   /** Schnitt ansagen – nach jeder Aufnahme oder am Leg-Ende (Einstellung „Schnitt ansagen“). */
   announceAverage(type, payload) {
     const mode = settings.avgSpeech;
-    if (mode === 'off' || this.mode === 'detect' || !this.game) return;
+    if (mode === 'off' || this.mode === 'detect' || !this.game || this.isTraining()) return;
     const lang = settings.speechLang;
     if (this.isCricket()) {
       if (type === 'leg_completed') {
@@ -2301,7 +2343,16 @@ const master = {
     }
     const f = $('#form-newgame');
     const g = settings.game;
-    f.mode.value = ['atc', 'cricket'].includes(g.mode) ? g.mode : 'x01';
+    f.mode.value = ['atc', 'cricket'].includes(g.mode) || isTrainingMode(g.mode) ? g.mode : 'x01';
+    f.coStart.value = String(g.coStart || 121);
+    f.coRounds.value = g.coRounds || 10;
+    f.coVisits.value = String(g.coVisits || 3);
+    f.coFail.value = g.coFail === 'reset' ? 'reset' : 'stay';
+    f.bobsBull.checked = g.bobsBull !== false;
+    f.bobsMinus.checked = !!g.bobsMinus;
+    f.shRounds.value = String(Number(g.shRounds) === 20 ? 20 : 7);
+    f.shWin.checked = g.shWin !== false;
+    f.hsRounds.value = String(g.hsRounds || 10);
     f.cricketVariant.value = g.cricketVariant || 'standard';
     f.cricketLegs.value = g.legsToWin || 1;
     f.atcHit.value = g.atcHit || 'any';
@@ -2312,6 +2363,7 @@ const master = {
       $('#ng-atc').hidden = f.mode.value !== 'atc';
       $('#ng-cricket').hidden = f.mode.value !== 'cricket';
       $('#ng-x01').hidden = f.mode.value !== 'x01';
+      for (const m of Object.keys(TRAINING_MODES)) $(`#ng-${m}`).hidden = f.mode.value !== m;
     };
     f.mode.onchange = showMode;
     showMode();
@@ -2334,15 +2386,24 @@ const master = {
     const dlg = $('#dlg-newgame');
     dlg.onclose = () => {
       if (dlg.returnValue !== 'ok') return;
-      const mode = ['atc', 'cricket'].includes(f.mode.value) ? f.mode.value : 'x01';
+      const mode = ['atc', 'cricket'].includes(f.mode.value) || isTrainingMode(f.mode.value) ? f.mode.value : 'x01';
       const legsInput = mode === 'atc' ? f.atcLegs : mode === 'cricket' ? f.cricketLegs : f.legsToWin;
       const cfg = {
         mode,
         startScore: Number(f.startScore.value), outMode: f.outMode.value, inMode: f.inMode.value,
-        legsToWin: Math.max(1, Number(legsInput.value) || 1),
+        legsToWin: isTrainingMode(mode) ? 1 : Math.max(1, Number(legsInput.value) || 1),
         atcHit: f.atcHit.value, atcBull: f.atcBull.checked, atcJump: f.atcJump.checked,
         cricketVariant: f.cricketVariant.value === 'cutthroat' ? 'cutthroat' : 'standard',
+        coStart: Math.min(170, Math.max(2, Number(f.coStart.value) || 121)),
+        coRounds: Math.min(50, Math.max(1, Number(f.coRounds.value) || 10)),
+        coVisits: Math.min(5, Math.max(1, Number(f.coVisits.value) || 3)),
+        coFail: f.coFail.value === 'reset' ? 'reset' : 'stay',
+        bobsBull: f.bobsBull.checked, bobsMinus: f.bobsMinus.checked,
+        shRounds: Number(f.shRounds.value) === 20 ? 20 : 7, shWin: f.shWin.checked,
+        hsRounds: Math.min(30, Math.max(1, Number(f.hsRounds.value) || 10)),
       };
+      // 121 spielt immer Double Out; die X01-Auswahl gilt dort nicht
+      if (mode === 'c121') { cfg.outMode = 'double'; cfg.inMode = 'single'; }
       if (online) {
         // Nur die Spielregeln merken – die Spielerliste der lokalen Spiele bleibt unverändert
         settings.game = { ...settings.game, ...cfg };
@@ -2432,14 +2493,14 @@ const master = {
         return `<tr><td><a href="#" data-pl="show" data-id="${p.id}">${escapeHtml(p.name)}</a></td><td>${s.matches}</td><td>${s.wins}</td><td>${s.darts ? fmtAvg(s.average) : '–'}${s.atcMatches ? `<br><small class="muted">ATC ${fmtAvg(s.atcHitRate)} %</small>` : ''}</td><td>${s.first9Darts ? fmtAvg(s.first9) : '–'}</td><td>${s.s180}</td><td>${s.highestCheckout || '–'}</td><td>${s.checkoutPct != null ? fmtAvg(s.checkoutPct) + ' %' : '–'}</td>
           <td><button type="button" class="btn small ghost" data-pl="rename" data-id="${p.id}">Umbenennen</button> <button type="button" class="btn small ghost" data-pl="delete" data-id="${p.id}">Löschen</button></td></tr>`;
       }).join('') || '<tr><td colspan="9" class="muted">Noch keine Spieler angelegt.</td></tr>');
-    const modeName = (h) => (h.mode === 'cricket'
+    const modeName = (h) => (isTrainingMode(h.mode) ? describeTraining(h) : h.mode === 'cricket'
       ? `Cricket${h.cricketVariant === 'cutthroat' ? ' (Cut-Throat)' : ''}`
       : h.mode === 'atc'
       ? `Around the Clock${h.atcHit === 'double' ? ' (Doubles)' : h.atcHit === 'triple' ? ' (Triples)' : ''}${h.atcBull ? ' + Bull' : ''}`
       : `${h.startScore} ${h.outMode === 'double' ? 'DO' : h.outMode === 'master' ? 'MO' : 'SO'}`) + (h.legsToWin > 1 ? ` · First to ${h.legsToWin}` : '');
     $('#pl-history').innerHTML = '<tr><th>Datum</th><th>Modus</th><th>Spieler (Average bzw. Trefferquote, Legs)</th><th>Sieger</th></tr>'
       + (this.playerStore.history.slice(0, 30).map((h) => `<tr><td>${new Date(h.date).toLocaleDateString('de-DE')} ${new Date(h.date).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</td><td>${modeName(h)}</td>
-        <td>${h.players.map((p) => `${escapeHtml(p.name)} (${h.mode === 'cricket' ? `${p.mpr != null ? p.mpr.toFixed(2) : '–'} MPR` : h.mode === 'atc' ? `${fmtAvg(p.hitRate)} %` : fmtAvg(p.average)}, ${p.legs})`).join(' · ')}</td><td>${escapeHtml(h.players[h.winner]?.name || '–')}</td></tr>`).join('')
+        <td>${h.players.map((p) => `${escapeHtml(p.name)} (${isTrainingMode(h.mode) ? (h.mode === 'c121' ? `${p.successes ?? 0}× geschafft, bis ${p.result || '–'}` : `${p.result ?? '–'} Pkt.`) : h.mode === 'cricket' ? `${p.mpr != null ? p.mpr.toFixed(2) : '–'} MPR` : h.mode === 'atc' ? `${fmtAvg(p.hitRate)} %` : fmtAvg(p.average)}, ${p.legs})`).join(' · ')}</td><td>${escapeHtml(h.players[h.winner]?.name || '–')}</td></tr>`).join('')
         || '<tr><td colspan="4" class="muted">Noch keine abgeschlossenen Spiele.</td></tr>');
   },
 
@@ -2483,6 +2544,7 @@ const master = {
         d.innerHTML = `<h4>${escapeHtml(s.name)}</h4>
           <p class="small">Spiele ${s.matches} · Siege ${s.wins}${s.winRate != null ? ` (${s.winRate} %)` : ''} · Legs gewonnen ${s.legsWon} · Average ${fmtAvg(s.average)} · bester Spiel-Average ${fmtAvg(s.bestAverage)} · First 9 ${fmtAvg(s.first9)} · 180er ${s.s180} · 140+ ${s.s140} · 100+ ${s.s100} · Höchstes Checkout ${s.highestCheckout || '–'} · Checkout-% ${s.checkoutPct != null ? fmtAvg(s.checkoutPct) + ' %' : '–'} (${s.checkouts}/${s.dartsAtDouble} Darts aufs Finish)</p>
           <p class="small">Cricket: Spiele ${s.cricketMatches} · Siege ${s.cricketWins} · MPR ${s.cricketMpr != null ? s.cricketMpr.toFixed(2) : '–'}</p>
+          ${s.trainingLine ? `<p class="small">${escapeHtml(s.trainingLine)}</p>` : ''}
           <p class="small">Treffer-Heatmap: ${s.throwCount} Darts mit Position <button type="button" class="btn small" data-pl="heat" data-id="${id}">🎯 Heatmap anzeigen</button></p>
           <p class="small">Around the Clock: Spiele ${s.atcMatches} · Siege ${s.atcWins} · Trefferquote ${s.atcHitRate != null ? fmtAvg(s.atcHitRate) + ' %' : '–'} · bestes Leg ${s.atcBestLeg != null ? s.atcBestLeg + ' Darts' : '–'}</p>`;
         return;
@@ -3307,6 +3369,7 @@ function writeAllData(data, { clear }) {
 
 /** Lobby fürs Schnellspiel: nur Spieler mit denselben Spielregeln treffen sich. */
 function lobbyKey(g) {
+  if (isTrainingMode(g.mode)) return trainingLobbyKey(g);
   if (g.mode === 'cricket') return `cr-${g.cricketVariant === 'cutthroat' ? 'ct' : 'st'}`;
   if (g.mode === 'atc') return `atc-${g.atcHit || 'any'}${g.atcBull ? '-b' : ''}${g.atcJump ? '-j' : ''}`;
   return `x${Number(g.startScore) || 501}-${(g.inMode || 'single')[0]}${(g.outMode || 'double')[0]}`;

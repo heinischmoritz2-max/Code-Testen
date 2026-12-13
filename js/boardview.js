@@ -115,6 +115,13 @@ export class BoardView {
     this.targetLayer.replaceChildren();
     if (!number) return;
     let d;
+    if (number === 'D' || number === 'T') {
+      // beliebiges Doppel/Triple: ganzer Ring
+      const [r0, r1] = number === 'D' ? [RADII.doubleIn, RADII.doubleOut] : [RADII.tripleIn, RADII.tripleOut];
+      d = `M0 ${-r1} A${r1} ${r1} 0 1 1 0 ${r1} A${r1} ${r1} 0 1 1 0 ${-r1}Z M0 ${-r0} A${r0} ${r0} 0 1 0 0 ${r0} A${r0} ${r0} 0 1 0 0 ${-r0}Z`;
+      this.targetLayer.appendChild(el('path', { d, class: 'b-target', 'fill-rule': 'evenodd' }));
+      return;
+    }
     if (number === 25) {
       const r = hit === 'any' ? RADII.outerBull : RADII.bull;
       d = `M0 ${-r} A${r} ${r} 0 1 1 0 ${r} A${r} ${r} 0 1 1 0 ${-r}Z`;

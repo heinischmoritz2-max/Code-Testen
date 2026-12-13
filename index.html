@@ -396,8 +396,49 @@
           <option value="x01">X01 (301, 501 …)</option>
           <option value="atc">Around the Clock</option>
           <option value="cricket">Cricket</option>
+          <optgroup label="Training &amp; Party">
+            <option value="c121">121 Checkout</option>
+            <option value="bobs27">Bob's 27 (Doppel-Training)</option>
+            <option value="shanghai">Shanghai</option>
+            <option value="halveit">Halve-It</option>
+            <option value="highscore">Highscore</option>
+          </optgroup>
         </select>
       </label>
+      <div class="grid2" id="ng-c121" hidden>
+        <label class="field">Startziel
+          <select name="coStart"><option>61</option><option>81</option><option>100</option><option selected>121</option><option>141</option><option>170</option></select>
+        </label>
+        <label class="field">Versuche <input type="number" name="coRounds" min="1" max="50" value="10"></label>
+        <label class="field">Darts je Versuch
+          <select name="coVisits"><option value="2">6 Darts</option><option value="3" selected>9 Darts</option><option value="4">12 Darts</option></select>
+        </label>
+        <label class="field">Nicht geschafft
+          <select name="coFail"><option value="stay">gleiches Ziel nochmal</option><option value="reset">zurück aufs Startziel</option></select>
+        </label>
+        <p class="muted small" style="grid-column: 1 / -1">Das Ziel mit Double Out auschecken (wie X01, Überwerfen setzt die Aufnahme zurück). Geschafft → Ziel +1 (höchstens 170). Gewinner: meiste geschaffte Versuche, dann höchstes Ziel.</p>
+      </div>
+      <div class="grid2" id="ng-bobs27" hidden>
+        <label class="check"><input type="checkbox" name="bobsBull" checked> Bull zum Abschluss (±50)</label>
+        <label class="check"><input type="checkbox" name="bobsMinus"> Unter 0 weiterspielen</label>
+        <p class="muted small" style="grid-column: 1 / -1">Start mit 27 Punkten. Je Aufnahme ein Doppel: D1, D2 … D20. Jeder Treffer bringt den Wert des Doppels (D5 = +10), ohne Treffer wird er abgezogen. Unter 0 ist man raus (außer „unter 0 weiterspielen“).</p>
+      </div>
+      <div class="grid2" id="ng-shanghai" hidden>
+        <label class="field">Runden
+          <select name="shRounds"><option value="7" selected>1 bis 7</option><option value="20">1 bis 20</option></select>
+        </label>
+        <label class="check"><input type="checkbox" name="shWin" checked> Shanghai gewinnt sofort</label>
+        <p class="muted small" style="grid-column: 1 / -1">Runde 1 zählt nur die 1, Runde 2 nur die 2 … (Single, Double, Triple = 1×, 2×, 3×). Single, Double und Triple derselben Zahl in einer Aufnahme ist ein „Shanghai“.</p>
+      </div>
+      <div class="grid2" id="ng-halveit" hidden>
+        <p class="muted small" style="grid-column: 1 / -1">12 Runden: 12, 13, 14, beliebiges Doppel, 15, 16, 17, beliebiges Triple, 18, 19, 20, Bull. Getroffene Felder bringen ihre Punkte – wer in einer Runde nichts trifft, dessen Punktestand wird halbiert.</p>
+      </div>
+      <div class="grid2" id="ng-highscore" hidden>
+        <label class="field">Aufnahmen
+          <select name="hsRounds"><option>5</option><option selected>10</option><option>15</option><option>20</option></select>
+        </label>
+        <p class="muted small" style="grid-column: 1 / -1">Jeder Dart zählt seine Punkte. Nach der letzten Aufnahme gewinnt, wer am meisten Punkte hat. Summen-Eingabe möglich.</p>
+      </div>
       <div class="grid2" id="ng-cricket" hidden>
         <label class="field">Variante
           <select name="cricketVariant">

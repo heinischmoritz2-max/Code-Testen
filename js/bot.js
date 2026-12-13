@@ -102,6 +102,9 @@ export function botDart(game, levelId, rng = Math.random) {
     else target = seg(t, hit === 'double' ? 2 : hit === 'triple' ? 3 : 1);
     return throwAt(target, botLevel(levelId).sigma, rng);
   }
+  // Weitere Spielmodi (Shanghai, Halve-It, Bob's 27, Highscore) sagen selbst, wohin gezielt wird;
+  // 121 Checkout nutzt die X01-Logik unten (Rest auschecken).
+  if (typeof game.botAim === 'function') return throwAt(game.botAim(), botLevel(levelId).sigma, rng);
   const p = st.players[st.current];
   const target = chooseTarget(p.score, 3 - st.turn.darts.length, { outMode: game.config.outMode, needsDouble: !p.opened });
   return throwAt(target, botLevel(levelId).sigma, rng);

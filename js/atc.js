@@ -9,6 +9,7 @@
 import { seg } from './board.js';
 import { X01Game } from './game.js';
 import { CricketGame } from './cricket.js';
+import { createTrainingGame } from './training.js';
 
 export const ATC_DEFAULTS = { mode: 'atc', atcHit: 'any', atcBull: false, atcJump: false };
 
@@ -171,10 +172,12 @@ export class AtcGame extends X01Game {
   }
 }
 
-/** Passendes Spiel zur Konfiguration (X01, Around the Clock oder Cricket). */
+/** Passendes Spiel zur Konfiguration (X01, Around the Clock, Cricket oder ein Trainings-/Partyspiel). */
 export function createGame(config, actions = []) {
   if (config?.mode === 'atc') return new AtcGame(config, actions);
   if (config?.mode === 'cricket') return new CricketGame(config, actions);
+  const tr = createTrainingGame(config, actions);
+  if (tr) return tr;
   return new X01Game(config, actions);
 }
 

@@ -105,6 +105,14 @@ oder eigene Online-Plattformen anbinden.
   um die der Spieler weitergekommen ist, `remaining` die Zahl der noch offenen Felder. In
   `score_updated` haben Spieler zusätzlich `display` (aktuelles Ziel, z. B. `"7"`, `"D12"`, `"Bull"`)
   und `hitRate` (Trefferquote in %).
+* **Shanghai, Halve-It, Bob's 27, Highscore** (`config.mode = "shanghai" | "halveit" | "bobs27" | "highscore"`):
+  In `turn_completed` ist `score` die Punkte, die die Darts der Aufnahme gebracht haben, `remaining` der
+  Punktestand des Spielers – beides vor der Rundenregel (Halbieren bzw. Abzug wird mit „Weiter“ angewendet und
+  erscheint im nächsten `score_updated`; bei Bob's 27 sind negative Stände möglich). Kein `leg_completed`
+  (diese Spiele haben keine Legs); am Ende `match_completed`.
+* **121 Checkout** (`config.mode = "c121"`): wie X01 – `score` = Punkte der Aufnahme, `remaining` = Rest
+  bis zum aktuellen Ziel, `checkout: true` bei geschafftem Versuch. Ein Checkout beendet nur den Versuch:
+  kein `leg_completed`, `match_completed` erst nach dem letzten Versuch.
 * Bei Online-Spielen kommen auch die Darts des Gegners (mit dessen `player`).
 
 ### `score_updated`

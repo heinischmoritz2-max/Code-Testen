@@ -32,6 +32,20 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
     sie offen hat; es gewinnt, wer alles zu und nicht weniger Punkte hat. **Cut-Throat:** die Punkte
     bekommen die Gegner; es gewinnt, wer alles zu und nicht mehr Punkte hat. Cricket-Tafel mit
     ⁄ ✕ ⊗, MPR (Marks pro Aufnahme), Ansage der Marks, Bot spielt mit.
+  * **Training & Party** (`js/training.js`):
+    * **121 Checkout:** ein Ziel (Start 61–170, Standard 121) mit 9 Darts auschecken, Double Out, Überwerfen wie
+      bei X01. Geschafft → Ziel +1 (höchstens 170); nicht geschafft → gleiches Ziel oder zurück aufs Startziel
+      (wählbar). Anzahl Versuche und Darts je Versuch (6/9/12) wählbar. Checkout-Weg wird angezeigt.
+    * **Bob's 27:** Doppel-Training. Start mit 27 Punkten, Runde für Runde D1 … D20 (und Bull). Jeder Treffer
+      bringt den Wert des Doppels, ohne Treffer wird er abgezogen; unter 0 ist man raus (abschaltbar).
+    * **Shanghai:** Runde 1 zählt nur die 1, Runde 2 nur die 2 … (1–7 oder 1–20). Single, Double und Triple
+      derselben Zahl in einer Aufnahme = Shanghai, sofort gewonnen (abschaltbar).
+    * **Halve-It:** 12, 13, 14, beliebiges Doppel, 15, 16, 17, beliebiges Triple, 18, 19, 20, Bull. Ohne Treffer
+      in einer Runde wird der Punktestand halbiert.
+    * **Highscore:** 5–20 Aufnahmen, alle Punkte zählen; Summen-Eingabe möglich.
+    Das Ziel leuchtet auf der Scheibe (bei „beliebiges Doppel/Triple“ der ganze Ring), jeder Dart zeigt
+    „✓ +Punkte“ oder „kein Treffer“. Bot, Ausbullen, Kamera, Korrekturzeit, Rückgängig, nicht erkannte Darts und
+    Online-Spiel funktionieren wie bei X01. Spielerprofile zählen je Modus Spiele, Siege und Bestwert.
 * **Ausbullen – wer beginnt?** Jeder wirft einen Dart auf die Mitte; die Kamera misst den Abstand zur
   Mitte in mm, der Nähere beginnt. Ohne Kamera: Stelle auf der Scheibe antippen (±3 mm).
   Gleiches Bull-Feld (beide 25 oder beide 50) oder ein Unterschied kleiner als die Messunsicherheit
@@ -411,7 +425,7 @@ absichtlich um ≈ 9 mm falsch kalibrierte Kamera bei jedem Dart überstimmt). A
 | Automatische Scheibenerkennung (ohne 4 Punkte setzen) | teilweise – 4 Punkte grob von Hand, dann automatischer Feinabgleich an den Ringen |
 | 4K im Safari auf dem iPhone | angefordert; ob das Gerät im Browser 4K liefert, zeigt die Kameraliste – am Gerät nicht geprüft |
 | Belichtung sperren in Safari/iOS | Knopf vorhanden; ob iOS es erlaubt, ist nicht verifiziert |
-| Sets; weitere Trainingsspiele (Bob's 27, 121, Shanghai …) | nicht umgesetzt (X01, Around the Clock und Cricket sind umgesetzt) |
+| Sets; Killer und weitere Partyspiele | nicht umgesetzt (umgesetzt: X01, Around the Clock, Cricket, 121, Bob's 27, Shanghai, Halve-It, Highscore) |
 | Heatmap bei Eingabe über das Tastenfeld | nicht möglich – ohne Position (nur Kamera oder Antippen liefern Positionen) |
 | Automatische Sicherung (z. B. in die Cloud) | nicht umgesetzt – Sicherung ist eine Datei, die man selbst speichert |
 | Checkout-% bei Eingabe als Summe | nur grob (1 Dart aufs Finish je Checkout); genau nur bei Eingabe einzelner Darts |
@@ -450,6 +464,7 @@ Aufbau:
 | `js/average.js` | Schnitt-Rechner (Live-Schnitt, Rechenhilfen) |
 | `js/atc.js` | Spielmodus Around the Clock, Auswahl des Spielmodus |
 | `js/cricket.js` | Spielmodus Cricket (Standard, Cut-Throat) |
+| `js/training.js` | 121 Checkout, Bob's 27, Shanghai, Halve-It, Highscore |
 | `js/heatmap.js` | Treffer-Heatmap: Dichtekarte, Streuung um T20/Bull |
 | `js/backup.js` | Datensicherung: Export, Prüfung, Zusammenführen/Ersetzen |
 | `js/net.js` | Gerätekopplung und Online-Spiele (WebRTC) |

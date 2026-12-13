@@ -544,3 +544,4 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
 .zg-dev { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; }
 .zg-dev.revoked { opacity: .55; }
 .zg-dev > div { min-width: 0; overflow-wrap: anywhere; }
+.player.out { opacity: .5; }

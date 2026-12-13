@@ -7,7 +7,11 @@ const EMPTY_STATS = {
   highestCheckout: 0, checkouts: 0, dartsAtDouble: 0, first9Points: 0, first9Darts: 0, bestAverage: 0,
   x01Matches: 0, atcMatches: 0, atcWins: 0, atcDarts: 0, atcHits: 0, atcBestLeg: null,
   cricketMatches: 0, cricketWins: 0, cricketMarks: 0, cricketDarts: 0,
+  training: {}, // je Trainings-/Partymodus: { matches, wins, best } (best = höchstes Ergebnis)
 };
+
+/** Namen der Trainings-/Partymodi (gleich wie in training.js – hier ohne Import, damit Profile eigenständig bleiben). */
+const TRAINING_NAMES = { c121: '121 Checkout (höchstes Ziel)', bobs27: "Bob's 27", shanghai: 'Shanghai', halveit: 'Halve-It', highscore: 'Highscore' };
 
 const newId = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
 
@@ -74,6 +78,7 @@ export class PlayerStore {
       mode: game.config.mode || 'x01',
       atcHit: game.config.atcHit, atcBull: !!game.config.atcBull, atcJump: !!game.config.atcJump,
       cricketVariant: game.config.cricketVariant,
+      coStart: game.config.coStart, bobsBull: game.config.bobsBull, shRounds: game.config.shRounds, hsRounds: game.config.hsRounds,
       startScore: game.config.startScore,
       outMode: game.config.outMode,
       legsToWin: game.config.legsToWin,
@@ -86,6 +91,7 @@ export class PlayerStore {
           legs: st.legs, average: st.average, first9: st.first9, darts: st.darts, s180: st.s180,
           highestCheckout: st.highestCheckout, checkoutPct: st.checkoutPct,
           hitRate: st.hitRate ?? null, bestLeg: st.bestLeg ?? null, mpr: st.mpr ?? null,
+          result: st.result ?? null, successes: st.successes ?? null,
         };
       }),
     };
@@ -98,6 +104,15 @@ export class PlayerStore {
       const a = (prof.stats = { ...EMPTY_STATS, ...prof.stats });
       a.matches++;
       if (s.winner === i) a.wins++;
+      if (TRAINING_NAMES[game.config.mode]) {
+        // Trainings-/Partyspiele: nur Spiele, Siege und Bestwert – X01-Schnitte bleiben unberührt
+        const t = (a.training = { ...(a.training || {}) });
+        const m = (t[game.config.mode] = { matches: 0, wins: 0, best: null, ...(t[game.config.mode] || {}) });
+        m.matches++;
+        if (s.winner === i) m.wins++;
+        if (Number.isFinite(st.result)) m.best = m.best == null ? st.result : Math.max(m.best, st.result);
+        return;
+      }
       if (game.config.mode === 'cricket') {
         a.cricketMatches++;
         if (s.winner === i) a.cricketWins++;
@@ -144,6 +159,8 @@ export class PlayerStore {
       atcHitRate: a.atcDarts ? +((a.atcHits / a.atcDarts) * 100).toFixed(1) : null,
       cricketMpr: a.cricketDarts ? +((a.cricketMarks / a.cricketDarts) * 3).toFixed(2) : null,
       throwCount: (p.throws || []).length,
+      trainingLine: Object.entries(a.training || {}).filter(([k]) => TRAINING_NAMES[k])
+        .map(([k, m]) => `${TRAINING_NAMES[k]}: ${m.matches} Spiele · ${m.wins} Siege · Bestwert ${m.best ?? '–'}`).join(' | '),
       recent: this.history.filter((h) => h.players.some((x) => x.profileId === id)).slice(0, 10),
     };
   }
