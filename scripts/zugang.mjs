@@ -4,9 +4,10 @@
 //   node scripts/zugang.mjs link --name "Opa" --rolle zuschauer --ziel "/?watch=RAUM" --tage 1
 //   node scripts/zugang.mjs geraete [--alle]                          freigegebene Geräte (mit --alle auch gesperrte)
 //   node scripts/zugang.mjs sperren <kennung> | --alle                Gerät(e) sperren
+//   node scripts/zugang.mjs umbenennen <kennung> --name "iPhone"      Gerät umbenennen
 //
 // Schlüssel: Umgebungsvariable DARTKAMM_ZUGANG_SECRET oder --schluessel-datei <pfad> (wird nie ausgegeben).
-// „geraete“ und „sperren“ fragen die Live-Seite (--seite, Standard https://dartkamm.netlify.app);
+// „geraete“, „sperren“ und „umbenennen“ fragen die Live-Seite (--seite, Standard https://dartkamm.netlify.app);
 // hinter einem Proxy mit NODE_USE_ENV_PROXY=1 starten.
 import { readFileSync } from 'node:fs';
 import { makeInvite, sign, randomId, COOKIE, ROLES } from '../netlify/zugang/core.js';
@@ -63,8 +64,14 @@ async function main() {
       await adminFetch('sperren', { id });
       console.log(`gesperrt: ${id} ${geraete.find((g) => g.id === id)?.name || ''}`);
     }
+  } else if (cmd === 'umbenennen') {
+    const id = args[1] && !args[1].startsWith('--') ? args[1] : '';
+    const name = opt('name', '');
+    if (!id || !name) throw new Error('Aufruf: umbenennen <kennung> --name "Neuer Name"');
+    const r = await adminFetch('umbenennen', { id, name });
+    console.log(`umbenannt: ${id} → „${r.name}“`);
   } else {
-    console.log('Befehle: link | geraete | sperren   (Details im Kopf dieser Datei)');
+    console.log('Befehle: link | geraete | sperren | umbenennen   (Details im Kopf dieser Datei)');
     process.exit(cmd ? 1 : 0);
   }
 }

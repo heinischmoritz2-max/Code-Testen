@@ -307,3 +307,24 @@ test('Einlösen leitet nie auf eine fremde Seite weiter (auch nicht über „//�
     assert.ok(loc.startsWith('/') && !loc.startsWith('//') && !loc.startsWith('/\\'), `Ziel bleibt auf der Seite: ${loc}`);
   }
 });
+
+test('Verwaltung: Gerät umbenennen (nur Verwalter, Name bereinigt, „ich“ zeigt den neuen Namen)', async () => {
+  const store = memStore();
+  const admin = await adminCookie(store);
+  const { token } = await makeInvite({ role: 'device', name: 'Neues Gerät' }, SECRET);
+  const dev = cookieOf(await redeemAs(token, { store }));
+  const list = await (await handle(req('/_zugang/geraete', { cookie: admin, nav: false }), { secret: SECRET, store, next: APP })).json();
+  const g = list.geraete.find((x) => x.name === 'Neues Gerät');
+  // normales Gerät darf nicht umbenennen
+  assert.equal((await handle(post('/_zugang/umbenennen', dev, { id: g.id, name: 'X' }), { secret: SECRET, store, next: APP })).status, 403);
+  assert.equal((await handle(post('/_zugang/umbenennen', admin, { id: g.id, name: '  ' }), { secret: SECRET, store, next: APP })).status, 400);
+  assert.equal((await handle(post('/_zugang/umbenennen', admin, { id: 'gibtsnicht1', name: 'iPhone' }), { secret: SECRET, store, next: APP })).status, 404);
+  const r = await handle(post('/_zugang/umbenennen', admin, { id: g.id, name: 'i<Phone>' }), { secret: SECRET, store, next: APP });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).name, 'iPhone');
+  assert.equal(store.m.get(`geraet/${g.id}`).name, 'iPhone');
+  const me = await (await handle(req('/_zugang/ich', { cookie: dev, nav: false }), { secret: SECRET, store, next: APP })).json();
+  assert.equal(me.name, 'iPhone');
+  // Zugang bleibt bestehen
+  assert.equal((await handle(req('/', { cookie: dev }), { secret: SECRET, store, next: APP })).status, 200);
+});

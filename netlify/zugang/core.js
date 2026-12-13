@@ -297,7 +297,11 @@ async function api(request, url, access, { secret, store, now, log }) {
   const route = url.pathname.slice('/_zugang/'.length);
   if (!access) return notFound({ nav: false });
   const me = { id: access.id, role: access.role, roleText: ROLES[access.role], name: access.name, exp: access.exp };
-  if (route === 'ich' && request.method === 'GET') return json({ ok: true, aktiv: true, ...me });
+  if (route === 'ich' && request.method === 'GET') {
+    // Name aus der Geräteliste (kann umbenannt worden sein), sonst der aus dem Cookie
+    if (store) { try { const rec = await store.get(`geraet/${access.id}`, { type: 'json' }); if (rec?.name) me.name = rec.name; } catch (e) { log(e); } }
+    return json({ ok: true, aktiv: true, ...me });
+  }
   if (route === 'abmelden' && request.method === 'POST') {
     // Nicht löschen, sondern sperren: Eine Kopie des Cookies (z. B. aus einer Sicherung) gilt danach auch nicht mehr
     if (store) {
@@ -342,6 +346,18 @@ async function api(request, url, access, { secret, store, now, log }) {
     if (!rec) return json({ ok: false, error: 'Gerät nicht gefunden' }, 404);
     await store.setJSON(`geraet/${id}`, { ...rec, revoked: now });
     return json({ ok: true });
+  }
+  if (route === 'umbenennen' && request.method === 'POST') {
+    const b = await readBody(request);
+    const id = String(b.id || '');
+    if (!/^[A-Za-z0-9_-]{6,40}$/.test(id)) return json({ ok: false, error: 'Ungültige Kennung' }, 400);
+    const name = cleanName(b.name, '');
+    if (!name) return json({ ok: false, error: 'Bitte einen Namen angeben' }, 400);
+    if (!store) return json({ ok: false, error: 'Speicher nicht verfügbar' }, 503);
+    const rec = await store.get(`geraet/${id}`, { type: 'json' });
+    if (!rec) return json({ ok: false, error: 'Gerät nicht gefunden' }, 404);
+    await store.setJSON(`geraet/${id}`, { ...rec, name });
+    return json({ ok: true, name });
   }
   return json({ ok: false, error: 'Unbekannt' }, 404);
 }

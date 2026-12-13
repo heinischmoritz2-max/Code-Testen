@@ -21,10 +21,11 @@ node scripts/zugang.mjs link --name "iPhone-Kamera" --tage 2
 node scripts/zugang.mjs link --rolle zuschauer --name "Opa" --ziel "/?watch=RAUMCODE"   # 24 h, mehrfach
 NODE_USE_ENV_PROXY=1 node scripts/zugang.mjs geraete            # freigegebene Geräte (mit --alle auch gesperrte)
 NODE_USE_ENV_PROXY=1 node scripts/zugang.mjs sperren <kennung>  # oder: sperren --alle
+NODE_USE_ENV_PROXY=1 node scripts/zugang.mjs umbenennen <kennung> --name "iPhone"   # Namen ändern, Zugang bleibt
 ```
 
 - `link` rechnet nur lokal (signierter Link), es fragt die Seite nicht.
-- `geraete` und `sperren` fragen die Live-Seite mit einem selbst signierten Verwalter-Zugang, der 10 Minuten gilt.
+- `geraete`, `sperren` und `umbenennen` fragen die Live-Seite mit einem selbst signierten Verwalter-Zugang, der 10 Minuten gilt.
   Kein Gerät wird dabei registriert.
 - Der Schlüssel liegt als Umgebungsvariable `DARTKAMM_ZUGANG_SECRET` bei Netlify.
   - Er ist dort **nicht** als „secret“ markiert, damit Claude ihn über die Netlify-Verbindung lesen kann.
