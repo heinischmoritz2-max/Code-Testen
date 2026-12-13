@@ -56,7 +56,7 @@ Hinein kommt nur ein Gerät, das einen **Freigabe-Link** vom Besitzer geöffnet 
 
 ## Technik und Grenzen
 
-- Links und Cookies sind mit **HMAC-SHA256** signiert. Der Schlüssel liegt nur als geheime Umgebungsvariable `DARTKAMM_ZUGANG_SECRET` bei Netlify.
+- Links und Cookies sind mit **HMAC-SHA256** signiert. Der Schlüssel liegt nur als Umgebungsvariable `DARTKAMM_ZUGANG_SECRET` bei Netlify. Empfehlung: Sie unter *Project configuration → Environment variables* als „Contains secret values“ markieren.
   - Ohne ihn lassen sich keine gültigen Links oder Cookies bauen. Das ist geprüft in `test/zugang.test.js`.
 - Cookie `__Host-dk_zugang`: `HttpOnly`, `Secure`, `SameSite=Lax`, nur für diese Seite. JavaScript der App kann es nicht lesen.
 - Eingelöste Links und freigegebene Geräte stehen in **Netlify Blobs**, im Speicher `dartkamm-zugang`.
