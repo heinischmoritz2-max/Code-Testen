@@ -963,6 +963,7 @@ const master = {
     else if (sum.legOver) msg += `🎯 Leg an ${escapeHtml(sum.players[sum.current].name)} – „Weiter“ für das nächste Leg`;
     else if (ui >= 0) msg += `Dart ${ui + 1} nicht erkannt – bitte eintragen, sonst geht es nicht weiter`;
     else if (sum.turn.bust) msg += '💥 Überworfen (Bust) – Darts ziehen';
+    else if (sum.turn.checkout && sum.mode === 'c121') msg += `✅ ${escapeHtml(sum.players[sum.turn.player].name)} hat ${escapeHtml(sum.target)} geschafft – Darts ziehen`;
     else if (sum.turn.complete) msg += 'Darts ziehen …';
     else if (this.mode === 'online' && sum.current !== this.myIndex) msg += `${escapeHtml(sum.players[sum.current]?.name || 'Gegner')} ist am Wurf`;
     else if (this.isBotTurn()) msg += `🤖 ${escapeHtml(sum.players[sum.current].name)} wirft …`;
@@ -1393,7 +1394,7 @@ const master = {
     const before = this.game.summary();
     const g = this.game;
     let ok = false;
-    const cams = a.k ? Array(a.k).fill(0) : undefined;
+    const cams = Number.isInteger(a.k) && a.k > 0 ? Array(Math.min(a.k, 8)).fill(0) : undefined;
     if (a.kind === 'dart') {
       ok = g.dart(seg(a.n, a.m), { point: a.p, source: a.src, reasons: a.why, rid: a.rid, confidence: a.c, errMm: a.e, method: a.mt, cams });
     } else if (a.kind === 'total') {
@@ -1498,6 +1499,13 @@ const master = {
       // nur vorwärts. Rückgängig in die vorige Aufnahme ist kein „gewertet“.
       if (after.turn.seq > before.turn.seq) { this.commits.turnLeft(this.turnView(before)); this.startPullWindow(); }
       if (after.turn.darts.length) this.emitDartEvents([], after.turn.darts, playerInfo(after, after.turn.player), this.turnView(after).key);
+    }
+    // Spiele, die mit „Weiter“ enden (letzte Runde/letzter Versuch der Trainingsspiele), haben keinen Checkout-Dart,
+    // an dem die Wertung das Spielende meldet → hier melden (einmal je Spiel-ID)
+    if (!before.finished && after.finished && this.game.actions.at(-1)?.type === 'next' && this.mode !== 'detect'
+      && this.matchEndSent !== after.matchId) {
+      this.matchEndSent = after.matchId;
+      this.commits.emit('match_completed', { winner: playerInfo(after, after.winner), players: after.players });
     }
     const view = this.turnView(after);
     if (view.mine) this.updateCommit(after);
@@ -2402,8 +2410,7 @@ const master = {
         shRounds: Number(f.shRounds.value) === 20 ? 20 : 7, shWin: f.shWin.checked,
         hsRounds: Math.min(30, Math.max(1, Number(f.hsRounds.value) || 10)),
       };
-      // 121 spielt immer Double Out; die X01-Auswahl gilt dort nicht
-      if (mode === 'c121') { cfg.outMode = 'double'; cfg.inMode = 'single'; }
+      // 121 spielt immer Double Out – das erzwingt das Spiel selbst; die gespeicherte X01-Auswahl bleibt unverändert
       if (online) {
         // Nur die Spielregeln merken – die Spielerliste der lokalen Spiele bleibt unverändert
         settings.game = { ...settings.game, ...cfg };
@@ -2490,8 +2497,8 @@ const master = {
     $('#pl-table').innerHTML = '<tr><th>Spieler</th><th>Spiele</th><th>Siege</th><th>Average</th><th>First 9</th><th>180er</th><th>Höchstes Checkout</th><th>Checkout-%</th><th></th></tr>'
       + (list.map((p) => {
         const s = this.playerStore.summary(p.id);
-        return `<tr><td><a href="#" data-pl="show" data-id="${p.id}">${escapeHtml(p.name)}</a></td><td>${s.matches}</td><td>${s.wins}</td><td>${s.darts ? fmtAvg(s.average) : '–'}${s.atcMatches ? `<br><small class="muted">ATC ${fmtAvg(s.atcHitRate)} %</small>` : ''}</td><td>${s.first9Darts ? fmtAvg(s.first9) : '–'}</td><td>${s.s180}</td><td>${s.highestCheckout || '–'}</td><td>${s.checkoutPct != null ? fmtAvg(s.checkoutPct) + ' %' : '–'}</td>
-          <td><button type="button" class="btn small ghost" data-pl="rename" data-id="${p.id}">Umbenennen</button> <button type="button" class="btn small ghost" data-pl="delete" data-id="${p.id}">Löschen</button></td></tr>`;
+        return `<tr><td><a href="#" data-pl="show" data-id="${escapeHtml(p.id)}">${escapeHtml(p.name)}</a></td><td>${s.matches}</td><td>${s.wins}</td><td>${s.darts ? fmtAvg(s.average) : '–'}${s.atcMatches ? `<br><small class="muted">ATC ${fmtAvg(s.atcHitRate)} %</small>` : ''}</td><td>${s.first9Darts ? fmtAvg(s.first9) : '–'}</td><td>${s.s180}</td><td>${s.highestCheckout || '–'}</td><td>${s.checkoutPct != null ? fmtAvg(s.checkoutPct) + ' %' : '–'}</td>
+          <td><button type="button" class="btn small ghost" data-pl="rename" data-id="${escapeHtml(p.id)}">Umbenennen</button> <button type="button" class="btn small ghost" data-pl="delete" data-id="${escapeHtml(p.id)}">Löschen</button></td></tr>`;
       }).join('') || '<tr><td colspan="9" class="muted">Noch keine Spieler angelegt.</td></tr>');
     const modeName = (h) => (isTrainingMode(h.mode) ? describeTraining(h) : h.mode === 'cricket'
       ? `Cricket${h.cricketVariant === 'cutthroat' ? ' (Cut-Throat)' : ''}`
@@ -2545,7 +2552,7 @@ const master = {
           <p class="small">Spiele ${s.matches} · Siege ${s.wins}${s.winRate != null ? ` (${s.winRate} %)` : ''} · Legs gewonnen ${s.legsWon} · Average ${fmtAvg(s.average)} · bester Spiel-Average ${fmtAvg(s.bestAverage)} · First 9 ${fmtAvg(s.first9)} · 180er ${s.s180} · 140+ ${s.s140} · 100+ ${s.s100} · Höchstes Checkout ${s.highestCheckout || '–'} · Checkout-% ${s.checkoutPct != null ? fmtAvg(s.checkoutPct) + ' %' : '–'} (${s.checkouts}/${s.dartsAtDouble} Darts aufs Finish)</p>
           <p class="small">Cricket: Spiele ${s.cricketMatches} · Siege ${s.cricketWins} · MPR ${s.cricketMpr != null ? s.cricketMpr.toFixed(2) : '–'}</p>
           ${s.trainingLine ? `<p class="small">${escapeHtml(s.trainingLine)}</p>` : ''}
-          <p class="small">Treffer-Heatmap: ${s.throwCount} Darts mit Position <button type="button" class="btn small" data-pl="heat" data-id="${id}">🎯 Heatmap anzeigen</button></p>
+          <p class="small">Treffer-Heatmap: ${s.throwCount} Darts mit Position <button type="button" class="btn small" data-pl="heat" data-id="${escapeHtml(id)}">🎯 Heatmap anzeigen</button></p>
           <p class="small">Around the Clock: Spiele ${s.atcMatches} · Siege ${s.atcWins} · Trefferquote ${s.atcHitRate != null ? fmtAvg(s.atcHitRate) + ' %' : '–'} · bestes Leg ${s.atcBestLeg != null ? s.atcBestLeg + ' Darts' : '–'}</p>`;
         return;
       }
@@ -3457,7 +3464,10 @@ function sanitizeRemoteAction(a) {
     out.src = a.src === 'camera' ? 'camera' : 'manual';
     if (Array.isArray(a.why)) out.why = a.why.slice(0, 4).map((x) => String(x).slice(0, 40));
     if (typeof a.rid === 'string') out.rid = a.rid.slice(0, 64);
-    for (const k of ['c', 'e', 'k']) if (Number.isFinite(a[k])) out[k] = a[k];
+    if (Number.isFinite(a.c)) out.c = Math.min(1, Math.max(0, a.c));
+    if (Number.isFinite(a.e)) out.e = Math.min(1000, Math.max(0, a.e));
+    // Anzahl Kameras: kleine ganze Zahl (sonst würde Array(k) beim Gastgeber riesig werden oder abstürzen)
+    if (Number.isInteger(a.k) && a.k >= 1 && a.k <= 8) out.k = a.k;
     if (typeof a.mt === 'string') out.mt = a.mt.slice(0, 20);
   }
   if (a.kind === 'flag') out.reason = String(a.reason || 'unsicher').slice(0, 40);

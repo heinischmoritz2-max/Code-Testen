@@ -204,8 +204,12 @@ export async function handle(request, { secret, store, next, now = Date.now(), l
 
   const access = await currentAccess(request, secret, now);
 
-  // ---- Verwaltung (Teil der App, nur mit Zugang)
-  if (url.pathname.startsWith('/_zugang/')) return api(request, url, access, { secret, store, now, log });
+  // ---- Verwaltung (Teil der App, nur mit Zugang – und nie mit einem gesperrten: sonst könnte ein gesperrtes
+  // Verwalter-Gerät weiter Freigabe-Links erzeugen)
+  if (url.pathname.startsWith('/_zugang/')) {
+    if (access && await isRevoked(access, store, log)) return notFound({ nav: false, cookie: cookieHeader('', 0) });
+    return api(request, url, access, { secret, store, now, log });
+  }
 
   // Ohne Freigabe: nichts verraten – auch nicht, dass es hier eine App gibt
   if (!access) return notFound({ nav, gate: !SHELL.test(url.pathname) });
@@ -216,11 +220,7 @@ export async function handle(request, { secret, store, next, now = Date.now(), l
   }
 
   // Gesperrt? (nur bei Seitenaufrufen nachsehen – spart Zeit bei den einzelnen Dateien)
-  if (nav && store) {
-    let rec = null;
-    try { rec = await store.get(`geraet/${access.id}`, { type: 'json' }); } catch (e) { log('Gerätespeicher nicht lesbar', e); }
-    if (rec?.revoked) return notFound({ cookie: cookieHeader('', 0) });
-  }
+  if (nav && await isRevoked(access, store, log)) return notFound({ cookie: cookieHeader('', 0) });
 
   const res = await next();
   // Gleitende Verlängerung: bei Seitenaufrufen spätestens wöchentlich ein frisches Cookie
@@ -231,6 +231,12 @@ export async function handle(request, { secret, store, next, now = Date.now(), l
     return out;
   }
   return res;
+}
+
+/** Wurde dieses Gerät gesperrt (oder abgemeldet)? Ist der Speicher nicht lesbar, gilt der Zugang weiter. */
+async function isRevoked(access, store, log) {
+  if (!store) return false;
+  try { return !!(await store.get(`geraet/${access.id}`, { type: 'json' }))?.revoked; } catch (e) { log('Gerätespeicher nicht lesbar', e); return false; }
 }
 
 export async function currentAccess(request, secret, now = Date.now()) {
@@ -251,7 +257,8 @@ async function redeem(request, url, { secret, store, now, log }) {
     return page('Freigabe-Link abgelaufen', 'Dieser Freigabe-Link ist nicht mehr gültig. Bitte den Besitzer um einen neuen Link.');
   }
   url.searchParams.delete('freigabe');
-  const target = inv.next && inv.next !== '/' ? inv.next : `${url.pathname}${url.search}`;
+  // Ziel immer als Pfad dieser Seite (ein Aufruf wie „//andere-seite.de/?freigabe=…“ darf nicht wegleiten)
+  const target = safeNext(inv.next && inv.next !== '/' ? inv.next : `${url.pathname}${url.search}`);
   const existing = await currentAccess(request, secret, now);
   // Derselbe Link auf demselben Gerät noch einmal geöffnet → einfach weiter
   if (existing && existing.inv === inv.id) return redirect(target);

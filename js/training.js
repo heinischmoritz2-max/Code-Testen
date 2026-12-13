@@ -10,7 +10,7 @@ import { X01Game } from './game.js';
 
 /** Kennungen, Namen und Kurzregeln (für Dialog, Verlauf und Doku). */
 export const TRAINING_MODES = {
-  c121: { name: '121 Checkout', rule: 'Ziel mit 9 Darts auschecken (Double Out). Geschafft → Ziel +1.' },
+  c121: { name: '121 Checkout', rule: 'Ziel in wenigen Aufnahmen auschecken (Double Out, Standard 3 Aufnahmen = 9 Darts). Geschafft → Ziel +1.' },
   bobs27: { name: "Bob's 27", rule: 'Doppel-Training: Start mit 27 Punkten, D1 bis D20 (und Bull). Treffer zählen doppelt, ohne Treffer wird abgezogen.' },
   shanghai: { name: 'Shanghai', rule: 'Runde 1 auf die 1, Runde 2 auf die 2 … Single, Double und Triple derselben Zahl in einer Aufnahme = Shanghai, sofort gewonnen.' },
   halveit: { name: 'Halve-It', rule: 'Feste Ziele (12, 13, 14, Doppel, 15 …, Bull). Kein Treffer in der Runde → Punktestand wird halbiert.' },
@@ -477,7 +477,8 @@ export class Bobs27Game extends RoundGame {
 
 export class Checkout121Game extends X01Game {
   constructor(config = {}, actions = []) {
-    const c = { ...TRAINING_DEFAULTS, outMode: 'double', ...config, mode: 'c121', inMode: 'single' };
+    // 121 ist Doppel-Training: immer Double Out und ohne Double In – egal, was für X01 eingestellt ist
+    const c = { ...TRAINING_DEFAULTS, ...config, mode: 'c121', outMode: 'double', inMode: 'single' };
     c.coStart = Math.min(170, Math.max(2, Number(c.coStart) || 121));
     super(c, actions);
   }
@@ -658,7 +659,7 @@ export function describeTraining(cfg) { return CLASSES[cfg?.mode]?.describe(cfg)
 /** Lobby-Schlüssel fürs Online-Schnellspiel (nur gleiche Regeln treffen sich). */
 export function trainingLobbyKey(g) {
   switch (g.mode) {
-    case 'c121': return `c121-${Number(g.coStart) || 121}-${Number(g.coRounds) || 10}-${g.coFail === 'reset' ? 'r' : 's'}`;
+    case 'c121': return `c121-${Number(g.coStart) || 121}-${Number(g.coRounds) || 10}-${Number(g.coVisits) || 3}-${g.coFail === 'reset' ? 'r' : 's'}`;
     case 'bobs27': return `b27${g.bobsBull === false ? '' : '-b'}${g.bobsMinus ? '-m' : ''}`;
     case 'shanghai': return `sh-${Number(g.shRounds) === 20 ? 20 : 7}${g.shWin ? '-w' : ''}`;
     case 'halveit': return 'hi';

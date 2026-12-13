@@ -89,3 +89,36 @@ test('Beschädigte Sicherung: ungültige Einträge überspringen, Gültiges übe
   assert.equal(replaceData({}, p.backup.data).players.players.length, 1);
   assert.throws(() => parseBackup(JSON.stringify({ format: 'dartcam-backup-v1', data: [] })), /keine DartKamm-Sicherung/);
 });
+
+test('Präparierte Sicherung: kein HTML/kein falscher Typ in Spielerliste und Verlauf', () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const text = JSON.stringify({
+    format: 'dartcam-backup-v1',
+    data: {
+      players: {
+        players: [
+          { id: `"><script>x</script>`, name: 'Böse', stats: {} },
+          { id: 'p1', name: 'Anna', stats: { matches: 3, s180: evil, training: { c121: { matches: 1, wins: '<b>', best: 130 }, '<x>': {} } }, throws: [{ x: 1, y: 2, m: 'm1', n: 'T20', extra: evil }] },
+        ],
+        history: [
+          { id: 'h1', date: '2026-01-01T10:00:00Z', mode: 'c121', startScore: evil, legsToWin: '<b>2</b>', winner: 0, players: [{ name: 'Anna', profileId: 'p1', result: evil, successes: 2, mpr: 'x', legs: evil }] },
+          { id: '<bad>', date: 'x', players: [] },
+        ],
+      },
+    },
+  });
+  const { backup, summary } = parseBackup(text);
+  const pl = backup.data.players;
+  assert.deepEqual(pl.players.map((p) => p.id), ['p1']);
+  assert.equal(pl.players[0].stats.matches, 3);
+  assert.equal('s180' in pl.players[0].stats, false);
+  assert.deepEqual(pl.players[0].stats.training, { c121: { matches: 1, wins: 0, best: 130 } });
+  assert.deepEqual(Object.keys(pl.players[0].throws[0]).sort(), ['m', 'n', 's', 'x', 'y']);
+  assert.equal(pl.history.length, 1);
+  const h = pl.history[0];
+  assert.equal(h.startScore, null); assert.equal(h.legsToWin, null);
+  assert.equal(h.players[0].result, null); assert.equal(h.players[0].mpr, null); assert.equal(h.players[0].legs, null);
+  assert.equal(h.players[0].successes, 2);
+  assert.ok(!JSON.stringify(backup.data).includes('<img'), 'kein eingeschleustes HTML übrig');
+  assert.ok(summary.skipped >= 2);
+});

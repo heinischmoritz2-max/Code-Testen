@@ -109,7 +109,8 @@ oder eigene Online-Plattformen anbinden.
   In `turn_completed` ist `score` die Punkte, die die Darts der Aufnahme gebracht haben, `remaining` der
   Punktestand des Spielers – beides vor der Rundenregel (Halbieren bzw. Abzug wird mit „Weiter“ angewendet und
   erscheint im nächsten `score_updated`; bei Bob's 27 sind negative Stände möglich). Kein `leg_completed`
-  (diese Spiele haben keine Legs); am Ende `match_completed`.
+  (diese Spiele haben keine Legs); am Ende genau ein `match_completed` – auch wenn das Spiel mit „Weiter“ nach der
+  letzten Runde endet (bei Shanghai mit dem Shanghai-Dart).
 * **121 Checkout** (`config.mode = "c121"`): wie X01 – `score` = Punkte der Aufnahme, `remaining` = Rest
   bis zum aktuellen Ziel, `checkout: true` bei geschafftem Versuch. Ein Checkout beendet nur den Versuch:
   kein `leg_completed`, `match_completed` erst nach dem letzten Versuch.

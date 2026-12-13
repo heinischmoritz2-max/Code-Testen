@@ -26,6 +26,53 @@ const MAX_THROWS = 4000; // wie in players.js
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isPoint = (p) => isObj(p) && Number.isFinite(p.x) && Number.isFinite(p.y);
 
+// Eine Sicherung kann von einem anderen Gerät (oder einer anderen Person) stammen. Was später in Tabellen
+// angezeigt wird, muss deshalb den erwarteten Typ haben: Zahlen als Zahlen, Kennungen ohne Sonderzeichen,
+// Texte kurz und als Text – sonst könnte eine präparierte Datei HTML einschleusen oder die Anzeige abstürzen lassen.
+const ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const str = (v, max = 40) => (typeof v === 'string' ? v.slice(0, max) : v == null ? undefined : String(v).slice(0, max));
+const idOrNull = (v) => (typeof v === 'string' && ID_RE.test(v) ? v : null);
+
+/** Statistik eines Spielers: nur Zahlen (bzw. null), Trainingswerte je bekanntem Modus. */
+function cleanStats(st) {
+  const out = {};
+  if (!isObj(st)) return out;
+  for (const [k, v] of Object.entries(st)) {
+    if (k === 'training') {
+      if (!isObj(v)) continue;
+      out.training = {};
+      for (const [m, t] of Object.entries(v)) {
+        if (ID_RE.test(m) && isObj(t)) out.training[m] = { matches: num(t.matches) ?? 0, wins: num(t.wins) ?? 0, best: num(t.best) };
+      }
+    } else if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+    else if (v === null) out[k] = null;
+  }
+  return out;
+}
+
+const HISTORY_NUM = ['startScore', 'legsToWin', 'winner', 'coStart', 'shRounds', 'hsRounds'];
+const HISTORY_PLAYER_NUM = ['legs', 'average', 'first9', 'darts', 's180', 'highestCheckout', 'checkoutPct', 'hitRate', 'bestLeg', 'mpr', 'result', 'successes', 'bot'];
+
+/** Spielverlauf-Eintrag auf die bekannten Felder mit passenden Typen bringen. */
+function cleanHistory(h) {
+  const out = {
+    id: h.id, date: typeof h.date === 'string' && !Number.isNaN(Date.parse(h.date)) ? h.date : new Date(0).toISOString(),
+    mode: typeof h.mode === 'string' && ID_RE.test(h.mode) ? h.mode : 'x01',
+    outMode: ['double', 'master', 'single'].includes(h.outMode) ? h.outMode : 'double',
+    atcHit: ['any', 'double', 'triple'].includes(h.atcHit) ? h.atcHit : undefined, atcBull: !!h.atcBull, atcJump: !!h.atcJump,
+    cricketVariant: h.cricketVariant === 'cutthroat' ? 'cutthroat' : h.cricketVariant === undefined ? undefined : 'standard',
+    bobsBull: typeof h.bobsBull === 'boolean' ? h.bobsBull : undefined,
+  };
+  for (const k of HISTORY_NUM) out[k] = num(h[k]);
+  out.players = (Array.isArray(h.players) ? h.players : []).filter(isObj).slice(0, 8).map((p) => {
+    const q = { name: str(p.name, 40) ?? '?', profileId: idOrNull(p.profileId) };
+    for (const k of HISTORY_PLAYER_NUM) q[k] = num(p[k]);
+    return q;
+  });
+  return out;
+}
+
 /**
  * Beschädigte oder fremde Einträge aussortieren, bevor irgendetwas gespeichert wird – eine kaputte
  * Datei darf die App nie dauerhaft stören. Gültiges wird vollständig übernommen.
@@ -38,16 +85,17 @@ export function sanitizeData(input) {
   for (const [k, v] of Object.entries(input)) {
     if (k === 'players') {
       if (!keep(isObj(v))) continue;
-      const players = (Array.isArray(v.players) ? v.players : []).filter((p) => keep(isObj(p) && typeof p.id === 'string' && p.id && typeof p.name === 'string' && p.name.trim()))
+      const players = (Array.isArray(v.players) ? v.players : []).filter((p) => keep(isObj(p) && idOrNull(p.id) && typeof p.name === 'string' && p.name.trim()))
         .map((p) => ({
-          ...p,
+          id: p.id,
           name: p.name.trim().slice(0, 20),
-          stats: isObj(p.stats) ? p.stats : {},
-          throws: (Array.isArray(p.throws) ? p.throws : []).filter((t) => keep(isPoint(t))).slice(-MAX_THROWS),
+          createdAt: typeof p.createdAt === 'string' ? p.createdAt.slice(0, 40) : undefined,
+          stats: cleanStats(p.stats),
+          throws: (Array.isArray(p.throws) ? p.throws : []).filter((t) => keep(isPoint(t)))
+            .map((t) => ({ m: str(t.m, 64), x: t.x, y: t.y, n: str(t.n, 8), s: str(t.s, 16) })).slice(-MAX_THROWS),
         }));
-      const history = (Array.isArray(v.history) ? v.history : []).filter((h) => keep(isObj(h) && typeof h.id === 'string'))
-        .map((h) => (Array.isArray(h.players) ? h : { ...h, players: [] }));
-      out.players = { ...v, players, history };
+      const history = (Array.isArray(v.history) ? v.history : []).filter((h) => keep(isObj(h) && idOrNull(h.id))).map(cleanHistory);
+      out.players = { players, history };
     } else if (k === 'measure') {
       if (!keep(isObj(v))) continue;
       out.measure = { ...v, records: (Array.isArray(v.records) ? v.records : []).filter((r) => keep(isObj(r) && typeof r.rid === 'string')) };

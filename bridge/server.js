@@ -228,5 +228,6 @@ server.listen(PORT, () => {
   const proto = tls ? 'https' : 'http';
   log(`DartKamm Bridge auf ${proto}://0.0.0.0:${PORT}  (WebSocket: ${tls ? 'wss' : 'ws'}://<IP>:${PORT}/ws)`);
   if (TOKEN) log('Token-Schutz aktiv');
+  else log('Hinweis: ohne DARTCAM_TOKEN kann jede Webseite und jedes Gerät im Netz Befehle schicken und Würfe mitlesen – für den Dauerbetrieb DARTCAM_TOKEN setzen.');
   if (SERVE_APP) log(`App: ${proto}://<IP>:${PORT}/app/`);
 });

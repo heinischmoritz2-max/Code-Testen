@@ -279,3 +279,31 @@ test('Hilfsfunktionen: Cookie lesen, Seitenaufruf erkennen', () => {
   assert.equal(isNavigation(new Request(ORIGIN, { headers: { accept: 'text/html,*/*' } })), true);
   assert.equal(isNavigation(new Request(ORIGIN, { method: 'POST', headers: { 'sec-fetch-mode': 'navigate' } })), false);
 });
+
+test('Gesperrtes Verwalter-Gerät kann die Verwaltung nicht mehr benutzen (keine neuen Links)', async () => {
+  const store = memStore();
+  const admin1 = await adminCookie(store);
+  const admin2 = await adminCookie(store);
+  const list = await (await handle(req('/_zugang/geraete', { cookie: admin1, nav: false }), { secret: SECRET, store, next: APP })).json();
+  const other = list.geraete.find((g) => !g.ich);
+  assert.equal((await handle(post('/_zugang/sperren', admin1, { id: other.id }), { secret: SECRET, store, next: APP })).status, 200);
+  // Kopie des gesperrten Verwalter-Cookies: weder Link erstellen noch Geräte sehen noch sperren
+  const mk = await handle(post('/_zugang/link', admin2, { role: 'admin' }), { secret: SECRET, store, next: APP });
+  assert.equal(mk.status, 404);
+  assert.match(mk.headers.get('set-cookie'), /Max-Age=0/);
+  assert.equal((await handle(req('/_zugang/geraete', { cookie: admin2, nav: false }), { secret: SECRET, store, next: APP })).status, 404);
+  assert.equal((await handle(req('/_zugang/ich', { cookie: admin2, nav: false }), { secret: SECRET, store, next: APP })).status, 404);
+  // der nicht gesperrte Verwalter darf weiter
+  assert.equal((await handle(post('/_zugang/link', admin1, { role: 'device' }), { secret: SECRET, store, next: APP })).status, 200);
+});
+
+test('Einlösen leitet nie auf eine fremde Seite weiter (auch nicht über „//…“ im Pfad)', async () => {
+  const store = memStore();
+  const { token } = await makeInvite({ role: 'watch' }, SECRET);
+  for (const path of ['//boese.example/', '/\\boese.example/']) {
+    const res = await handle(req(`${path}?freigabe=${token}`), { secret: SECRET, store, next: APP });
+    assert.equal(res.status, 303);
+    const loc = res.headers.get('location');
+    assert.ok(loc.startsWith('/') && !loc.startsWith('//') && !loc.startsWith('/\\'), `Ziel bleibt auf der Seite: ${loc}`);
+  }
+});

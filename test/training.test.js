@@ -228,3 +228,20 @@ test('Starker Bot trifft bei Bob’s 27 mehr Doppel als ein Anfänger', () => {
   };
   assert.ok(play(6) > play(1) * 2);
 });
+
+test('121 spielt immer Double Out – auch wenn für X01 Single/Master Out eingestellt ist', () => {
+  for (const outMode of ['single', 'master']) {
+    const g = createGame({ mode: 'c121', coStart: 61, outMode, inMode: 'double', players: ['A'] });
+    assert.equal(g.config.outMode, 'double');
+    assert.equal(g.config.inMode, 'single');
+    visit(g, 'T20', 'S1'); // Rest 0 mit Single → bei Double Out Bust
+    assert.equal(g.state.players[0].successes, 0);
+    assert.equal(g.state.turns[0].bust, true);
+  }
+});
+
+test('Online-Lobby: 121 trifft nur Spieler mit gleich vielen Aufnahmen je Versuch', () => {
+  const base = { mode: 'c121', coStart: 121, coRounds: 10, coFail: 'stay' };
+  assert.notEqual(trainingLobbyKey({ ...base, coVisits: 2 }), trainingLobbyKey({ ...base, coVisits: 3 }));
+  assert.equal(trainingLobbyKey({ ...base, coVisits: 3 }), trainingLobbyKey({ ...base }));
+});

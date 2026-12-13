@@ -88,8 +88,14 @@ Nach gelöschten Website-Daten oder im privaten Surfen ist das Cookie ebenfalls 
 - Eingelöste Links und freigegebene Geräte stehen in **Netlify Blobs**, im Speicher `dartkamm-zugang`.
   - Daher weiß der Server, ob ein Einmal-Link schon benutzt wurde und welche Geräte gesperrt sind.
   - Gespeichert werden nur der Name, die Rolle, die Zeit und die Browserkennung.
-- Gesperrte Geräte werden **beim Öffnen einer Seite** geprüft, nicht bei jeder einzelnen Datei.
+- Gesperrte Geräte werden **beim Öffnen einer Seite und bei jeder Anfrage an die Verwaltung** (`/_zugang/…`) geprüft,
+  nicht bei jeder einzelnen Datei.
   - Eine schon offene App läuft bis zum nächsten Neuladen weiter.
+  - Ein gesperrtes Verwalter-Gerät kann also auch keine neuen Freigabe-Links mehr erzeugen (seit 13.12.2026; vorher war das
+    über die Verwaltung noch möglich).
+  - Ein Abruf ohne Seitenaufruf (z. B. `curl` ohne `Accept: text/html`) bekommt nach dem Sperren weiter Dateien – das ist so gewollt,
+    die App selbst öffnet sich nicht mehr.
+- Nach dem Einlösen leitet die Seite nur auf eigene Pfade weiter (auch ein Aufruf wie `//andere-seite.de/?freigabe=…` bleibt auf DartKamm).
 - Ohne Schlüssel (Variable fehlt) liefert die Seite **nichts** aus („Vorübergehend nicht verfügbar“, 503). Bei einem Fehler bleibt also alles zu.
 - Wer einen echten, aber abgelaufenen oder schon benutzten Link öffnet, bekommt einen Hinweis („abgelaufen“, „schon benutzt“).
   Nur wer einen echten Link hatte, sieht also, dass es hier etwas gibt.

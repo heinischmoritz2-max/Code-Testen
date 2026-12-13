@@ -304,6 +304,10 @@ In DartKamm unter *Schnittstelle → WebSocket-URL* die Adresse der Bridge eintr
 Andere Programme bekommen die Würfe dann über `ws://<pc>:8787/ws?role=client`,
 `http://<pc>:8787/api/events` (SSE) oder `GET /api/state` – Details in der [API-Dokumentation](docs/API.md).
 
+**Sicherheit:** Ohne `DARTCAM_TOKEN` nimmt die Bridge Befehle von jedem Gerät im Netz und von jeder Webseite an, die im
+Browser auf diesem PC offen ist, und jeder kann die Würfe mitlesen. Für den Dauerbetrieb deshalb immer einen Token setzen
+(`DARTCAM_TOKEN=… npm start`) und ihn in der App und in eigenen Programmen eintragen.
+
 Für **eigene Web-Seiten** gibt es das Userscript `http://<pc>:8787/userscript.user.js`
 (Tampermonkey/Violentmonkey). Es trägt jede bestätigte Aufnahme in ein Score-Eingabefeld ein.
 **Nur auf Seiten verwenden, deren Nutzungsbedingungen automatisierte Eingaben erlauben** – es ist

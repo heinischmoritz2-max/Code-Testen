@@ -147,6 +147,11 @@ const ok = (n, c, i = '') => { results.push(`${c ? 'OK    ' : 'FEHLER'} ${n}${i 
   ok("Bob's 27: Ben unter 0 → ausgeschieden und ausgegraut", g.players[1].out && g.players[1].score === -3 && /out/.test(cards[1]), JSON.stringify(g.players));
 
   // ---------- Highscore mit Summen-Eingabe ----------
+  await p.evaluate(() => {
+    // Ereignisse an die Schnittstelle mitschreiben (Spielende muss gemeldet werden, auch ohne Checkout-Dart)
+    const api = window.dartcam.master.api; const send = api.send.bind(api);
+    window.__events = []; api.send = (type, payload) => { window.__events.push(type); return send(type, payload); };
+  });
   await p.evaluate(() => window.dartcam.master.startMatch({ mode: 'highscore', hsRounds: 2 }, [{ name: 'Anna' }], 'order'));
   await p.waitForTimeout(200);
   await p.evaluate(() => window.dartcam.master.enterTotal(140));
@@ -158,6 +163,8 @@ const ok = (n, c, i = '') => { results.push(`${c ? 'OK    ' : 'FEHLER'} ${n}${i 
   await p.waitForTimeout(300);
   g = await game(p);
   ok('Highscore: 2 Aufnahmen → Ende mit 320', g.finished && g.players[0].score === 320, JSON.stringify(g) + JSON.stringify(await p.evaluate(() => window.dartcam.master.game.state.turns)));
+  const evs = await p.evaluate(() => window.__events);
+  ok('Highscore: Spielende an die Schnittstelle gemeldet (genau einmal, kein Leg-Ereignis)', evs.filter((e) => e === 'match_completed').length === 1 && !evs.includes('leg_completed'), evs.join(','));
   ok('Highscore: Statistik zählt die 180', /180er\s*1\b/.test(await text(p, '#match-stats')), (await text(p, '#match-stats')).slice(0, 160));
   await p.close();
 
