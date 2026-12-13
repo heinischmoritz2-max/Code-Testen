@@ -3,8 +3,9 @@
 // PeerJS-Server unter 127.0.0.1:9000 (für den Kopplungscode und den Zuschauer-Link, siehe test/e2e/README.md).
 //
 // Prüft den Zugangsschutz im echten Browser (Chromium), mit getrennten Browser-Profilen als „Geräte“:
-//   fremdes Gerät gesperrt (Seite UND Dateien) · Hauptschlüssel-Link → App · Verwalter erstellt Geräte-Link in der App ·
-//   zweites Gerät löst ihn ein · drittes Gerät mit demselben Link abgelehnt · Link über das Feld der Sperrseite einfügen ·
+//   fremdes Gerät sieht nur „Seite nicht gefunden“ (404, kein Name – Seite UND Dateien) · Hauptschlüssel-Link → App ·
+//   Verwalter erstellt Geräte-Link in der App · zweites Gerät löst ihn ein · drittes Gerät mit demselben Link abgelehnt ·
+//   Link über das versteckte Feld (5× auf „Seite nicht gefunden“ tippen) einfügen ·
 //   Sperren in der Geräteliste → Gerät ausgesperrt · Zuschauer-Link nur für die Zuschaueransicht · Kopplungs-QR mit Freigabe.
 // Der Netlify-Rand ist hier nachgebaut (gleiche Logik, Speicher im Arbeitsspeicher). Das beweist NICHT, wie sich
 // Safari/iPadOS (z. B. die Home-Bildschirm-App mit eigenem Cookie-Speicher) verhält.
@@ -35,9 +36,13 @@ const preset = (s) => { if (!localStorage.getItem('dartcam.settings')) localStor
   // 1) Fremdes Gerät
   const fremd = await device('fremd');
   let r = await fremd.p.goto(`${BASE}/`);
-  ok('Fremdes Gerät: Sperrseite statt App', r.status() === 403 && /nicht freigegeben/.test(await text(fremd.p)));
+  const fremdText = await text(fremd.p);
+  ok('Fremdes Gerät: nur „Seite nicht gefunden“ (404)', r.status() === 404 && /Seite nicht gefunden/.test(fremdText) && await fremd.p.title() === 'Seite nicht gefunden');
+  ok('… ohne App-Namen, Schloss oder sichtbares Eingabefeld', !/DartKamm|Freigabe|🔒/.test(await fremd.p.content()) && !(await fremd.p.locator('#k').isVisible()));
   r = await fremd.p.request.get(`${BASE}/js/app.js`);
-  ok('Fremdes Gerät: auch Programmdateien gesperrt', r.status() === 403);
+  ok('Fremdes Gerät: auch Programmdateien „nicht gefunden“', r.status() === 404);
+  r = await fremd.p.request.get(`${BASE}/_zugang/ich`);
+  ok('Fremdes Gerät: Verwaltung „nicht gefunden“', r.status() === 404);
   r = await fremd.p.request.get(`${BASE}/manifest.webmanifest`);
   ok('App-Symbol/Manifest bleiben abrufbar (Home-Bildschirm)', r.status() === 200);
 
@@ -86,7 +91,7 @@ const preset = (s) => { if (!localStorage.getItem('dartcam.settings')) localStor
   r = await dritt.p.goto(devLink);
   ok('Weitergegebener Link auf drittem Gerät abgelehnt', r.status() === 403 && /schon benutzt/.test(await text(dritt.p)));
 
-  // 5) Link über das Feld der Sperrseite (z. B. Home-Bildschirm-App)
+  // 5) Link über das versteckte Feld (z. B. Home-Bildschirm-App ohne Adresszeile)
   const ap = admin.p;
   await ap.selectOption('#zg-role', 'device');
   await ap.fill('#zg-name', 'Tablet');
@@ -94,10 +99,14 @@ const preset = (s) => { if (!localStorage.getItem('dartcam.settings')) localStor
   await ap.waitForFunction((old) => document.querySelector('#zg-url').value !== old, devLink);
   const link2 = await ap.inputValue('#zg-url');
   await dritt.p.goto(`${BASE}/`);
+  for (let i = 0; i < 4; i++) await dritt.p.click('#h');
+  const nachVier = await dritt.p.locator('#k').isVisible();
+  await dritt.p.click('#h');
+  ok('Feld erscheint erst nach 5 Tipps auf die Überschrift', !nachVier && await dritt.p.locator('#k').isVisible());
   await dritt.p.fill('#k', `Hier dein Link: ${link2}`);
-  await Promise.all([dritt.p.waitForNavigation(), dritt.p.click('main button')]);
+  await Promise.all([dritt.p.waitForNavigation(), dritt.p.click('#f button')]);
   await dritt.p.waitForTimeout(800);
-  ok('Link ins Feld der Sperrseite einfügen → freigegeben', await dritt.p.locator('#btn-settings').count() === 1);
+  ok('Link ins versteckte Feld einfügen → freigegeben', await dritt.p.locator('#btn-settings').count() === 1);
 
   // 6) Geräteliste und Sperren
   await ap.evaluate(() => document.querySelector('#zg-close').click());
@@ -111,9 +120,10 @@ const preset = (s) => { if (!localStorage.getItem('dartcam.settings')) localStor
   await ap.waitForSelector('.zg-dev.revoked');
   ok('Gesperrtes Gerät in der Liste markiert', /gesperrt am/.test(await ap.locator('.zg-dev.revoked').innerText()));
   r = await handy.p.goto(`${BASE}/`);
-  ok('Gesperrtes Gerät kommt nicht mehr rein', r.status() === 403 && /widerrufen/.test(await text(handy.p)));
+  ok('Gesperrtes Gerät kommt nicht mehr rein', r.status() === 404 && /Seite nicht gefunden/.test(await text(handy.p)));
+  const handyCk = (await handy.ctx.cookies()).find((c) => c.name === '__Host-dk_zugang');
   r = await handy.p.goto(`${BASE}/`);
-  ok('… auch beim nächsten Aufruf nicht (Cookie gelöscht)', r.status() === 403 && /nicht freigegeben/.test(await text(handy.p)));
+  ok('… auch beim nächsten Aufruf nicht (Cookie gelöscht)', r.status() === 404 && !handyCk);
   r = await dritt.p.goto(`${BASE}/`);
   ok('Andere Geräte bleiben freigegeben', r.status() === 200);
 
@@ -158,7 +168,7 @@ const preset = (s) => { if (!localStorage.getItem('dartcam.settings')) localStor
   await dritt.p.click('#btn-zugang');
   await dritt.p.waitForSelector('#zg-logout');
   await Promise.all([dritt.p.waitForNavigation(), dritt.p.click('#zg-logout')]);
-  ok('Abmelden sperrt das Gerät', /nicht freigegeben/.test(await text(dritt.p)));
+  ok('Abmelden sperrt das Gerät', /Seite nicht gefunden/.test(await text(dritt.p)));
 
   ok('Keine Programmfehler auf den Seiten', !errors.length, errors.join(' | '));
   await browser.close();

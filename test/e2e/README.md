@@ -95,9 +95,9 @@ node test/e2e/zugang.cjs            # braucht zusätzlich den PeerJS-Server auf 
 ```
 
 Getrennte Browser-Profile spielen die Geräte. Geprüft werden:
-- Sperrseite und gesperrte Programmdateien
+- ohne Freigabe nur „Seite nicht gefunden“ (404, kein App-Name) – Seite, Programmdateien und Verwaltung
 - Hauptschlüssel und Einmal-Link; ein weitergegebener Link wird abgelehnt
-- Link-Feld auf der Sperrseite
+- verstecktes Link-Feld (erscheint erst nach 5 Tipps auf die Überschrift)
 - Sperren und Abmelden
 - Zuschauer-Link (nur Zuschaueransicht)
 - Kopplungs-QR mit Freigabe (das iPhone koppelt sich wirklich)

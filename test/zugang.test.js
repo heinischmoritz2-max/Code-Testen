@@ -61,25 +61,36 @@ test('ohne Schlüssel: 503, keine App', async () => {
   const res = await handle(req('/'), { secret: '', store: memStore(), next: () => { called = true; return APP(); } });
   assert.equal(res.status, 503);
   assert.equal(called, false);
-  assert.match(await res.text(), /nicht eingerichtet/);
+  assert.match(await res.text(), /nicht verfügbar/);
 });
 
-test('ohne Freigabe: Sperrseite für Seiten, schlichtes 403 für Dateien', async () => {
+test('ohne Freigabe: nur „Seite nicht gefunden“ (404) – kein Name, keine Sperrseite, keine App', async () => {
   const store = memStore();
   let called = false;
   const next = () => { called = true; return APP(); };
   const page = await handle(req('/'), { secret: SECRET, store, next });
-  assert.equal(page.status, 403);
+  assert.equal(page.status, 404);
   assert.equal(page.headers.get(GATE_HEADER), 'gesperrt', 'Service Worker soll die Offline-Kopie löschen');
+  assert.equal(page.headers.get('x-robots-tag'), 'noindex');
   const html = await page.text();
-  assert.match(html, /nicht freigegeben/);
-  assert.match(html, /Freigabe-Link hier einfügen/);
+  assert.match(html, /<title>Seite nicht gefunden<\/title>/);
+  assert.doesNotMatch(html, /DartKamm|Freigabe|freigegeben|🔒/, 'verrät nichts über die App');
+  assert.match(html, /id="f"[^>]*>/, 'verstecktes Feld für die Home-Bildschirm-App');
+  assert.match(html, /form\{display:none/);
   const file = await handle(req('/js/app.js', { nav: false }), { secret: SECRET, store, next });
-  assert.equal(file.status, 403);
-  assert.equal(await file.text(), 'Nicht freigegeben');
+  assert.equal(file.status, 404);
+  assert.equal(await file.text(), 'Not Found');
   assert.equal(file.headers.get(GATE_HEADER), 'gesperrt');
+  const api = await handle(req('/_zugang/ich', { nav: false }), { secret: SECRET, store, next });
+  assert.equal(api.status, 404);
+  assert.equal(await api.text(), 'Not Found');
   const fake = await handle(req('/', { cookie: `${COOKIE}=abc.def` }), { secret: SECRET, store, next });
-  assert.equal(fake.status, 403);
+  assert.equal(fake.status, 404);
+  // Link mit altem/fremdem Schlüssel (z. B. nach Schlüsselwechsel) → ebenfalls „gibt es nicht“
+  const { token } = await makeInvite({ role: 'admin', multi: true }, 'alter-schluessel');
+  const old = await handle(req(`/?freigabe=${token}`), { secret: SECRET, store, next });
+  assert.equal(old.status, 404);
+  assert.equal(old.headers.get('set-cookie'), null);
   assert.equal(called, false, 'App wird nie ausgeliefert');
 });
 
@@ -121,7 +132,9 @@ test('Einlösen: abgelaufen, verändert, Speicher kaputt', async () => {
   assert.equal(late.status, 403);
   assert.match(await late.text(), /abgelaufen/);
   const bad = await redeemAs(token.slice(0, -3) + 'AAA', { store });
-  assert.match(await bad.text(), /ungültig/);
+  assert.equal(bad.status, 404);
+  assert.match(await bad.text(), /nicht gefunden/);
+  assert.equal(bad.headers.get(GATE_HEADER), null, 'ein freigegebenes Gerät mit kaputtem Link behält seine Offline-Kopie');
   const broken = { ...memStore(), async setJSON() { throw new Error('weg'); } };
   const r = await redeemAs(token, { store: broken });
   assert.equal(r.status, 503);
@@ -159,7 +172,7 @@ test('Zuschauer: mehrfach einlösbar, nur Zuschaueransicht, Zugang endet mit dem
   assert.equal(home.status, 403);
   assert.match(await home.text(), /Nur Zuschauer-Zugang/);
   const tomorrow = await handle(req('/?watch=ROOM1', { cookie }), { secret: SECRET, store, next: APP, now: now + 2 * 864e5 });
-  assert.equal(tomorrow.status, 403);
+  assert.equal(tomorrow.status, 404);
   // Zuschauer dürfen nichts verwalten
   const api = await handle(req('/_zugang/link', { cookie, nav: false, method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } }), { secret: SECRET, store, next: APP, now });
   assert.equal(api.status, 403);
@@ -216,8 +229,8 @@ test('Verwaltung: ich, Link erstellen, Geräteliste, sperren, abmelden', async (
   // Sperren → Gerät ausgesperrt, Cookie wird gelöscht
   assert.equal((await handle(post('/_zugang/sperren', admin, { id: phone.id }), { secret: SECRET, store, next: APP })).status, 200);
   const blocked = await handle(req('/', { cookie: dev }), { secret: SECRET, store, next: APP });
-  assert.equal(blocked.status, 403);
-  assert.match(await blocked.text(), /widerrufen/);
+  assert.equal(blocked.status, 404);
+  assert.match(await blocked.text(), /Seite nicht gefunden/);
   assert.equal(blocked.headers.get(GATE_HEADER), 'gesperrt');
   assert.match(blocked.headers.get('set-cookie'), /Max-Age=0/);
 
@@ -227,9 +240,9 @@ test('Verwaltung: ich, Link erstellen, Geräteliste, sperren, abmelden', async (
   assert.match(out.headers.get('set-cookie'), /Max-Age=0/);
   assert.ok(store.m.get(`geraet/${mine.id}`).revoked, 'abgemeldetes Gerät ist gesperrt');
   // eine aufbewahrte Kopie des Cookies hilft danach nicht mehr
-  assert.equal((await handle(req('/', { cookie: admin }), { secret: SECRET, store, next: APP })).status, 403);
+  assert.equal((await handle(req('/', { cookie: admin }), { secret: SECRET, store, next: APP })).status, 404);
   // Ohne Zugang keine Verwaltung
-  assert.equal((await handle(req('/_zugang/ich', { nav: false }), { secret: SECRET, store, next: APP })).status, 403);
+  assert.equal((await handle(req('/_zugang/ich', { nav: false }), { secret: SECRET, store, next: APP })).status, 404);
 });
 
 test('Cookie verlängert sich bei Benutzung (gleitend), nicht bei jeder Datei', async () => {
@@ -247,7 +260,7 @@ test('Cookie verlängert sich bei Benutzung (gleitend), nicht bei jeder Datei', 
   assert.equal(await nav.text(), '<html>App</html>');
   assert.match(nav.headers.get('set-cookie'), /^__Host-dk_zugang=.*Max-Age=34560000/);
   // Nach 400 Tagen ohne Benutzung ist Schluss
-  assert.equal((await handle(req('/', { cookie }), { secret: SECRET, store, next: APP, now: t0 + 401 * 864e5 })).status, 403);
+  assert.equal((await handle(req('/', { cookie }), { secret: SECRET, store, next: APP, now: t0 + 401 * 864e5 })).status, 404);
 });
 
 test('Hilfsfunktionen: Cookie lesen, Seitenaufruf erkennen', () => {

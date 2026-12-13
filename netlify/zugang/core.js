@@ -123,7 +123,7 @@ export const GATE_HEADER = 'x-dartkamm-zugang';
 export function page(title, text, { status = 403, form = true, cookie, gate = false } = {}) {
   const html = `<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#0f1115"><title>DartKamm – ${esc(title)}</title>
+<meta name="theme-color" content="#0f1115"><title>${esc(title)}</title>
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1115;color:#eef1f6;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:24px 16px}
@@ -139,11 +139,37 @@ ${form ? `<form onsubmit="var v=this.k.value.trim();var m=v.match(/freigabe=([A-
 <label for="k">Freigabe-Link hier einfügen (z. B. in der Home-Bildschirm-App)</label>
 <input id="k" name="k" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…/?freigabe=…">
 <button>Freigeben</button></form>` : ''}
-<p><small>DartKamm ist privat. Zugang gibt es nur über einen Freigabe-Link vom Besitzer.</small></p>
 </main></body></html>`;
   const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
   if (gate) headers[GATE_HEADER] = 'gesperrt';
   const res = new Response(html, { status, headers });
+  if (cookie) res.headers.append('set-cookie', cookie);
+  return res;
+}
+
+/**
+ * Antwort für alle ohne Freigabe: sieht aus, als gäbe es hier nichts (kein Name, kein Schloss, Status 404).
+ * Für die Home-Bildschirm-App (eigener Cookie-Speicher, keine Adresszeile) liegt ein Feld zum Einfügen
+ * eines Freigabe-Links versteckt darunter – es erscheint nach 5 Tipps auf die Überschrift.
+ */
+export function notFound({ nav = true, cookie, gate = true } = {}) {
+  const headers = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
+  if (gate) headers[GATE_HEADER] = 'gesperrt';
+  let res;
+  if (!nav) res = new Response('Not Found', { status: 404, headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' } });
+  else {
+    const html = `<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Seite nicht gefunden</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#333;background:#fff;padding:24px 16px}
+h1{font-size:20px;font-weight:600;margin:0;-webkit-user-select:none;user-select:none}form{display:none;flex-direction:column;gap:8px;margin-top:24px;width:min(420px,90vw)}
+input,button{font:inherit;padding:10px;border:1px solid #ccc;border-radius:8px}</style></head><body><main>
+<h1 id="h">Seite nicht gefunden</h1>
+<form id="f" onsubmit="var v=this.k.value.trim();var m=v.match(/freigabe=([A-Za-z0-9_.-]+)/);var t=m?m[1]:v.replace(/\\s+/g,'');if(t)location.href='/?freigabe='+encodeURIComponent(t);return false">
+<input id="k" name="k" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Link einfügen" aria-label="Link einfügen"><button>Öffnen</button></form>
+<script>var n=0;document.getElementById('h').addEventListener('click',function(){if(++n>=5)document.getElementById('f').style.display='flex'});</script>
+</main></body></html>`;
+    res = new Response(html, { status: 404, headers: { ...headers, 'content-type': 'text/html; charset=utf-8' } });
+  }
   if (cookie) res.headers.append('set-cookie', cookie);
   return res;
 }
@@ -166,8 +192,8 @@ export async function handle(request, { secret, store, next, now = Date.now(), l
   const url = new URL(request.url);
   const nav = isNavigation(request);
   if (!secret) {
-    return nav ? page('Zugang nicht eingerichtet', 'Der Zugangsschutz ist aktiv, aber noch nicht fertig eingerichtet (Schlüssel fehlt).', { status: 503, form: false })
-      : new Response('Zugang nicht eingerichtet', { status: 503 });
+    return nav ? page('Vorübergehend nicht verfügbar', 'Bitte später noch einmal versuchen.', { status: 503, form: false })
+      : new Response('Service Unavailable', { status: 503 });
   }
 
   // ---- Freigabe-Link einlösen
@@ -178,10 +204,8 @@ export async function handle(request, { secret, store, next, now = Date.now(), l
   // ---- Verwaltung (Teil der App, nur mit Zugang)
   if (url.pathname.startsWith('/_zugang/')) return api(request, url, access, { secret, store, now, log });
 
-  if (!access) {
-    return nav ? page('Dieses Gerät ist nicht freigegeben', 'Öffne den Freigabe-Link, den du vom Besitzer bekommen hast – dann ist dieses Gerät dauerhaft freigeschaltet.', { gate: true })
-      : new Response('Nicht freigegeben', { status: 403, headers: { 'cache-control': 'no-store', [GATE_HEADER]: 'gesperrt' } });
-  }
+  // Ohne Freigabe: nichts verraten – auch nicht, dass es hier eine App gibt
+  if (!access) return notFound({ nav });
 
   // Zuschauer dürfen nur die Zuschaueransicht öffnen
   if (access.role === 'watch' && nav && !url.searchParams.has('watch')) {
@@ -192,9 +216,7 @@ export async function handle(request, { secret, store, next, now = Date.now(), l
   if (nav && store) {
     let rec = null;
     try { rec = await store.get(`geraet/${access.id}`, { type: 'json' }); } catch (e) { log('Gerätespeicher nicht lesbar', e); }
-    if (rec?.revoked) {
-      return page('Freigabe widerrufen', 'Der Zugang dieses Geräts wurde vom Besitzer gesperrt. Für einen neuen Zugang brauchst du einen neuen Freigabe-Link.', { cookie: cookieHeader('', 0), gate: true });
-    }
+    if (rec?.revoked) return notFound({ cookie: cookieHeader('', 0) });
   }
 
   const res = await next();
@@ -220,9 +242,8 @@ export async function currentAccess(request, secret, now = Date.now()) {
 async function redeem(request, url, { secret, store, now, log }) {
   const token = url.searchParams.get('freigabe') || '';
   const inv = await verify(token, secret);
-  if (!inv || inv.t !== 'inv' || !ROLES[inv.role]) {
-    return page('Freigabe-Link ungültig', 'Dieser Link ist unvollständig oder wurde verändert. Bitte den ganzen Link noch einmal kopieren oder einen neuen anfordern.');
-  }
+  // Gefälscht/verändert/unvollständig: wie „gibt es nicht“ (ein freigegebenes Gerät behält seine Offline-Kopie)
+  if (!inv || inv.t !== 'inv' || !ROLES[inv.role]) return notFound({ gate: false });
   if (inv.exp && inv.exp < now) {
     return page('Freigabe-Link abgelaufen', 'Dieser Freigabe-Link ist nicht mehr gültig. Bitte den Besitzer um einen neuen Link.');
   }
@@ -264,7 +285,7 @@ async function readBody(request) {
 
 async function api(request, url, access, { secret, store, now, log }) {
   const route = url.pathname.slice('/_zugang/'.length);
-  if (!access) return json({ ok: false, error: 'Nicht freigegeben' }, 403);
+  if (!access) return notFound({ nav: false });
   const me = { id: access.id, role: access.role, roleText: ROLES[access.role], name: access.name, exp: access.exp };
   if (route === 'ich' && request.method === 'GET') return json({ ok: true, aktiv: true, ...me });
   if (route === 'abmelden' && request.method === 'POST') {

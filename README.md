@@ -158,9 +158,11 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
 *Teilen → Zum Home-Bildschirm*. Neu veröffentlichen: `npm run build:web` erstellt den Ordner `dist/`,
 `netlify.toml` enthält die Hosting-Einstellungen.
 
-**Privat:** Die Live-Version ist nur für freigegebene Geräte erreichbar. Wer nur die Adresse kennt, sieht eine Sperrseite.
-- Geräte freigeben: *Einstellungen → 🔒 Zugang & Freigaben → Freigabe-Link erstellen*. Der Link wird an das Gerät geschickt.
-- Geräte-Links gelten einmal. Zuschauer-Links gelten 24 Stunden. Geräte lassen sich dort auch wieder sperren.
+**Privat:** Die Live-Version ist nur für freigegebene Geräte erreichbar. Wer nur die Adresse kennt (oder sie in Google eingibt),
+sieht nur „Seite nicht gefunden“ (Status 404) – ohne App-Namen, ohne Schloss, ohne Eingabefeld.
+- Geräte freigeben: mit `scripts/zugang.mjs` (Link erstellen, Geräte auflisten, sperren) oder auf einem Verwalter-Gerät
+  unter *Einstellungen → 🔒 Zugang & Freigaben*.
+- Geräte-Links gelten einmal. Zuschauer-Links gelten 24 Stunden.
 - Technik: Netlify Edge Function `netlify/edge-functions/zugang.js` mit der Logik in `netlify/zugang/core.js`.
   Sie braucht die Umgebungsvariable `DARTKAMM_ZUGANG_SECRET`, einen langen Zufallswert.
 - Anleitung und Grenzen: [docs/ZUGANG.md](docs/ZUGANG.md). Lokale Versionen (`npm start`) und Kopien bei anderen Anbietern haben keinen Zugangsschutz.
