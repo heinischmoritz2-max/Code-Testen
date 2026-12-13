@@ -246,6 +246,38 @@ const status = (p, id) => card(p, id).locator('.cc-status').textContent();
   await p.click('#cc-dialog [data-dlg="forget"]');
   ok('„Aus der Liste entfernen“', await wait(p, (i) => !document.querySelector(`.cc-card[data-id="${i.comp}"]`), ids, 4000));
 
+  // ---- 13. Befehle nur an die gemeinte Kamera (feste Kennung), ungültige/entfernte Kennungen, schnelles A/B
+  const camState = (i) => p.evaluate((id) => {
+    const m = window.dartcam.master; const sl = m.usbSlotOf(id);
+    return { en: m.registry.prefs(id).enabled, run: sl ? m.usbCams.run(sl.id).state : null, box: document.querySelector(`.cc-card[data-id="${id}"] [data-act="enabled"]`)?.checked };
+  }, i);
+  const idle = () => wait(p, () => !window.dartcam.master.camCenter.busy.size, null, 20000);
+  let rej = await p.evaluate(async (i) => { try { await window.dartcam.master.camAct(i, 'enable'); return 'angenommen'; } catch (e) { return e.message; } }, ids.comp);
+  ok('Befehl an entfernte Kamera wird abgewiesen (nicht an eine andere geleitet)', /gibt es nicht mehr/.test(rej) && !(await p.evaluate((i) => window.dartcam.master.registry.known().some((k) => k.id === i), ids.comp)), rej);
+  rej = await p.evaluate(async () => { try { await window.dartcam.master.camAct('gibt-es-nicht', 'disable'); return 'angenommen'; } catch (e) { return e.message; } });
+  ok('Befehl an unbekannte Kennung wird abgewiesen, legt keinen Eintrag an', /gibt es nicht mehr/.test(rej) && !(await p.evaluate(() => 'gibt-es-nicht' in window.dartcam.master.registry.data.prefs)), rej);
+  // A aus, B bleibt an – dann umgekehrt
+  await idle();
+  await card(p, ids.a).locator('[data-act="enabled"]').uncheck(); await idle();
+  let A = await camState(ids.a), Bs = await camState(ids.b);
+  ok('Kamera A aus → B läuft weiter', !A.en && A.run !== 'running' && Bs.en && Bs.run === 'running', JSON.stringify({ A, B: Bs }));
+  await card(p, ids.a).locator('[data-act="enabled"]').check(); await idle();
+  await card(p, ids.b).locator('[data-act="enabled"]').uncheck(); await idle();
+  A = await camState(ids.a); Bs = await camState(ids.b);
+  ok('Kamera A an, B aus → nur B gestoppt', A.en && A.run === 'running' && !Bs.en && Bs.run !== 'running', JSON.stringify({ A, B: Bs }));
+  // schnelles abwechselndes Tippen A/B/A/B … (ohne zu warten)
+  for (let k = 0; k < 8; k++) await card(p, k % 2 ? ids.b : ids.a).locator('[data-act="enabled"]').click({ force: true, delay: 0 }).catch(() => {});
+  await idle(); await p.waitForTimeout(500);
+  A = await camState(ids.a); Bs = await camState(ids.b);
+  const consistent = (x) => x.en === x.box && (x.en ? x.run === 'running' : x.run !== 'running');
+  ok('Schnelles A/B-Tippen: jede Kamera in sich stimmig (Schalter = Einstellung = Kamera)', consistent(A) && consistent(Bs), JSON.stringify({ A, B: Bs }));
+  // Reihenfolge der Karten ändern → Befehle treffen trotzdem die richtige Kamera
+  await p.evaluate(() => { const g = document.querySelector('.cc-grid'); [...g.children].reverse().forEach((c) => g.appendChild(c)); });
+  const wantA = !(await camState(ids.a)).en;
+  await card(p, ids.a).locator('[data-act="enabled"]').click(); await idle();
+  const A2 = await camState(ids.a), B2 = await camState(ids.b);
+  ok('Nach Umsortieren trifft der Schalter von A nur A', A2.en === wantA && B2.en === Bs.en, JSON.stringify({ A2, B2 }));
+
   ok('Keine Seitenfehler (iPad)', errs.length === 0, errs.join(' | '));
   ok('Keine Seitenfehler (Zusatzgerät)', phErrs.length === 0, phErrs.join(' | '));
   await bA.close();

@@ -267,3 +267,50 @@ test('Ein-Kamera-Grenze mit mehreren Plätzen: keine Endlosschleife, genau eine 
   assert.equal(set.run(s4.id).state, 'limit');
   assert.equal(media.live.filter((t) => t.readyState === 'live').length, 1);
 });
+
+test('Nur eine Kamera gleichzeitig: Umschalten A → B geht (Grenze sperrt nur, solange eine andere läuft)', async () => {
+  const { set, cams } = setup({ devices: [dev('a', 'C920'), dev('b', 'C922')], single: true });
+  const A = set.add();
+  assert.equal(await set.start(A.id), true);
+  const B = set.add();
+  assert.equal(await set.start(B.id), false, 'B blockiert, solange A läuft');
+  assert.equal(set.limit, true);
+  // vorher: Sackgasse – B ließ sich danach nie mehr starten. Jetzt: A aus → B startet von selbst (wartete)
+  // (bei hitLimit war B nicht „wartend“: erneuter Versuch des Nutzers, während A läuft)
+  assert.equal(await set.start(B.id), false);
+  assert.equal(set.run(B.id).queued, true);
+  set.stop(A.id);
+  await wait(20);
+  assert.equal(set.run(B.id).state, 'running', 'B übernimmt den freien Platz');
+  assert.equal(set.run(A.id).state, 'off');
+  assert.equal(cams.size, 1);
+  // und zurück: B aus, A von Hand an
+  set.stop(B.id);
+  assert.equal(await set.start(A.id), true);
+  assert.equal(set.run(A.id).state, 'running');
+});
+
+test('Wartende Kamera, die der Nutzer selbst abschaltet, startet später nicht von allein', async () => {
+  const { set } = setup({ devices: [dev('a', 'C920'), dev('b', 'C922')], single: true });
+  const A = set.add(); await set.start(A.id);
+  const B = set.add(); await set.start(B.id); await set.start(B.id);
+  assert.equal(set.run(B.id).queued, true);
+  set.stop(B.id); // Nutzer will B doch nicht
+  set.stop(A.id);
+  await wait(20);
+  assert.equal(set.run(B.id).state, 'off');
+});
+
+test('Gerät kann mehrere Kameras: A abschalten, während B gerade startet → KEINE falsche Ein-Kamera-Grenze', async () => {
+  const { set } = setup({ devices: [dev('a', 'C920'), dev('b', 'C922')], single: false });
+  const A = set.add(); assert.equal(await set.start(A.id), true);
+  const B = set.add();
+  const starting = set.start(B.id);
+  await wait(5);
+  set.stop(A.id); // Nutzer schaltet A ab, während B noch startet
+  assert.equal(await starting, true, 'B läuft');
+  assert.equal(set.limit, false, 'vorher: hier wurde fälschlich „nur eine Kamera“ gemerkt');
+  assert.equal(await set.start(A.id), true, 'A lässt sich wieder dazuschalten');
+  assert.equal(set.run(A.id).state, 'running');
+  assert.equal(set.run(B.id).state, 'running');
+});

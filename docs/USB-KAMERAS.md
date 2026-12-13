@@ -45,8 +45,13 @@ USB-Kameras.
   externe USB-Kameras (UVC) seit iPadOS 17; Safari auf dem iPhone gibt aber traditionell nur **eine**
   Kamera gleichzeitig frei. DartKamm erkennt diesen Fall: Hält der Start einer weiteren Kamera eine
   laufende an, wird die neue wieder gestoppt, die alte neu gestartet und klar gemeldet
-  („Dieses Gerät gibt im Browser nur eine Kamera gleichzeitig frei …“). Dann bleibt als Weg:
-  weitere Kameras als **Zusatzkamera per WLAN** (z. B. alte iPhones).
+  („Dieses Gerät gibt im Browser nur eine Kamera gleichzeitig frei …“). **Umschalten geht trotzdem:**
+  Die angetippte Kamera wartet und startet von selbst, sobald die laufende ausgeschaltet wird (A ↔ B).
+  Eine wartende Kamera, die man selbst wieder ausschaltet, startet nicht von selbst. Für mehrere
+  Kameras gleichzeitig bleibt dann als Weg: weitere Kameras als **Zusatzkamera per WLAN** (z. B. alte iPhones).
+  Eine Kamera, die die App oder der Nutzer selbst stoppt (schnelles Umschalten, „Alle trennen“), wird
+  **nicht** als Ein-Kamera-Grenze gedeutet. Vor dem 13.12.2026 konnte genau das den Mehrkamera-Betrieb
+  fälschlich sperren (siehe [AUDIT-ZAEHLEN-KAMERAS.md](AUDIT-ZAEHLEN-KAMERAS.md)).
 * **USB-Bandbreite und Strom:** Mehrere Kameras an einem Hub teilen sich die Bandbreite. Einen
   **USB-3-Hub mit eigenem Netzteil und Ladedurchreichung (PD)** nehmen, damit das iPad über dasselbe
   Kabel lädt. Meldet eine Kamera „belegt oder nicht lesbar“, kann die Bandbreite nicht reichen –

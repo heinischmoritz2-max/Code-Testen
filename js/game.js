@@ -21,6 +21,17 @@ export const isPossibleTotal = (t) => Number.isInteger(t) && t >= 0 && t <= 180 
 const isFinisher = (s, outMode) =>
   outMode === 'single' ? s.score > 0 : outMode === 'master' ? s.multiplier >= 2 : s.multiplier === 2;
 
+/**
+ * „Weiter“ kann aus mehreren Quellen fast gleichzeitig kommen (Knopf, automatisches Weiterschalten nach dem
+ * Korrekturfenster/Ziehen, iPhone, Bluetooth-Pedal). Ein zweites „Weiter“ kurz nach dem ersten, während die neue
+ * Aufnahme noch leer ist, würde den nächsten Spieler mit 0 überspringen → als Doppelung verwerfen.
+ * Eine absichtlich leere Aufnahme (alle Darts daneben) bleibt möglich: einfach etwas später „Weiter“.
+ */
+export const REPEAT_NEXT_MS = 1500;
+export function isRepeatedNext(lastNextAt, now, dartsInTurn, legOver = false) {
+  return !legOver && dartsInTurn === 0 && Number.isFinite(lastNextAt) && now - lastNextAt >= 0 && now - lastNextAt < REPEAT_NEXT_MS;
+}
+
 export class X01Game {
   constructor(config = {}, actions = []) {
     this.config = { ...DEFAULT_CONFIG, ...config };
@@ -41,6 +52,11 @@ export class X01Game {
 
   // ---------- öffentliche Aktionen ----------
 
+  /** Ist ein Dart mit dieser Kennung schon verbucht? (dieselbe Meldung darf nie zweimal zählen) */
+  hasRid(rid) {
+    return !!rid && this.actions.some((a) => a.rid === rid);
+  }
+
   /** @returns {boolean} ob der Dart gezählt wurde */
   dart(segment, meta = {}) {
     const action = { type: 'dart', n: segment.number, m: segment.multiplier };
@@ -52,7 +68,7 @@ export class X01Game {
     if (Number.isFinite(meta.errMm)) action.e = +meta.errMm.toFixed(1);
     if (meta.method) action.mt = meta.method;
     if (meta.cams?.length) action.k = meta.cams.length;
-    if (!this.canThrow()) return false;
+    if (!this.canThrow() || this.hasRid(meta.rid)) return false;
     this.actions.push(action);
     this.applyAction(action);
     return true;
@@ -64,7 +80,7 @@ export class X01Game {
    * @param {{guesses?:string[], reasons?:string[], point?:{x,y}, rid?:string, source?:string}} meta
    */
   unknownDart(meta = {}) {
-    if (!this.canThrow()) return false;
+    if (!this.canThrow() || this.hasRid(meta.rid)) return false;
     const action = { type: 'dart', unk: 1 };
     if (meta.point) action.p = { x: +meta.point.x.toFixed(1), y: +meta.point.y.toFixed(1) };
     if (meta.source) action.src = meta.source;

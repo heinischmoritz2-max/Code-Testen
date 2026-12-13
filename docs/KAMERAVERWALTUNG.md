@@ -81,6 +81,7 @@ Kontrolle mit / nein – Grund“**.
 
 Kameras mit „Von Alle-Aktionen ausnehmen“ werden von allen vier Aktionen übersprungen. Die Aktionen laufen
 nacheinander und warten, falls für eine Kamera noch ein Befehl läuft – keine Kamera wird still übersprungen.
+Die Abschlussmeldung nennt fehlgeschlagene Kameras **mit Namen** (z. B. „… 2 Kameras erledigt · fehlgeschlagen: Links“).
 
 ## Technik (für Entwickler)
 
@@ -94,9 +95,15 @@ nacheinander und warten, falls für eine Kamera noch ein Befehl läuft – keine
   ruft `source.act(id, op)` der App auf. Pro Kamera läuft höchstens ein Befehl gleichzeitig (schnelles
   Mehrfachtippen startet nichts doppelt).
 * **`js/app.js`** (`camEntries`, `camAct`, `camTick`):
+  * *Feste Kennung:* Jeder Befehl nennt die Kamera über ihre feste Kennung, nie über die Listenposition.
+    `isKnownCam` prüft sie zuerst. Eine unbekannte oder entfernte Kennung → Fehler „Diese Kamera gibt es
+    nicht mehr – Liste wird neu geladen“. Es wird nichts angelegt und keine andere Kamera angesprochen
+    (`test/e2e/kameraverwaltung.cjs`, Teil 13).
   * *Kamera dieses Geräts:* deaktivieren/trennen = `CameraNode.stop()` (alle Spuren beendet);
     `mainCamWant` merkt, ob sie beim nächsten Öffnen wieder starten soll (nur mit bereits erteilter Erlaubnis).
-  * *USB:* `LocalCamSet.stop(id)` (Spur beendet, `want=false`) bzw. `start(id)`.
+  * *USB:* `LocalCamSet.stop(id)` (Spur beendet, `want=false`) bzw. `start(id)`. Gibt das Gerät nur eine
+    Kamera frei, wartet eine gestartete Kamera (`queued`), bis die laufende gestoppt ist, und startet dann von
+    selbst. Selbst beendete Spuren (`noteStopped`) gelten nicht als Ein-Kamera-Grenze.
   * *Zusatzgerät:* Befehl `{t:'cmd', cmd:'pause'|'resume'|'res'|'lock'|'reset'}`; das Zusatzgerät stoppt bzw.
     startet seine Kamera und meldet `status.active` zurück (Bestätigung). Beim Wiederverbinden schickt das
     iPad „pause“ erneut, wenn die Kamera deaktiviert ist.

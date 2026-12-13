@@ -378,6 +378,20 @@ Bridge, Messmodus.
 | Gespiegelt gesetzte Kalibrierpunkte wurden ohne Warnung gespeichert (Zahlen falsch, Ringe passen trotzdem) | Warnung beim Kalibrieren, Speichern nur nach Bestätigung | Unit + Browser |
 | Feinstufe verglich nach Lichtnachführung mit veraltetem Bild; Service Worker speicherte Fehlerseiten; Bridge behielt zurückgenommene Darts | behoben | Unit/Code |
 
+**Prüfung Zählen & mehrere Kameras (13.12.2026)** – jeder Fehler im Test nachgestellt; der Test schlug mit
+dem alten Code fehl. Details: [AUDIT-ZAEHLEN-KAMERAS.md](docs/AUDIT-ZAEHLEN-KAMERAS.md). Ablauf für den Test
+am echten Board: [SPIELTEST.md](docs/SPIELTEST.md).
+
+| Fehler | Behebung | Test |
+|---|---|---|
+| iPhone-Meldung kam > 0,9 s nach der iPad-Meldung an → derselbe Dart zählte doppelt | späte Meldungen werden dem schon gewerteten Dart zugeordnet (Zeit + Ort); bei Abweichung Hinweis | Unit + Browser (vorher 3 × T20 = 180, jetzt 60) |
+| Doppelt zugestellte Kamera-Meldung zählte erneut; das Spiel nahm dieselbe Dart-Kennung zweimal an | Kennung je Meldung; Spiel lehnt bekannte Kennung ab (X01, ATC, Cricket) | Unit |
+| Doppeltes „Weiter“ (automatisch + Knopf, iPhone, Fußpedal) übersprang den nächsten Spieler mit 0 | zweites „Weiter“ binnen 1,5 s bei leerer Aufnahme wird ignoriert (Hinweis) | Browser + Unit |
+| Treffer vor „Weiter“ erkannt, danach ausgewertet → zählte für den nächsten Spieler | Erkennungszeit wird mit „Weiter“ verglichen; Hinweis statt Wertung | Browser |
+| Befehl an entfernte/unbekannte Kamera legte still einen Eintrag an | klare Meldung, nichts angelegt | Browser |
+| Gerät mit nur einer freien Kamera: Umschalten A → B ging nicht mehr | B wartet und startet, sobald A aus ist | Unit |
+| Schnelles Umschalten / „Alle trennen“ wurde als „nur eine Kamera“ gedeutet → Mehrkamera-Betrieb gesperrt | selbst gestoppte Kameras zählen nicht als Grenze | Browser + Unit |
+
 **Neu:** Kamera-Simulator (1–6 Kameras, virtuelle Spiele, echte Wertungslogik), Aufstellungs-Empfehlung in
 der App, Aufstellungs-Check nach dem Kalibrieren, Messmodus getrennt nach Anzahl aufgestellter Kameras.
 

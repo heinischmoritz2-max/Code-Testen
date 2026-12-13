@@ -310,15 +310,17 @@ export class CamCenter {
     const plan = planGlobal(action, list).filter((p) => !(p.op === 'start' && list.find((c) => c.id === p.id)?.kind === 'companion' && !list.find((c) => c.id === p.id)?.present));
     if (action === 'disconnectAll' && plan.length && !this.confirm(`${GLOBAL.disconnectAll}? ${plan.length} Kamera(s) werden gestoppt – auch die Kamera dieses Geräts, falls sie läuft. Sie bleiben aktiviert und lassen sich mit „Alle Kameras verbinden“ wieder starten.`)) return [];
     if (!plan.length) { this.toast('Nichts zu tun'); return plan; }
-    let failed = 0;
+    const failedNames = [];
     for (const p of plan) {
       // nacheinander (manche Geräte vertragen keinen gleichzeitigen Kamerastart) – und erst, wenn für diese
       // Kamera kein anderer Befehl mehr läuft: eine Alle-Aktion überspringt nie still eine Kamera
       await this.whenIdle(p.id);
-      if (!(await this.run(p.id, p.op))) failed++;
+      if (!(await this.run(p.id, p.op))) failedNames.push(this.entry(p.id)?.name || p.id);
     }
+    const failed = failedNames.length;
     const skipped = list.filter((c) => c.exclude).length;
-    this.toast(`${GLOBAL[action]}: ${plan.length - failed} Kamera(s)${failed ? ` · ${failed} fehlgeschlagen` : ''}${skipped ? ` · ${skipped} ausgenommen` : ''}`, 3500);
+    this.lastGlobal = { action, ok: plan.length - failed, failed: failedNames, skipped };
+    this.toast(`${GLOBAL[action]}: ${plan.length - failed} ${plan.length - failed === 1 ? 'Kamera' : 'Kameras'} erledigt${failed ? ` · fehlgeschlagen: ${failedNames.join(', ')}` : ''}${skipped ? ` · ${skipped} ausgenommen` : ''}`, failed ? 6000 : 3500);
     return plan;
   }
 

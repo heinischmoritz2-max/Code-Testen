@@ -6,7 +6,11 @@
 
 import { DartDetector, toGray, boxBlur, refineTip } from './detector.js';
 import { applyHomography } from './homography.js';
+
 import { makeMapping, hasLens } from './lens.js';
+
+// Kennung dieser Seiten-Sitzung für Dart-Meldungen (zusammen mit einer laufenden Nummer eindeutig)
+const EV_NONCE = Math.random().toString(36).slice(2, 8);
 
 const ANALYSIS_WIDTH = 320;
 const FULL_MAX_WIDTH = 3840;   // Feinstufe bis 4K – gelesen wird nur der Ausschnitt um die Scheibe
@@ -385,9 +389,11 @@ export class CameraNode {
     const tail = this.map.toBoard(ev.tail);
     const mmPx = this.mmPerPixel(tipN);
     this.lastDart = { img: tipN, imgTail: ev.tail };
+    this.dartSeq = (this.dartSeq || 0) + 1;
     this.onEvent({
       type: 'dart',
       camId: this.camId,
+      id: `${EV_NONCE}-${this.dartSeq}`, // eindeutig je Meldung (Schutz gegen doppelte Zustellung)
       tip,
       tail,
       confidence: ev.confidence,

@@ -1,7 +1,7 @@
 // DartKamm – App-Steuerung (Hauptgerät, Zusatzkamera, Online, Schnittstelle)
 
 import { scoreAt, seg, parseSegment, centerOf } from './board.js';
-import { newId, isPossibleTotal } from './game.js';
+import { newId, isPossibleTotal, isRepeatedNext } from './game.js';
 import { createGame, gameFromJSON, ATC_HIT_LABEL } from './atc.js';
 import { CRICKET_NUMBERS } from './cricket.js';
 import { densityGrid, analyzeThrows } from './heatmap.js';
@@ -223,6 +223,15 @@ const master = {
       windowMs: 900,
       expectedCams: () => this.scoringCamIds().length || 1, // nur aktivierte, kalibrierte Wertungs-/Kontrollkameras
       onResult: (res, dets) => this.onFusedDart(res, dets),
+      // Uhr der Kamera (Zusatzgerät: per Ping abgeglichen; Kameras an diesem Gerät: dieselbe Uhr; unbekannt → null)
+      clockOffset: (id) => { const c = this.cams.get(id); if (!c || c.local || c.extra) return 0; return this.clockOffset.has(id) ? this.clockOffset.get(id) : null; },
+      // Späte Meldung zu einem schon gewerteten Dart: kein zweiter Dart. Weicht sie ab → Hinweis, nichts geraten.
+      onLate: (d, info) => {
+        const name = this.cams.get(d.camId)?.name || 'Kamera';
+        this.logApi(`${name}: späte Meldung dem letzten Dart zugeordnet${info.agrees ? '' : ' – sieht ihn woanders'}`);
+        if (!info.agrees) toast(`${name} sieht den letzten Dart woanders – bitte prüfen und bei Bedarf antippen zum Korrigieren`, 5000);
+      },
+      onDrop: (d, why) => this.logApi(`${this.cams.get(d.camId)?.name || 'Kamera'}: Meldung verworfen (${why === 'duplicate' ? 'doppelt zugestellt' : 'veraltet'})`),
     });
     this.registry = new CameraRegistry(store); // Rolle, Ein/Aus, Livebild je Kamera, bekannte Zusatzgeräte
     this.compStopped = new Set(); // Zusatzgeräte, deren Aufnahme vom iPad angehalten wurde (aber aktiviert)
@@ -435,6 +444,8 @@ const master = {
 
   /** Befehle aus „Alle Kameras“ mit den vorhandenen Bausteinen ausführen. */
   async camAct(id, op, arg) {
+    // Jeder Befehl gilt genau einer Kamera (feste Kennung). Unbekannte/entfernte Kennung → Fehler, nie eine andere Kamera.
+    if (!this.isKnownCam(id)) throw new Error('Diese Kamera gibt es nicht mehr – Liste wird neu geladen');
     const slot = this.usbSlotOf(id);
     const kind = id === this.mainCamId() ? 'main' : slot ? 'usb' : 'companion';
     const present = kind !== 'companion' || this.cams.has(id);
@@ -498,6 +509,12 @@ const master = {
     }
     this.updateStreams();
     this.render();
+  },
+
+  /** Kamera mit dieser festen Kennung bekannt? (Kamera dieses Geräts, USB-Platz, verbundenes oder gemerktes Zusatzgerät) */
+  isKnownCam(id) {
+    if (typeof id !== 'string' || !id) return false;
+    return id === this.mainCamId() || !!this.usbSlotOf(id) || this.cams.has(id) || this.registry.known().some((k) => k.id === id);
   },
 
   sendCompanion(id, cmd, value) {
@@ -1314,8 +1331,7 @@ const master = {
 
   /** Weiter zur nächsten Aufnahme, nachdem gewertet wurde (vom Korrekturfenster ausgelöst). */
   advanceTurn() {
-    if (this.mode === 'detect') this.detectAction({ kind: 'next' });
-    else this.action({ kind: 'next' });
+    this.action({ kind: 'next' }); // gleicher Weg wie der Knopf (auch im Nur-Erkennen-Modus), inkl. Doppel-Schutz
   },
 
   /**
@@ -1323,8 +1339,18 @@ const master = {
    * @param {{kind:'dart'|'unknown'|'next'|'undo'|'correct'|'flag', n?, m?, p?, index?}} a
    */
   action(a, from = 'me') {
+    // Doppeltes „Weiter“ (Knopf + automatisch, iPhone, Pedal …) würde den nächsten Spieler mit 0 überspringen
+    if (a.kind === 'next' && from === 'me') {
+      const st = this.mode === 'detect' ? null : this.game.state;
+      const inTurn = this.mode === 'detect' ? this.detectTurn.length : st.turn.darts.length;
+      if (isRepeatedNext(this.lastNextAt, Date.now(), inTurn, !!st?.legOver)) {
+        this.logApi('doppeltes „Weiter“ ignoriert');
+        toast('Schon weitergeschaltet – für eine leere Aufnahme kurz warten und erneut „Weiter“', 2500);
+        return;
+      }
+    }
     if (from === 'me' && this.mode !== 'detect') this.measureAction(a);
-    if (this.mode === 'detect') return this.detectAction(a);
+    if (this.mode === 'detect') { if (a.kind === 'next') this.lastNextAt = Date.now(); return this.detectAction(a); }
 
     if (a.kind === 'next' && from === 'me' && !this.game.state.legOver) {
       const view = this.turnView();
@@ -1362,6 +1388,7 @@ const master = {
       ok = g.unknownDart({ guesses: a.g, reasons: a.why, point: a.p, rid: a.rid, source: a.src, confidence: a.c, errMm: a.e, cams });
     } else if (a.kind === 'next') {
       ok = g.next();
+      if (ok) this.lastNextAt = Date.now();
     } else if (a.kind === 'undo') {
       if (this.mode === 'online' && !g.state.turn.darts.length) { if (from === 'me') toast('Nur Darts der laufenden Aufnahme können zurückgenommen werden'); return; }
       ok = g.undo();
@@ -1527,6 +1554,12 @@ const master = {
   pulling() { return this.boardDirty && Date.now() < (this.pullUntil || 0); },
 
   onFusedDart(res, dets) {
+    // Vor dem letzten „Weiter“ erkannt, aber erst danach fertig ausgewertet → gehört NICHT dem nächsten Spieler
+    if (Number.isFinite(res.detectedAt) && Number.isFinite(this.lastNextAt) && res.detectedAt < this.lastNextAt) {
+      this.logApi(`Kamera-Treffer ${scoreAt(res.point.x, res.point.y).name} vor „Weiter“ erkannt – nicht der nächsten Aufnahme zugerechnet`);
+      toast('Ein Treffer kam erst nach „Weiter“ an und wurde nicht gezählt – vorige Aufnahme bitte prüfen', 5000);
+      return;
+    }
     if (this.pulling()) { this.logApi('Kamera-Treffer ignoriert: Darts werden gerade gezogen'); return; }
     // Nur Kontrollkameras haben den Dart gesehen → nie automatisch werten, sondern zur Auswahl anbieten
     const usedDets = dets.filter((d) => !res.ignored?.includes(d.camId));
@@ -2470,6 +2503,7 @@ const master = {
   },
 
   stopLocalCam() {
+    this.usbCams?.noteStopped(this.localCam.track); // selbst gestoppt – kein Zeichen für die Ein-Kamera-Grenze
     this.localCam.stop();
     this.cams.delete(this.localCam.camId);
     store.set('mainCamWant', false);
@@ -2477,6 +2511,7 @@ const master = {
     $('#btn-local-calib').disabled = true;
     $('#local-hint').hidden = false;
     if (!this.usbCams?.anyRunning()) keepAwake(false);
+    if (this.usbCams?.limit) this.usbCams.startQueued(null); // Ein-Kamera-Gerät: wartende USB-Kamera übernimmt
     this.updateStreams();
     this.render();
   },

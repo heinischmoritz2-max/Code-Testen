@@ -84,6 +84,7 @@ export class LocalCamSet {
     this.slots = Array.isArray(saved?.slots) ? saved.slots.filter((s) => s?.id).slice(0, MAX_SLOTS) : [];
     this.rt = new Map(); // id → {node, state, msg, tile, loop, timer}
     this.limit = false; // Browser gibt nur eine Kamera frei
+    this.ownStops = new WeakSet(); // von der App selbst beendete Kameraspuren (kein Zeichen für die Ein-Kamera-Grenze)
     this.devices = [];
     this.root = null;
     this.deviceTimer = null;
@@ -191,7 +192,10 @@ export class LocalCamSet {
     if (!s) return false;
     const r = this.run(id);
     if (r.state === 'starting') return false;
-    if (this.limit && !force) { r.state = 'limit'; r.msg = LIMIT_MSG; this.render(); return false; }
+    // Gerät gibt nur eine Kamera gleichzeitig frei: nur blockieren, solange wirklich eine andere läuft.
+    // Die Kamera wartet dann und startet, sobald der Platz frei wird (Umschalten A ↔ B).
+    if (this.limit && !force && this.othersLive(id)) { r.state = 'limit'; r.msg = LIMIT_MSG; r.queued = true; this.render(); return false; }
+    r.queued = false;
     if (deviceId === undefined) {
       await this.listDevices();
       deviceId = matchDevices([s], this.devices, this.reserved(id)).get(id);
@@ -227,7 +231,9 @@ export class LocalCamSet {
       // Hat das eine andere Kamera angehalten? Dann gibt der Browser nur eine Kamera gleichzeitig frei.
       if (before.length) {
         await new Promise((res) => setTimeout(res, this.ms.limit));
-        const hit = before.filter((t) => t.readyState === 'ended' || t.muted);
+        // Nur Spuren zählen, die noch laufen SOLLTEN: hat die App/der Nutzer eine Kamera in der Zwischenzeit
+        // selbst gestoppt (schnelles Umschalten, „Alle trennen“), ist das KEIN Zeichen für eine Gerätegrenze.
+        const hit = before.filter((t) => (t.readyState === 'ended' || t.muted) && !this.ownStops.has(t));
         if (hit.length) { await this.hitLimit(id, hit); return false; }
       }
       if (!calib && !auto) this.h.toast(`${s.name}: bitte kalibrieren`);
@@ -273,9 +279,28 @@ export class LocalCamSet {
     this.render();
   }
 
+  /** Die App beendet diese Spur selbst (auch die Kamera des Geräts) → nicht als Ein-Kamera-Grenze deuten. */
+  noteStopped(track) { if (track) this.ownStops.add(track); }
+
+  /** Läuft gerade eine andere Kamera an diesem Gerät (USB-Platz oder Kamera des Geräts)? */
+  othersLive(id) {
+    return this.slots.some((v) => v.id !== id && ['running', 'starting'].includes(this.run(v.id).state)) || !!this.h.mainTrack?.();
+  }
+
+  /** Platz frei geworden: eine Kamera, die wegen der Ein-Kamera-Grenze wartet, jetzt starten. */
+  startQueued(freedId) {
+    const q = this.slots.find((v) => v.id !== freedId && this.run(v.id).queued);
+    if (!q) return;
+    this.run(q.id).queued = false;
+    Promise.resolve().then(() => this.start(q.id, { auto: true })).catch(() => {});
+  }
+
   stop(id, { user = true } = {}) {
     const s = this.slot(id);
     const r = this.run(id);
+    const wasLive = ['running', 'starting'].includes(r.state);
+    r.queued = false;
+    this.noteStopped(r.node?.track);
     if (r.loop) this.win.cancelAnimationFrame?.(r.loop);
     r.loop = null;
     try { r.node?.stop(); } catch { /* egal */ }
@@ -283,6 +308,7 @@ export class LocalCamSet {
     r.state = 'off'; r.msg = '';
     if (user) this.persist();
     this.render();
+    if (user && wasLive && this.limit) this.startQueued(id);
   }
 
   /** Kamerabild ist weg (Hub abgezogen, Kamera aus, iPad abgesteckt) → Platz wartet und startet von selbst wieder. */

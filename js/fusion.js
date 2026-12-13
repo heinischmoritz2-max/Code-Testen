@@ -211,32 +211,105 @@ export function candidates(res, dets = []) {
 
 /**
  * Sammelt Erkennungen innerhalb eines Zeitfensters und liefert dann einen fusionierten Dart.
+ *
+ * Schutz gegen doppelt gezählte Darts (jede Kamera meldet einen Dart höchstens einmal):
+ *  - Dieselbe Meldung zweimal (gleiche Kennung) → verworfen.
+ *  - Späte Meldung: Kamera B meldet denselben Wurf erst, nachdem der Dart schon aus Kamera A gewertet wurde
+ *    (z. B. iPhone über WLAN mit Verzögerung). Liegt ihr Erkennungszeitpunkt nah am gewerteten Dart und hat
+ *    Kamera B zu diesem Dart noch nichts beigetragen, gehört sie zu diesem Dart – sie erzeugt KEINEN neuen.
+ *    Weicht ihr Ort stark ab, wird das gemeldet (onLate mit agrees=false), aber nicht geraten.
+ *  - Veraltete Meldung (Erkennung liegt länger als staleMs zurück, z. B. nach Verbindungsabbruch) → verworfen.
+ * Zeiten: detectedAt in der Uhr der Kamera, umgerechnet mit clockOffset(camId) (Kamera minus Hauptgerät;
+ * null = unbekannt → Ankunftszeit benutzen).
  */
 export class FusionCollector {
-  constructor({ windowMs = 900, expectedCams = () => 1, onResult }) {
+  /**
+   * Späte Meldung = dieselbe Landung, wenn die Kamera den Dart noch nicht gemeldet hat und
+   *  - höchstens `sameThrowMs` nach ihm erkannt wurde (zwei Würfe so kurz hintereinander gibt es nicht), oder
+   *  - höchstens `samePlaceMs` danach UND an derselben Stelle (≤ `sameDartMm`) – sonst ist es ein neuer, schneller Wurf,
+   *  - bei noch unbekannter Kamerauhr (nur Ankunftszeit bekannt): höchstens `samePlaceMs` danach.
+   */
+  constructor({ windowMs = 900, expectedCams = () => 1, onResult, onLate = () => {}, onDrop = () => {}, now = () => Date.now(), clockOffset = () => 0, sameThrowMs = 700, samePlaceMs = 1500, sameDartMm = 30, staleMs = 6000 }) {
     this.windowMs = windowMs;
     this.expectedCams = expectedCams;
     this.onResult = onResult;
+    this.onLate = onLate;
+    this.onDrop = onDrop;
+    this.now = now;
+    this.clockOffset = clockOffset;
+    this.sameThrowMs = sameThrowMs;
+    this.samePlaceMs = samePlaceMs;
+    this.sameDartMm = sameDartMm;
+    this.staleMs = staleMs;
     this.buffer = [];
     this.timer = null;
+    this.seen = new Set();   // camId|Kennung bereits verarbeiteter Meldungen
+    this.recent = [];        // zuletzt gewertete Darts: { t, cams:Set, point }
   }
 
+  /** Ist die Uhr dieser Meldung bekannt (Erkennungszeit + abgeglichene Kamerauhr)? */
+  clockKnown(det) { return Number.isFinite(det.detectedAt) && Number.isFinite(this.clockOffset(det.camId)); }
+
+  /** Erkennungszeitpunkt in der Zeit des Hauptgeräts (oder Ankunftszeit, wenn die Uhr unbekannt ist). */
+  timeOf(det, arrival) {
+    return this.clockKnown(det) ? det.detectedAt - this.clockOffset(det.camId) : arrival;
+  }
+
+  /** Gehört diese Meldung zu einem schon gewerteten Dart (verspätet angekommen)? */
+  lateMatch(det, t) {
+    const known = this.clockKnown(det);
+    return this.recent.find((r) => {
+      if (r.cams.has(det.camId)) return false; // diese Kamera hat ihn schon gemeldet → das hier ist ein neuer Dart
+      const dt = Math.abs(t - r.t);
+      if (dt > this.samePlaceMs) return false;
+      const near = !!det.tip && !!r.point && dist(det.tip, r.point) <= this.sameDartMm;
+      return dt <= this.sameThrowMs || near || !known;
+    });
+  }
+
+  /** @returns {'duplicate'|'stale'|'late'|'queued'|'flushed'} was mit der Meldung passiert ist */
   add(det) {
+    const arrival = this.now();
+    if (det.id != null) {
+      const key = `${det.camId}|${det.id}`;
+      if (this.seen.has(key)) { this.onDrop(det, 'duplicate'); return 'duplicate'; }
+      this.seen.add(key);
+      if (this.seen.size > 500) this.seen.delete(this.seen.values().next().value);
+    }
+    const t = this.timeOf(det, arrival);
+    if (arrival - t > this.staleMs) { this.onDrop(det, 'stale'); return 'stale'; }
+    this.recent = this.recent.filter((r) => arrival - r.t < 10000);
+    const same = this.lateMatch(det, t);
+    if (same) {
+      same.cams.add(det.camId);
+      const agrees = !det.tip || !same.point || dist(det.tip, same.point) <= this.sameDartMm;
+      this.onLate(det, { agrees, point: same.point });
+      return 'late';
+    }
     // Zweite Erkennung derselben Kamera im Fenster = neuer Dart → erst den alten ausgeben
     if (this.buffer.some((d) => d.camId === det.camId)) this.flush();
-    this.buffer.push(det);
+    this.buffer.push({ ...det, _t: t });
     const uniq = new Set(this.buffer.map((d) => d.camId)).size;
-    if (uniq >= this.expectedCams()) { this.flush(); return; }
+    if (uniq >= this.expectedCams()) { this.flush(); return 'flushed'; }
     if (!this.timer) this.timer = setTimeout(() => this.flush(), this.windowMs);
+    return 'queued';
   }
+
+  /** Liegt noch eine Meldung im Fenster (Dart noch nicht ausgegeben)? */
+  pending() { return this.buffer.length > 0; }
 
   flush() {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     if (!this.buffer.length) return;
-    const dets = this.buffer;
+    const dets = this.buffer.map(({ _t, ...d }) => d);
+    const t = Math.min(...this.buffer.map((d) => d._t));
     this.buffer = [];
     const res = fuseDetections(dets);
-    if (res) this.onResult(res, dets);
+    if (res) {
+      this.recent.push({ t, cams: new Set(dets.map((d) => d.camId)), point: res.point });
+      if (this.recent.length > 12) this.recent.shift();
+      this.onResult({ ...res, detectedAt: t }, dets); // detectedAt: frühester Erkennungszeitpunkt (Zeit des Hauptgeräts)
+    }
   }
 
   clear() {
