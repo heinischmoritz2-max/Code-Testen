@@ -46,7 +46,7 @@ Vorbereitung: Tab „Kameraverwaltung“ unter der Scheibe öffnen. Es zeigt all
 | B1 | Zwei USB-Kameras A und B am Hub anschließen, beide starten. | **Entweder** beide „Kamera ist verbunden“ **oder** die Meldung „Dieses Gerät gibt im Browser nur eine Kamera gleichzeitig frei“. **Wichtig: Was erscheint? Bitte notieren** – das ist am iPad noch offen. | [Gerät] |
 | B2 | Nur falls B1 „nur eine Kamera“ meldet: A ausschalten. | B startet **von selbst** (sie hat gewartet). A wieder an → A wartet, bis B aus ist. | [Simuliert ✓] [Gerät] |
 | B3 | Falls beide laufen: A ausschalten. | Nur A stoppt (Bild weg). B läuft weiter. A wieder an → beide laufen. | [Simuliert ✓] [Gerät] |
-| B4 | A und B **schnell abwechselnd** je 4 × tippen. | Danach passt bei jeder Kamera der Schalter zum Bild (an = Bild, aus = kein Bild). **Keine** Meldung „nur eine Kamera“, wenn B1 beide gezeigt hat. | [Simuliert ✓] [Gerät] |
+| B4 | A und B **schnell abwechselnd** je 4 × tippen. | Danach passt bei jeder Kamera der Schalter zum Bild (an = Bild, aus = kein Bild). **Keine** Meldung „nur eine Kamera“, wenn B1 beide gezeigt hat. Die Knöpfe einer Karte bleiben beim Umschalten an ihrem Platz; es öffnet sich kein anderer Dialog. | [Simuliert ✓] [Gerät] |
 | B5 | Kamera A umbenennen (z. B. „Links“), Liste neu ordnen bzw. Seite neu laden, dann „Links“ ausschalten. | Es stoppt genau die Kamera „Links“, keine andere. | [Simuliert ✓] [Gerät] |
 | B6 | Kamera A am Hub abziehen. | Warnung für A. B läuft weiter. Wieder einstecken → A startet wieder. | [Simuliert ✓] (nachgebaut) [Gerät] |
 | B7 | iPhone als Zusatzkamera koppeln. Am iPad „deaktivieren“, dann „aktivieren“. | Das iPhone hält an („Vom Hauptgerät deaktiviert“) und startet wieder. Das iPad zeigt die Bestätigung. | [Simuliert ✓] [Gerät] |

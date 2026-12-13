@@ -11,6 +11,19 @@ import { KINDS, ROLES, ROLE_HELP, describe, planGlobal, checkAddress } from './c
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDate = (t) => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
+// Knöpfe mit wechselndem Text sind immer so breit wie ihr längster Text: Beim Umschalten springt die
+// Knopfzeile nicht um, und ein schneller zweiter Tipp trifft wieder denselben Knopf (iPad, Finger).
+const CONN_LABELS = ['Kamera verbinden', 'Kamera trennen', 'Aufnahme starten', 'Aufnahme anhalten'];
+const PREVIEW_LABELS = ['Vorschau pausieren', 'Vorschau fortsetzen'];
+function setLabel(btn, labels, current) {
+  const key = labels.join('|');
+  if (btn.dataset.labels !== key) {
+    btn.dataset.labels = key;
+    btn.innerHTML = `<span class="cc-stack">${labels.map((l) => `<span>${esc(l)}</span>`).join('')}</span>`;
+  }
+  for (const s of btn.querySelectorAll('.cc-stack > span')) s.classList.toggle('on', s.textContent === current);
+}
+
 const GLOBAL = {
   enableAll: 'Alle Kameras aktivieren',
   disableExtras: 'Alle Zusatzkameras deaktivieren',
@@ -139,15 +152,15 @@ export class CamCenter {
       el.innerHTML = `
         <div class="cc-thumb"><video playsinline muted autoplay></video><span class="cc-thumb-label"></span></div>
         <div class="cc-title"><b class="cc-name"></b><small class="cc-kind"></small></div>
-        <p class="cc-status" role="status"></p>
-        <dl class="cc-facts"></dl>
         <div class="cc-actions">
           <label class="cc-switch"><input type="checkbox" data-act="enabled"><span>Aktiv</span></label>
           <button type="button" class="btn small" data-act="conn"></button>
           <button type="button" class="btn small ghost" data-act="settings">Einstellungen</button>
           <button type="button" class="btn small ghost" data-act="big">Groß</button>
           <button type="button" class="btn small ghost" data-act="preview"></button>
-        </div>`;
+        </div>
+        <p class="cc-status" role="status"></p>
+        <dl class="cc-facts"></dl>`;
       c = { el, video: el.querySelector('video'), stream: null };
       this.cards.set(e.id, c);
     }
@@ -162,15 +175,15 @@ export class CamCenter {
     sw.disabled = this.busy.has(e.id);
     const conn = el.querySelector('[data-act="conn"]');
     if (e.kind === 'companion') {
-      conn.textContent = e.running ? 'Aufnahme anhalten' : 'Aufnahme starten';
+      setLabel(conn, CONN_LABELS, e.running ? 'Aufnahme anhalten' : 'Aufnahme starten');
       conn.disabled = !e.present || !e.prefs.enabled || this.busy.has(e.id);
       conn.title = !e.present ? 'Zusatzgerät nicht verbunden' : '';
     } else {
-      conn.textContent = e.running ? 'Kamera trennen' : 'Kamera verbinden';
+      setLabel(conn, CONN_LABELS, e.running ? 'Kamera trennen' : 'Kamera verbinden');
       conn.disabled = !e.prefs.enabled || this.busy.has(e.id);
       conn.title = !e.prefs.enabled ? 'Kamera ist in der App deaktiviert' : '';
     }
-    el.querySelector('[data-act="preview"]').textContent = e.prefs.preview ? 'Vorschau pausieren' : 'Vorschau fortsetzen';
+    setLabel(el.querySelector('[data-act="preview"]'), PREVIEW_LABELS, e.prefs.preview ? 'Vorschau pausieren' : 'Vorschau fortsetzen');
     el.querySelector('[data-act="big"]').disabled = !e.stream;
     this.setThumb(c, e);
   }
@@ -200,10 +213,11 @@ export class CamCenter {
     const f = [];
     f.push(['Rolle', ROLES[e.prefs.role] + (e.prefs.live ? ' · Live-Kamera' : '')]);
     f.push(['Video', e.st.video]);
+    // Gleiche Zeilen in jedem Zustand (fehlender Wert = „–“), damit die Karten beim Umschalten nicht springen
     if (e.st.control) f.push(['Steuerverbindung', e.st.control]);
-    if (e.rtt != null) f.push(['Antwortzeit', `${e.rtt} ms`]);
+    if (e.kind === 'companion') f.push(['Antwortzeit', e.rtt != null ? `${e.rtt} ms` : '–']);
     const img = [e.resText, e.fps ? `${e.fps} Bilder/s ausgewertet` : ''].filter(Boolean).join(' · ');
-    if (img) f.push(['Bild', img]);
+    f.push(['Bild', img || '–']);
     f.push(['Kalibrierung', this.calibText(e)]);
     f.push(['Wertung', e.used === 'score' ? 'zählt mit' : e.used === 'check' ? 'stimmt als Kontrolle mit' : this.notUsedReason(e)]);
     return f;

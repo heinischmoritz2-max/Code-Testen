@@ -93,7 +93,10 @@ Die Abschlussmeldung nennt fehlgeschlagene Kameras **mit Namen** (z. B. „… 2
   `checkAddress()` prüft eingegebene Netzwerkadressen (und lehnt sie mit Begründung ab).
 * **`js/camcenter.js`**: Oberfläche (Karten, Dialoge, Gesamt-Aktionen). Steuert keine Kamera selbst, sondern
   ruft `source.act(id, op)` der App auf. Pro Kamera läuft höchstens ein Befehl gleichzeitig (schnelles
-  Mehrfachtippen startet nichts doppelt).
+  Mehrfachtippen startet nichts doppelt). Die Knopfzeile steht direkt unter Bild und Namen. Knöpfe mit
+  wechselndem Text sind immer so breit wie ihr längster Text (`setLabel`). Die Faktenliste hat in jedem Zustand
+  dieselben Zeilen. So bleiben Schalter und Knöpfe beim Umschalten an ihrem Platz, und ein schneller zweiter Tipp
+  trifft denselben Knopf.
 * **`js/app.js`** (`camEntries`, `camAct`, `camTick`):
   * *Feste Kennung:* Jeder Befehl nennt die Kamera über ihre feste Kennung, nie über die Listenposition.
     `isKnownCam` prüft sie zuerst. Eine unbekannte oder entfernte Kennung → Fehler „Diese Kamera gibt es

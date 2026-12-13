@@ -54,6 +54,16 @@ Alle Wege, die `action()` aufrufen:
 | 8 | **Falsche Ein-Kamera-Grenze sperrte Mehrkamera-Betrieb dauerhaft.** Schnelles Umschalten oder „Alle trennen“ stoppte A, während B startete. Das wurde als „Gerät gibt nur eine Kamera frei“ gedeutet. | Die Erkennung zählte auch selbst beendete Videospuren als „vom Browser angehalten“. | Spuren, die App oder Nutzer selbst beendet, werden gemerkt (`noteStopped`) und nicht als Grenze gewertet. Das gilt auch für die Kamera des Geräts. | `kameraverwaltung.cjs` Teil 13 (vorher hing A in „Grenze“), Unit „Gerät kann mehrere Kameras: A abschalten, während B gerade startet → KEINE falsche Ein-Kamera-Grenze“ |
 | 9 | **Schneller Wurf ging verloren:** Kamera B hatte Dart 1 verpasst und meldete Dart 2 (1,2 s später, anderes Feld). Die Meldung wurde Dart 1 zugeordnet. | Erster Entwurf der Korrektur #1, nur nach Zeit (≤ 1,5 s). Bei der Selbstprüfung gefunden, nicht ausgeliefert. | Regel unten: ohne passenden Ort nur ≤ 0,7 s. | Unit „Schneller Wurf: Kamera A sieht nur Dart 1, Kamera B nur Dart 2 …“ |
 
+**Nachtrag (Bedienung am iPad):**
+
+| # | Fehler | Ursache | Korrektur | Nachweis (alter Code → neuer Code) |
+|---|---|---|---|---|
+| 10 | **Beim schnellen Tippen traf der zweite Tipp einen anderen Knopf.** Im Gesamtlauf öffnete schnelles A/B-Tippen einmal den Einstellungsdialog (Test brach ab). | Beim Umschalten änderte sich die Karte: Die Faktenliste verlor eine Zeile, „Kamera trennen“ wurde zum längeren „Kamera verbinden“ und brach die Knopfzeile anders um. Gemessen: „Einstellungen“ sprang in der Karte um 25–45 px, der Verbinden-Knopf von neben den Schalter darunter. | Knopfzeile direkt unter Bild und Namen (über Status und Fakten); Knöpfe mit wechselndem Text sind immer so breit wie ihr längster Text; Faktenliste hat in jedem Zustand dieselben Zeilen („–“ für fehlende Werte). | `kameraverwaltung.cjs`: „Schalter und Knöpfe bleiben beim Umschalten an ihrem Platz“ – Stand vor der Prüfung (`89b8072`): Knöpfe verschoben → jetzt identisch; „Schnelles Tippen öffnet keinen anderen Dialog“ |
+
+Bleibt: Erscheint während der Bedienung **oberhalb** der Kameraliste etwas Neues, rutscht die ganze Liste. Das
+kann z. B. die Rückfrage „Punkte nicht erkannt“ sein. Chromium gleicht das beim Scrollen aus, Safari
+vermutlich nicht (am iPad ungeprüft). Gemessen bei 820 px Breite: +113 px durch die Rückfrage-Leiste.
+
 **Regel „späte Meldung = derselbe Dart“** (`FusionCollector.lateMatch`):
 - Die Kamera hat zu diesem Dart noch nichts gemeldet, **und**
   - sie hat ihn ≤ 0,7 s nach dem gewerteten Dart erkannt, **oder**
@@ -111,7 +121,7 @@ nur deren Anzahl.
 - `js/app.js`: Schutz gegen doppeltes „Weiter“, „vor Weiter erkannt“, unbekannte Kamera-Kennung, Spur der
   Hauptkamera als selbst gestoppt melden.
 - `js/localcams.js`: Warteschlange bei Ein-Kamera-Grenze, keine falsche Grenze.
-- `js/camcenter.js`: Fehlschläge mit Namen.
+- `js/camcenter.js`, `styles.css`: Fehlschläge mit Namen; Kartenaufbau, bei dem die Knöpfe nicht springen.
 
 Tests:
 - `test/fusion-sammler.test.js` (neu, 12)

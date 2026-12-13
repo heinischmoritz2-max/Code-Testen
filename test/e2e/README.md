@@ -65,6 +65,8 @@ node test/e2e/timer-streifen.cjs /tmp/dartcam-e2e
 # Kabel gezogen (Warnung), schnelles Mehrfachtippen, Adresse prüfen, USB hinzufügen, Neuladen, Vergessen.
 # Teil 13: Befehl an entferntes Zusatzgerät/unbekannte Kennung abgelehnt (nichts angelegt), A aus → B läuft
 # weiter, schnelles A/B-Umschalten (8 Tipps) bleibt je Kamera stimmig, nach Umsortieren trifft A's Schalter nur A.
+# Außerdem: Schalter und Knöpfe einer Karte bleiben beim Umschalten an ihrem Platz (Lage gemessen), schnelles
+# Tippen öffnet keinen anderen Dialog.
 node test/e2e/kameraverwaltung.cjs /tmp/dartcam-e2e
 
 # Zählen ohne Doppelungen: Ansicht 3× verlassen/geöffnet → ein Tipp zählt einmal; dritter Dart schaltet weiter,

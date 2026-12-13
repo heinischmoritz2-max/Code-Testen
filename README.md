@@ -391,6 +391,7 @@ am echten Board: [SPIELTEST.md](docs/SPIELTEST.md).
 | Befehl an entfernte/unbekannte Kamera legte still einen Eintrag an | klare Meldung, nichts angelegt | Browser |
 | Gerät mit nur einer freien Kamera: Umschalten A → B ging nicht mehr | B wartet und startet, sobald A aus ist | Unit |
 | Schnelles Umschalten / „Alle trennen“ wurde als „nur eine Kamera“ gedeutet → Mehrkamera-Betrieb gesperrt | selbst gestoppte Kameras zählen nicht als Grenze | Browser + Unit |
+| Kamerakarte: Knöpfe sprangen beim Umschalten (bis 45 px) → schneller zweiter Tipp traf „Einstellungen“ | Knopfzeile oben, Knöpfe mit fester Breite, gleich viele Faktenzeilen | Browser (Lage gemessen) |
 
 **Neu:** Kamera-Simulator (1–6 Kameras, virtuelle Spiele, echte Wertungslogik), Aufstellungs-Empfehlung in
 der App, Aufstellungs-Check nach dem Kalibrieren, Messmodus getrennt nach Anzahl aufgestellter Kameras.

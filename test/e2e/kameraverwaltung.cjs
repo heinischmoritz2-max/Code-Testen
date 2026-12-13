@@ -258,9 +258,18 @@ const status = (p, id) => card(p, id).locator('.cc-status').textContent();
   ok('Befehl an unbekannte Kennung wird abgewiesen, legt keinen Eintrag an', /gibt es nicht mehr/.test(rej) && !(await p.evaluate(() => 'gibt-es-nicht' in window.dartcam.master.registry.data.prefs)), rej);
   // A aus, B bleibt an – dann umgekehrt
   await idle();
+  // Lage der Bedienelemente in der Karte (Finger am iPad: ein zweiter Tipp muss denselben Knopf treffen)
+  const spots = (i) => p.evaluate((id) => {
+    const c = document.querySelector(`.cc-card[data-id="${id}"]`); const top = c.getBoundingClientRect().top;
+    return ['.cc-switch', '[data-act="conn"]', '[data-act="settings"]', '[data-act="big"]', '[data-act="preview"]']
+      .map((q) => { const r = c.querySelector(q).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top - top), Math.round(r.width)]; });
+  }, i);
+  const spotsOn = await spots(ids.a);
   await card(p, ids.a).locator('[data-act="enabled"]').uncheck(); await idle();
   let A = await camState(ids.a), Bs = await camState(ids.b);
   ok('Kamera A aus → B läuft weiter', !A.en && A.run !== 'running' && Bs.en && Bs.run === 'running', JSON.stringify({ A, B: Bs }));
+  const spotsOff = await spots(ids.a);
+  ok('Schalter und Knöpfe bleiben beim Umschalten an ihrem Platz in der Karte', JSON.stringify(spotsOn) === JSON.stringify(spotsOff), `${JSON.stringify(spotsOn)} → ${JSON.stringify(spotsOff)}`);
   await card(p, ids.a).locator('[data-act="enabled"]').check(); await idle();
   await card(p, ids.b).locator('[data-act="enabled"]').uncheck(); await idle();
   A = await camState(ids.a); Bs = await camState(ids.b);
@@ -271,10 +280,13 @@ const status = (p, id) => card(p, id).locator('.cc-status').textContent();
   A = await camState(ids.a); Bs = await camState(ids.b);
   const consistent = (x) => x.en === x.box && (x.en ? x.run === 'running' : x.run !== 'running');
   ok('Schnelles A/B-Tippen: jede Kamera in sich stimmig (Schalter = Einstellung = Kamera)', consistent(A) && consistent(Bs), JSON.stringify({ A, B: Bs }));
+  const dlgOpen = await p.evaluate(() => [...document.querySelectorAll('dialog')].filter((d) => d.open).map((d) => d.id));
+  ok('Schnelles Tippen öffnet keinen anderen Dialog (Tipp trifft nur den Schalter)', !dlgOpen.length, dlgOpen.join(', '));
+  if (dlgOpen.length) await p.keyboard.press('Escape');
   // Reihenfolge der Karten ändern → Befehle treffen trotzdem die richtige Kamera
   await p.evaluate(() => { const g = document.querySelector('.cc-grid'); [...g.children].reverse().forEach((c) => g.appendChild(c)); });
   const wantA = !(await camState(ids.a)).en;
-  await card(p, ids.a).locator('[data-act="enabled"]').click(); await idle();
+  await card(p, ids.a).locator('[data-act="enabled"]').click({ timeout: 5000 }).catch((e) => errs.push(`Schalter A nicht antippbar: ${e.message.split('\n')[0]}`)); await idle();
   const A2 = await camState(ids.a), B2 = await camState(ids.b);
   ok('Nach Umsortieren trifft der Schalter von A nur A', A2.en === wantA && B2.en === Bs.en, JSON.stringify({ A2, B2 }));
 
