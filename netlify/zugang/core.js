@@ -119,6 +119,9 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 // Antworten, die „dieses Gerät hat keinen Zugang (mehr)“ bedeuten, tragen diesen Kopf.
 // Der Service Worker löscht daraufhin die Offline-Kopie der App auf dem Gerät.
 export const GATE_HEADER = 'x-dartkamm-zugang';
+// Hülle (Symbole, Manifest, Userscript): ohne Zugang auch 404, aber OHNE Sperr-Kopfzeile. Browser holen diese Dateien
+// teils ohne Cookie (z. B. das Manifest) – das darf auf einem freigegebenen Gerät nicht die Offline-Kopie löschen.
+const SHELL = /^\/(?:manifest\.webmanifest|favicon\.ico|icons\/|bridge\/)/;
 
 export function page(title, text, { status = 403, form = true, cookie, gate = false } = {}) {
   const html = `<!doctype html><html lang="de"><head><meta charset="utf-8">
@@ -205,7 +208,7 @@ export async function handle(request, { secret, store, next, now = Date.now(), l
   if (url.pathname.startsWith('/_zugang/')) return api(request, url, access, { secret, store, now, log });
 
   // Ohne Freigabe: nichts verraten – auch nicht, dass es hier eine App gibt
-  if (!access) return notFound({ nav });
+  if (!access) return notFound({ nav, gate: !SHELL.test(url.pathname) });
 
   // Zuschauer dürfen nur die Zuschaueransicht öffnen
   if (access.role === 'watch' && nav && !url.searchParams.has('watch')) {

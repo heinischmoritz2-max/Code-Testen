@@ -24,7 +24,7 @@ async function serveStatic(pathname) {
   try { await stat(f); return new Response(await readFile(f), { headers: { 'content-type': TYPES[extname(f)] || 'application/octet-stream' } }); }
   catch { return new Response('Nicht gefunden', { status: 404 }); }
 }
-const EXCL = [/^\/bridge\//, /^\/favicon\.ico$/, /^\/robots\.txt$/, /^\/manifest\.webmanifest$/, /^\/icons\//];
+const EXCL = [/^\/robots\.txt$/];
 http.createServer(async (req, res) => {
   const url = `http://localhost:${PORT}${req.url}`;
   const chunks = []; for await (const c of req) chunks.push(c);

@@ -93,11 +93,13 @@ Nach gelöschten Website-Daten oder im privaten Surfen ist das Cookie ebenfalls 
 - Ohne Schlüssel (Variable fehlt) liefert die Seite **nichts** aus („Vorübergehend nicht verfügbar“, 503). Bei einem Fehler bleibt also alles zu.
 - Wer einen echten, aber abgelaufenen oder schon benutzten Link öffnet, bekommt einen Hinweis („abgelaufen“, „schon benutzt“).
   Nur wer einen echten Link hatte, sieht also, dass es hier etwas gibt.
-- **Offen bleiben absichtlich:**
-  - App-Symbol (`/icons/…`) und `manifest.webmanifest`, damit „Zum Home-Bildschirm“ Name und Symbol zeigt.
-    Wer diese Pfade gezielt aufruft, sieht den Namen „DartKamm“. Über die Startseite oder Google findet man ihn nicht.
-  - `robots.txt`: Suchmaschinen sollen nichts aufnehmen.
-  - `/bridge/*`: das Userscript für andere Seiten, ohne App-Inhalt.
+- **Offen bleibt nur `robots.txt`** (verbietet Suchmaschinen alles; enthält keinen Namen).
+  - Auch App-Symbole, `manifest.webmanifest`, `favicon.ico` und das Userscript (`/bridge/…`) gibt es nur mit Freigabe.
+    Ohne Freigabe antworten sie mit 404, aber ohne Sperr-Kopfzeile: Browser holen manche dieser Dateien ohne Cookie,
+    und das soll auf einem freigegebenen Gerät nicht die Offline-Kopie löschen.
+  - Das Manifest wird mit `crossorigin="use-credentials"` geladen, damit der Browser dabei das Zugangs-Cookie mitschickt.
+  - Nicht auf einem echten iPad geprüft: Falls iOS das Symbol ohne Cookie holt, zeigt der Home-Bildschirm statt des
+    DartKamm-Symbols ein Ersatzbild (z. B. ein Bildschirmfoto). Die App selbst funktioniert trotzdem.
 - Wer die App einmal hatte, behält nach dem Sperren nur dann eine Offline-Kopie, wenn das Gerät nie wieder online geht.
 - Die Online-Verbindungen zwischen Geräten (PeerJS) laufen über einen öffentlichen Vermittlungsserver. Der Zugangsschutz betrifft die **App selbst**, nicht diesen Server.
 - Lokale Versionen (`npm start`, Tests) haben keinen Zugangsschutz. „Zugang & Freigaben“ zeigt dort „nicht aktiv“.
@@ -106,6 +108,7 @@ Nach gelöschten Website-Daten oder im privaten Surfen ist das Cookie ebenfalls 
 
 - `test/zugang.test.js` (Unit-Tests) prüft die Logik:
   - ohne Freigabe 404 ohne App-Namen; Signatur und Fälschung, Ablauf, Einmal-Link, Zuschauer-Grenze
+  - Manifest, Symbole und Userscript ohne Freigabe 404 (ohne Sperr-Kopfzeile)
   - Verwaltung: Rechte, Herkunfts-Prüfung, Sperren, Abmelden
   - gleitende Verlängerung, offene Weiterleitung, fehlender Schlüssel
 - `test/e2e/zugang.cjs` prüft den ganzen Ablauf im Browser:

@@ -81,6 +81,12 @@ test('ohne Freigabe: nur „Seite nicht gefunden“ (404) – kein Name, keine S
   assert.equal(file.status, 404);
   assert.equal(await file.text(), 'Not Found');
   assert.equal(file.headers.get(GATE_HEADER), 'gesperrt');
+  // Hülle (Manifest, Symbole, Userscript): auch 404, aber ohne Sperr-Kopfzeile (Browser holen sie teils ohne Cookie)
+  for (const p of ['/manifest.webmanifest', '/icons/icon-180.png', '/favicon.ico', '/bridge/userscript.user.js']) {
+    const h = await handle(req(p, { nav: false }), { secret: SECRET, store, next });
+    assert.equal(h.status, 404, p);
+    assert.equal(h.headers.get(GATE_HEADER), null, p);
+  }
   const api = await handle(req('/_zugang/ich', { nav: false }), { secret: SECRET, store, next });
   assert.equal(api.status, 404);
   assert.equal(await api.text(), 'Not Found');

@@ -43,8 +43,14 @@ const preset = (s) => { if (!localStorage.getItem('dartcam.settings')) localStor
   ok('Fremdes Gerät: auch Programmdateien „nicht gefunden“', r.status() === 404);
   r = await fremd.p.request.get(`${BASE}/_zugang/ich`);
   ok('Fremdes Gerät: Verwaltung „nicht gefunden“', r.status() === 404);
-  r = await fremd.p.request.get(`${BASE}/manifest.webmanifest`);
-  ok('App-Symbol/Manifest bleiben abrufbar (Home-Bildschirm)', r.status() === 200);
+  const huelle = [];
+  for (const p of ['/manifest.webmanifest', '/icons/icon-180.png', '/favicon.ico', '/bridge/userscript.user.js']) {
+    r = await fremd.p.request.get(`${BASE}${p}`);
+    huelle.push(`${p}:${r.status()}${r.headers()['x-dartkamm-zugang'] ? '+sperre' : ''}`);
+  }
+  ok('Auch Manifest, App-Symbol und Userscript „nicht gefunden“ (ohne Sperr-Kopfzeile)', huelle.every((x) => /:404$/.test(x)), huelle.join(' '));
+  r = await fremd.p.request.get(`${BASE}/robots.txt`);
+  ok('Nur robots.txt bleibt offen (verbietet Suchmaschinen alles)', r.status() === 200 && /Disallow: \//.test(await r.text()));
 
   // 2) Verwalter mit Hauptschlüssel (Speicher vorher leeren → jeder Lauf beginnt gleich)
   await fetch(`${BASE}/__test/reset`);
@@ -58,6 +64,13 @@ const preset = (s) => { if (!localStorage.getItem('dartcam.settings')) localStor
   ok('Zugangs-Cookie: HttpOnly, Secure, ~400 Tage', ck && ck.httpOnly && ck.secure && (ck.expires - Date.now() / 1000) > 395 * 86400);
   r = await admin.p.reload();
   ok('Neu laden bleibt freigegeben', r.status() === 200);
+  const mf = await admin.p.evaluate(async () => {
+    const link = document.querySelector('link[rel=manifest]');
+    const m = await fetch(link.href, { credentials: 'include' });
+    const i = await fetch('/icons/icon-180.png');
+    return { cors: link.getAttribute('crossorigin'), m: m.status, name: m.ok ? (await m.json()).short_name : '', i: i.status };
+  });
+  ok('Freigegebenes Gerät bekommt Manifest und App-Symbol (Home-Bildschirm)', mf.cors === 'use-credentials' && mf.m === 200 && mf.name === 'DartKamm' && mf.i === 200, JSON.stringify(mf));
 
   // Dialog „Zugang & Freigaben“ (Einstellungen in der Spielansicht)
   await openMaster(admin.p);

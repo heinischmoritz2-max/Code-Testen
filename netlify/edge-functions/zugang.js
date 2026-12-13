@@ -15,9 +15,8 @@ export default async (request, context) => {
   });
 };
 
-// Alles schützen – außer dem Verbindungs-Skript für fremde Zähler-Seiten (enthält nichts Privates,
-// wird von dort aus geladen und aktualisiert) und den Seiten-Symbolen.
+// Alles schützen – auch App-Symbole, Manifest und Userscript. Offen bleibt nur robots.txt (verbietet Suchmaschinen alles).
 export const config = {
   path: '/*',
-  excludedPath: ['/bridge/*', '/favicon.ico', '/robots.txt', '/manifest.webmanifest', '/icons/*'],
+  excludedPath: ['/robots.txt'],
 };
