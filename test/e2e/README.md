@@ -76,3 +76,21 @@ Erwartet:
 * `schwierig` → beide Darts am Draht nicht gewertet, Ziehen blockiert, nach Auswahl
   Aufnahme `S20,Miss=20`, Warnung „Kamera bewegt“.
 Benötigt Playwright mit Chromium.
+
+## Zugangsschutz (privat, nur mit Freigabe-Link)
+
+```bash
+node test/e2e/zugang-server.mjs &   # Nachbau des Netlify-Rands mit derselben Zugangslogik, Port 8090
+node test/e2e/zugang.cjs            # braucht zusätzlich den PeerJS-Server auf 127.0.0.1:9000
+```
+
+Getrennte Browser-Profile spielen die Geräte. Geprüft werden:
+- Sperrseite und gesperrte Programmdateien
+- Hauptschlüssel und Einmal-Link; ein weitergegebener Link wird abgelehnt
+- Link-Feld auf der Sperrseite
+- Sperren und Abmelden
+- Zuschauer-Link (nur Zuschaueransicht)
+- Kopplungs-QR mit Freigabe (das iPhone koppelt sich wirklich)
+
+Nicht geprüft: Safari/iPadOS. Dazu gehört der eigene Cookie-Speicher der Home-Bildschirm-App.
+

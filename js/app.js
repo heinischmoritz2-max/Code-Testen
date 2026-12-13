@@ -30,6 +30,7 @@ import { DartPad, padSegment } from './keypad.js';
 import { installScrollAnchor } from './scrollanchor.js';
 import { CameraRegistry, describe, lostScorers, checkOnly } from './camregistry.js';
 import { CamCenter } from './camcenter.js';
+import { zugang, isAdmin, loadZugang, createLink, openZugangDialog } from './zugang.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -734,6 +735,8 @@ const master = {
     };
     $('#btn-new-game').onclick = () => this.openNewGame();
     $('#btn-settings').onclick = () => openSettings();
+    $('#btn-zugang').onclick = () => openZugangDialog({ renderQr, toast });
+    $('#btn-pair-freigabe').onclick = () => this.pairFreigabe();
     $('#btn-players').onclick = () => this.openPlayers();
     $('#btn-avg-calc').onclick = () => this.openCalc();
     $('#btn-heat-game').onclick = () => {
@@ -1085,7 +1088,17 @@ const master = {
     w.on('viewers', (n) => { $('#watch-viewers').textContent = n ? `${n} von ${MAX_VIEWERS} Zuschauern verbunden` : 'Noch kein Zuschauer'; this.renderStatus(); });
     try {
       const code = await w.open();
-      const url = `${location.origin}${location.pathname}?watch=${code}#watch`;
+      let url = `${location.origin}${location.pathname}?watch=${code}#watch`;
+      // Zugangsschutz: Zuschauer brauchen eine Freigabe – der Verwalter bekommt sie gleich in den Link eingebaut
+      const zInfo = $('#watch-zugang');
+      zInfo.hidden = !zugang.aktiv;
+      if (isAdmin()) {
+        try {
+          const j = await createLink({ role: 'watch', name: 'Zuschauer', next: `${location.pathname}?watch=${code}#watch` });
+          url = j.url;
+          zInfo.textContent = 'Der Link enthält eine Zuschauer-Freigabe (24 Stunden, mehrfach nutzbar, nur Zuschauen).';
+        } catch (e) { zInfo.textContent = `Zuschauer-Freigabe nicht möglich (${e.message}) – Zuschauer kommen so nicht in die App.`; }
+      } else if (zugang.aktiv) zInfo.textContent = 'DartKamm ist privat: Zuschauer brauchen eine Freigabe, die nur der Verwalter erstellen kann.';
       $('#watch-url').value = url;
       renderQr($('#watch-qr'), url);
       $('#watch-share').hidden = false;
@@ -2535,6 +2548,21 @@ const master = {
   },
 
   // ---------- Zusatzkameras ----------
+  /** Zugangsschutz: Kopplungs-QR mit eingebauter einmaliger Freigabe fürs iPhone (nur Verwalter). */
+  async pairFreigabe() {
+    const code = $('#pair-code').textContent.trim();
+    if (!/^[A-Z0-9]{4,8}$/i.test(code)) { toast('Noch kein Kopplungscode – kurz warten'); return; }
+    const btn = $('#btn-pair-freigabe');
+    btn.disabled = true;
+    try {
+      const j = await createLink({ role: 'device', name: 'iPhone-Kamera', next: `${location.pathname}?join=${code}#camera` });
+      renderQr($('#pair-qr'), j.url);
+      $('#pair-freigabe-info').hidden = false;
+      btn.hidden = true;
+    } catch (e) { toast(`Freigabe nicht möglich: ${e.message}`, 4000); }
+    btn.disabled = false;
+  },
+
   async openHub() {
     this.hub = new DeviceHub(settings);
     this.hub.on('open', (code) => {
@@ -2542,6 +2570,10 @@ const master = {
       store.set('pairCode', code);
       const url = `${location.origin}${location.pathname}?join=${code}#camera`;
       renderQr($('#pair-qr'), url);
+      // neuer Code → Freigabe-QR bei Bedarf neu erstellen lassen
+      $('#pair-freigabe').hidden = !isAdmin();
+      $('#btn-pair-freigabe').hidden = false;
+      $('#pair-freigabe-info').hidden = true;
     });
     this.hub.on('camera', (camId, info) => {
       const known = this.cams.has(camId);
@@ -3350,6 +3382,8 @@ function escapeHtml(s) {
 // Start
 // ===========================================================================
 function boot() {
+  // Zugangsschutz (nur auf der veröffentlichten Seite aktiv): Rolle dieses Geräts holen, Verwalter-Knöpfe zeigen
+  loadZugang().then(() => { const el = $('#pair-freigabe'); if (el) el.hidden = !isAdmin(); });
   // iOS spielt Sprache erst ab, wenn eine Ansage einmal durch eine Berührung ausgelöst wurde.
   // Ansagen kommen aber meist von der Kamera → beim ersten Antippen still „freischalten“.
   const unlock = () => { if (speaker.unlock()) { document.removeEventListener('touchend', unlock, true); document.removeEventListener('click', unlock, true); } };

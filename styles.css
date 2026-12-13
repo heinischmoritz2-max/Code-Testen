@@ -530,3 +530,13 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
 .cam-paused { background: var(--panel-2); border: 1px solid var(--warn); color: var(--warn); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
 .cam-more { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
 .cam-more summary { cursor: pointer; font-weight: 600; min-height: 38px; display: flex; align-items: center; }
+
+/* Zugang & Freigaben */
+.zg-form { display: grid; gap: 8px; }
+.zg-result { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; }
+.zg-result .row input { flex: 1; min-width: 0; }
+.zg-result .qr { max-width: 220px; margin: 10px 0; background: #fff; border-radius: 8px; }
+.zg-list { display: grid; gap: 8px; }
+.zg-dev { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; }
+.zg-dev.revoked { opacity: .55; }
+.zg-dev > div { min-width: 0; overflow-wrap: anywhere; }

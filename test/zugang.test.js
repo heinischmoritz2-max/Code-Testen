@@ -1,0 +1,260 @@
+// Tests für den Zugangsschutz (netlify/zugang/core.js) – ohne Netlify, mit einem Speicher im Arbeitsspeicher.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  sign, verify, makeInvite, safeNext, handle, readCookie, isNavigation, COOKIE, REFRESH_AFTER_MS, GATE_HEADER,
+} from '../netlify/zugang/core.js';
+
+const SECRET = 'test-geheimnis-0123456789abcdef';
+const ORIGIN = 'https://dartkamm.example';
+
+function memStore() {
+  const m = new Map();
+  return {
+    m,
+    async get(k) { return m.has(k) ? structuredClone(m.get(k)) : null; },
+    async setJSON(k, v, o = {}) { if (o.onlyIfNew && m.has(k)) return { modified: false }; m.set(k, structuredClone(v)); return { modified: true }; },
+    async list({ prefix = '' } = {}) { return { blobs: [...m.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }; },
+    async delete(k) { m.delete(k); },
+  };
+}
+
+const APP = () => new Response('<html>App</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+
+function req(path, { cookie, nav = true, method = 'GET', body, headers = {} } = {}) {
+  const h = new Headers(headers);
+  if (nav) { h.set('sec-fetch-mode', 'navigate'); h.set('sec-fetch-dest', 'document'); h.set('accept', 'text/html'); } else h.set('sec-fetch-mode', 'cors');
+  if (cookie) h.set('cookie', cookie);
+  return new Request(ORIGIN + path, { method, headers: h, body });
+}
+
+/** Set-Cookie → „name=wert“ für die nächste Anfrage. */
+function cookieOf(res) {
+  const sc = res.headers.get('set-cookie');
+  return sc ? sc.split(';')[0] : null;
+}
+
+async function redeemAs(token, { store, now, cookie } = {}) {
+  return handle(req(`/?freigabe=${token}`, { cookie }), { secret: SECRET, store, next: APP, now });
+}
+
+test('Signatur: echt wird erkannt, verändert/fremder Schlüssel nicht', async () => {
+  const t = await sign({ a: 1, b: 'ä' }, SECRET);
+  assert.deepEqual(await verify(t, SECRET), { a: 1, b: 'ä' });
+  assert.equal(await verify(t, 'anderer-schluessel'), null);
+  const [body, sig] = t.split('.');
+  const fake = btoa(JSON.stringify({ a: 2, b: 'ä' })).replace(/=+$/, '');
+  assert.equal(await verify(`${fake}.${sig}`, SECRET), null);
+  assert.equal(await verify(`${body}.${sig}x`, SECRET), null);
+  assert.equal(await verify(`${body}`, SECRET), null);
+  assert.equal(await verify(`${t}.mehr`, SECRET), null);
+  assert.equal(await verify(null, SECRET), null);
+});
+
+test('safeNext lässt nur eigene Pfade zu', () => {
+  assert.equal(safeNext('/?join=ABC#camera'), '/?join=ABC#camera');
+  for (const bad of ['https://boese.de', '//boese.de', '/\\boese.de', 'javascript:alert(1)', '/a\nb', '', null, 'x'.repeat(10)]) assert.equal(safeNext(bad), '/');
+});
+
+test('ohne Schlüssel: 503, keine App', async () => {
+  let called = false;
+  const res = await handle(req('/'), { secret: '', store: memStore(), next: () => { called = true; return APP(); } });
+  assert.equal(res.status, 503);
+  assert.equal(called, false);
+  assert.match(await res.text(), /nicht eingerichtet/);
+});
+
+test('ohne Freigabe: Sperrseite für Seiten, schlichtes 403 für Dateien', async () => {
+  const store = memStore();
+  let called = false;
+  const next = () => { called = true; return APP(); };
+  const page = await handle(req('/'), { secret: SECRET, store, next });
+  assert.equal(page.status, 403);
+  assert.equal(page.headers.get(GATE_HEADER), 'gesperrt', 'Service Worker soll die Offline-Kopie löschen');
+  const html = await page.text();
+  assert.match(html, /nicht freigegeben/);
+  assert.match(html, /Freigabe-Link hier einfügen/);
+  const file = await handle(req('/js/app.js', { nav: false }), { secret: SECRET, store, next });
+  assert.equal(file.status, 403);
+  assert.equal(await file.text(), 'Nicht freigegeben');
+  assert.equal(file.headers.get(GATE_HEADER), 'gesperrt');
+  const fake = await handle(req('/', { cookie: `${COOKIE}=abc.def` }), { secret: SECRET, store, next });
+  assert.equal(fake.status, 403);
+  assert.equal(called, false, 'App wird nie ausgeliefert');
+});
+
+test('Gerät: Link einmal einlösbar, danach Zugang zu Seite und Dateien', async () => {
+  const store = memStore();
+  const { token } = await makeInvite({ role: 'device', name: 'iPad Wohnzimmer' }, SECRET);
+  const r1 = await redeemAs(token, { store });
+  assert.equal(r1.status, 303);
+  assert.equal(r1.headers.get('location'), '/');
+  const sc = r1.headers.get('set-cookie');
+  assert.match(sc, /^__Host-dk_zugang=/);
+  assert.match(sc, /HttpOnly/); assert.match(sc, /Secure/); assert.match(sc, /SameSite=Lax/); assert.match(sc, /Path=\//);
+  assert.match(sc, /Max-Age=34560000/);
+  const cookie = cookieOf(r1);
+  assert.equal((await handle(req('/', { cookie }), { secret: SECRET, store, next: APP })).status, 200);
+  assert.equal((await handle(req('/js/app.js', { cookie, nav: false }), { secret: SECRET, store, next: APP })).status, 200);
+  // Gerät im Speicher
+  const devs = [...store.m.keys()].filter((k) => k.startsWith('geraet/'));
+  assert.equal(devs.length, 1);
+  assert.equal(store.m.get(devs[0]).name, 'iPad Wohnzimmer');
+  // Derselbe Link auf demselben Gerät noch einmal → einfach weiter
+  const again = await redeemAs(token, { store, cookie });
+  assert.equal(again.status, 303);
+  assert.equal(again.headers.get('set-cookie'), null);
+  // Weitergeleitet an ein anderes Gerät → abgelehnt
+  const other = await redeemAs(token, { store });
+  assert.equal(other.status, 403);
+  assert.match(await other.text(), /schon benutzt/);
+  // … das freigegebene Gerät, das so einen Link öffnet, verliert dadurch nicht seine Offline-Kopie
+  const usedOnGood = await redeemAs(token, { store, cookie: cookieOf(await redeemAs((await makeInvite({ role: 'device' }, SECRET)).token, { store })) });
+  assert.equal(usedOnGood.headers.get(GATE_HEADER), null);
+});
+
+test('Einlösen: abgelaufen, verändert, Speicher kaputt', async () => {
+  const store = memStore();
+  const now = Date.now();
+  const { token } = await makeInvite({ role: 'device', days: 2, now }, SECRET);
+  const late = await redeemAs(token, { store, now: now + 3 * 864e5 });
+  assert.equal(late.status, 403);
+  assert.match(await late.text(), /abgelaufen/);
+  const bad = await redeemAs(token.slice(0, -3) + 'AAA', { store });
+  assert.match(await bad.text(), /ungültig/);
+  const broken = { ...memStore(), async setJSON() { throw new Error('weg'); } };
+  const r = await redeemAs(token, { store: broken });
+  assert.equal(r.status, 503);
+  assert.equal(r.headers.get('set-cookie'), null);
+  const none = await redeemAs(token, { store: null });
+  assert.equal(none.status, 503);
+});
+
+test('Einlösen leitet auf das Ziel weiter (z. B. Kamera-Kopplung) und behält andere Parameter', async () => {
+  const store = memStore();
+  const { token } = await makeInvite({ role: 'device', next: '/?join=AB12#camera' }, SECRET);
+  const r = await redeemAs(token, { store });
+  assert.equal(r.headers.get('location'), '/?join=AB12#camera');
+  const t2 = (await makeInvite({ role: 'device' }, SECRET)).token;
+  const r2 = await handle(req(`/?watch=XYZ&freigabe=${t2}`), { secret: SECRET, store, next: APP });
+  assert.equal(r2.headers.get('location'), '/?watch=XYZ');
+  const evil = (await makeInvite({ role: 'device', next: '//boese.de' }, SECRET)).token;
+  assert.equal((await redeemAs(evil, { store })).headers.get('location'), '/');
+});
+
+test('Zuschauer: mehrfach einlösbar, nur Zuschaueransicht, Zugang endet mit dem Link', async () => {
+  const store = memStore();
+  const now = Date.now();
+  const { token, invite } = await makeInvite({ role: 'watch', next: '/?watch=ROOM1', now }, SECRET);
+  assert.equal(invite.once, false);
+  const a = await redeemAs(token, { store, now });
+  const b = await redeemAs(token, { store, now });
+  assert.equal(a.status, 303); assert.equal(b.status, 303);
+  assert.equal(a.headers.get('location'), '/?watch=ROOM1');
+  assert.match(a.headers.get('set-cookie'), /Max-Age=86400/);
+  const cookie = cookieOf(a);
+  assert.equal((await handle(req('/?watch=ROOM1', { cookie }), { secret: SECRET, store, next: APP, now })).status, 200);
+  assert.equal((await handle(req('/js/app.js', { cookie, nav: false }), { secret: SECRET, store, next: APP, now })).status, 200);
+  const home = await handle(req('/', { cookie }), { secret: SECRET, store, next: APP, now });
+  assert.equal(home.status, 403);
+  assert.match(await home.text(), /Nur Zuschauer-Zugang/);
+  const tomorrow = await handle(req('/?watch=ROOM1', { cookie }), { secret: SECRET, store, next: APP, now: now + 2 * 864e5 });
+  assert.equal(tomorrow.status, 403);
+  // Zuschauer dürfen nichts verwalten
+  const api = await handle(req('/_zugang/link', { cookie, nav: false, method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } }), { secret: SECRET, store, next: APP, now });
+  assert.equal(api.status, 403);
+});
+
+async function adminCookie(store) {
+  const { token } = await makeInvite({ role: 'admin', name: 'Verwalter (Hauptschlüssel)', multi: true }, SECRET);
+  return cookieOf(await redeemAs(token, { store }));
+}
+const post = (path, cookie, data, headers = {}) => req(path, { cookie, nav: false, method: 'POST', body: JSON.stringify(data), headers: { 'content-type': 'application/json', origin: ORIGIN, ...headers } });
+
+test('Hauptschlüssel: ohne Ablauf, mehrfach nutzbar', async () => {
+  const { invite, token } = await makeInvite({ role: 'admin', multi: true }, SECRET);
+  assert.equal(invite.exp, undefined);
+  assert.equal(invite.once, false);
+  const store = memStore();
+  assert.equal((await redeemAs(token, { store, now: Date.now() + 1000 * 864e5 })).status, 303);
+  assert.equal((await redeemAs(token, { store })).status, 303);
+});
+
+test('Verwaltung: ich, Link erstellen, Geräteliste, sperren, abmelden', async () => {
+  const store = memStore();
+  const admin = await adminCookie(store);
+  const ich = await handle(req('/_zugang/ich', { cookie: admin, nav: false }), { secret: SECRET, store, next: APP });
+  const me = await ich.json();
+  assert.equal(me.role, 'admin'); assert.equal(me.roleText, 'Verwalter');
+
+  const mk = await handle(post('/_zugang/link', admin, { role: 'device', name: 'iPhone <Kamera>', days: 3, next: '/?join=X#camera' }), { secret: SECRET, store, next: APP });
+  assert.equal(mk.status, 200);
+  const made = await mk.json();
+  assert.ok(made.url.startsWith(`${ORIGIN}/?freigabe=`));
+  assert.equal(made.invite.name, 'iPhone Kamera');
+  assert.equal(made.invite.once, true);
+  const token = new URL(made.url).searchParams.get('freigabe');
+  const dev = cookieOf(await redeemAs(token, { store }));
+
+  // Geräte sehen
+  const list = await (await handle(req('/_zugang/geraete', { cookie: admin, nav: false }), { secret: SECRET, store, next: APP })).json();
+  assert.equal(list.geraete.length, 2);
+  const phone = list.geraete.find((g) => g.name === 'iPhone Kamera');
+  assert.ok(phone && !phone.ich);
+  const mine = list.geraete.find((g) => g.ich);
+  assert.equal(mine.role, 'admin');
+
+  // Normales Gerät darf nicht verwalten
+  assert.equal((await handle(post('/_zugang/link', dev, { role: 'admin' }), { secret: SECRET, store, next: APP })).status, 403);
+  assert.equal((await handle(req('/_zugang/geraete', { cookie: dev, nav: false }), { secret: SECRET, store, next: APP })).status, 403);
+  // Fremde Herkunft / falsches Format
+  assert.equal((await handle(post('/_zugang/link', admin, {}, { origin: 'https://boese.de' }), { secret: SECRET, store, next: APP })).status, 403);
+  assert.equal((await handle(post('/_zugang/link', admin, {}, { 'content-type': 'text/plain' }), { secret: SECRET, store, next: APP })).status, 415);
+  // Eigenes Gerät nicht sperrbar
+  assert.equal((await handle(post('/_zugang/sperren', admin, { id: mine.id }), { secret: SECRET, store, next: APP })).status, 400);
+  assert.equal((await handle(post('/_zugang/sperren', admin, { id: 'gibtsnicht1' }), { secret: SECRET, store, next: APP })).status, 404);
+  // Sperren → Gerät ausgesperrt, Cookie wird gelöscht
+  assert.equal((await handle(post('/_zugang/sperren', admin, { id: phone.id }), { secret: SECRET, store, next: APP })).status, 200);
+  const blocked = await handle(req('/', { cookie: dev }), { secret: SECRET, store, next: APP });
+  assert.equal(blocked.status, 403);
+  assert.match(await blocked.text(), /widerrufen/);
+  assert.equal(blocked.headers.get(GATE_HEADER), 'gesperrt');
+  assert.match(blocked.headers.get('set-cookie'), /Max-Age=0/);
+
+  // Abmelden
+  const out = await handle(req('/_zugang/abmelden', { cookie: admin, nav: false, method: 'POST' }), { secret: SECRET, store, next: APP });
+  assert.equal(out.status, 200);
+  assert.match(out.headers.get('set-cookie'), /Max-Age=0/);
+  assert.equal(store.m.has(`geraet/${mine.id}`), false);
+  // Ohne Zugang keine Verwaltung
+  assert.equal((await handle(req('/_zugang/ich', { nav: false }), { secret: SECRET, store, next: APP })).status, 403);
+});
+
+test('Cookie verlängert sich bei Benutzung (gleitend), nicht bei jeder Datei', async () => {
+  const store = memStore();
+  const t0 = Date.now();
+  const { token } = await makeInvite({ role: 'device', now: t0 }, SECRET);
+  const cookie = cookieOf(await redeemAs(token, { store, now: t0 }));
+  const soon = await handle(req('/', { cookie }), { secret: SECRET, store, next: APP, now: t0 + 864e5 });
+  assert.equal(soon.headers.get('set-cookie'), null);
+  const later = t0 + REFRESH_AFTER_MS + 1000;
+  const file = await handle(req('/js/app.js', { cookie, nav: false }), { secret: SECRET, store, next: APP, now: later });
+  assert.equal(file.headers.get('set-cookie'), null);
+  const nav = await handle(req('/', { cookie }), { secret: SECRET, store, next: APP, now: later });
+  assert.equal(nav.status, 200);
+  assert.equal(await nav.text(), '<html>App</html>');
+  assert.match(nav.headers.get('set-cookie'), /^__Host-dk_zugang=.*Max-Age=34560000/);
+  // Nach 400 Tagen ohne Benutzung ist Schluss
+  assert.equal((await handle(req('/', { cookie }), { secret: SECRET, store, next: APP, now: t0 + 401 * 864e5 })).status, 403);
+});
+
+test('Hilfsfunktionen: Cookie lesen, Seitenaufruf erkennen', () => {
+  const r = new Request(ORIGIN, { headers: { cookie: `a=1; ${COOKIE}=x.y ; b=2` } });
+  assert.equal(readCookie(r), 'x.y');
+  assert.equal(readCookie(new Request(ORIGIN)), null);
+  assert.equal(isNavigation(new Request(ORIGIN, { headers: { 'sec-fetch-mode': 'navigate' } })), true);
+  assert.equal(isNavigation(new Request(ORIGIN, { headers: { 'sec-fetch-mode': 'same-origin', 'sec-fetch-dest': 'document' } })), true, 'vom Service Worker weitergereicht');
+  assert.equal(isNavigation(new Request(ORIGIN, { headers: { 'sec-fetch-mode': 'cors', accept: 'text/html' } })), false);
+  assert.equal(isNavigation(new Request(ORIGIN, { headers: { accept: 'text/html,*/*' } })), true);
+  assert.equal(isNavigation(new Request(ORIGIN, { method: 'POST', headers: { 'sec-fetch-mode': 'navigate' } })), false);
+});

@@ -1,0 +1,310 @@
+// Zugangsschutz für DartKamm: Die App ist nur für freigegebene Geräte erreichbar.
+//
+// Ablauf
+//   1. Der Verwalter erstellt in der App einen Freigabe-Link  …/?freigabe=<Einladung>
+//   2. Wer ihn öffnet, bekommt ein signiertes Zugangs-Cookie für dieses Gerät (HttpOnly, 400 Tage, verlängert sich).
+//   3. Jede Anfrage (Seite UND jede Datei) wird am Netlify-Rand geprüft – ohne gültiges Cookie gibt es nur die Sperrseite.
+//
+// Einladungen und Cookies sind mit HMAC-SHA256 signiert (Schlüssel nur als Umgebungsvariable bei Netlify),
+// lassen sich also nicht fälschen oder verändern. Geräte-Links gelten einmal: Ein weitergeleiteter Link nützt
+// nichts mehr, wenn er schon benutzt wurde. Freigegebene Geräte stehen in einem kleinen Speicher (Netlify Blobs)
+// und können dort gesperrt werden.
+//
+// Dieses Modul ist reine Logik (Web Crypto, Request/Response) – getestet in test/zugang.test.js.
+// Die Netlify-Anbindung steht in netlify/edge-functions/zugang.js.
+
+export const COOKIE = '__Host-dk_zugang';
+export const DEVICE_DAYS = 400;            // längste Laufzeit, die Browser für Cookies zulassen
+export const REFRESH_AFTER_MS = 7 * 864e5; // Cookie bei Benutzung wöchentlich erneuern (gleitend)
+export const ROLES = { admin: 'Verwalter', device: 'Gerät', watch: 'Zuschauer' };
+const DAY = 864e5;
+
+// ------------------------------------------------------------------ Signatur
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const b64u = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s) => {
+  const t = s.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(t + '='.repeat((4 - (t.length % 4)) % 4));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+};
+const keys = new Map();
+async function hmacKey(secret) {
+  if (!keys.has(secret)) keys.set(secret, crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']));
+  return keys.get(secret);
+}
+
+export function randomId(bytes = 9) { return b64u(crypto.getRandomValues(new Uint8Array(bytes))); }
+
+/** Daten signieren → „<daten>.<signatur>“ (URL- und Cookie-tauglich). */
+export async function sign(payload, secret) {
+  const body = b64u(enc.encode(JSON.stringify(payload)));
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey(secret), enc.encode(body)));
+  return `${body}.${b64u(sig)}`;
+}
+
+/** Signatur prüfen. Liefert die Daten oder null (gefälscht, verändert, kaputt). */
+export async function verify(token, secret) {
+  if (typeof token !== 'string' || token.length > 4096) return null;
+  const [body, sig, extra] = token.split('.');
+  if (!body || !sig || extra !== undefined) return null;
+  try {
+    const ok = await crypto.subtle.verify('HMAC', await hmacKey(secret), unb64u(sig), enc.encode(body));
+    if (!ok) return null;
+    const data = JSON.parse(dec.decode(unb64u(body)));
+    return data && typeof data === 'object' ? data : null;
+  } catch { return null; }
+}
+
+// ------------------------------------------------------------------ Einladungen und Zugänge
+/** Nur Pfade dieser Seite als Ziel nach dem Einlösen (kein offener Weiterleiter). */
+export function safeNext(next) {
+  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\') || next.length > 300) return '/';
+  if (/[\u0000-\u001f]/.test(next)) return '/';
+  return next;
+}
+
+const cleanName = (n, fallback) => String(n || '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) || fallback;
+
+/**
+ * Einladung erzeugen.
+ *   device: einmal einlösbar, Link 7 Tage gültig (einstellbar 1–30), Zugang danach dauerhaft
+ *   watch:  mehrfach einlösbar (mehrere Zuschauer), Link und Zugang 1 Tag (einstellbar 1–7)
+ *   admin:  wie device, aber mit Verwaltungsrechten; multi=true nur für den ersten „Hauptschlüssel“
+ */
+export async function makeInvite({ role = 'device', name = '', days, next = '/', multi, now = Date.now() }, secret) {
+  if (!ROLES[role]) throw new Error('Unbekannte Rolle');
+  const d = role === 'watch' ? Math.min(7, Math.max(1, Number(days) || 1)) : Math.min(30, Math.max(1, Number(days) || 7));
+  const inv = {
+    t: 'inv', id: randomId(), role, name: cleanName(name, ROLES[role]),
+    exp: now + d * DAY, once: multi === undefined ? role !== 'watch' : !multi, next: safeNext(next),
+  };
+  if (multi && role === 'admin') delete inv.exp; // Hauptschlüssel: ohne Ablauf (Widerruf nur durch neuen Schlüssel bei Netlify)
+  return { token: await sign(inv, secret), invite: inv };
+}
+
+/** Zugang (Cookie-Inhalt) für ein Gerät aus einer Einladung. */
+export function accessFor(inv, now = Date.now()) {
+  return {
+    t: 'acc', id: randomId(), inv: inv.id, role: inv.role, name: inv.name, iat: now,
+    exp: inv.role === 'watch' ? inv.exp : now + DEVICE_DAYS * DAY,
+  };
+}
+
+export function cookieHeader(value, maxAgeSec) {
+  return `${COOKIE}=${value}; Path=/; Max-Age=${Math.max(0, Math.floor(maxAgeSec))}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+export function readCookie(request, name = COOKIE) {
+  const raw = request.headers.get('cookie') || '';
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return null;
+}
+
+export function isNavigation(request) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return false;
+  // Auch Seitenaufrufe, die der Service Worker weiterreicht (dort ist mode nicht mehr „navigate“, das Ziel aber „document“)
+  if (request.headers.get('sec-fetch-dest') === 'document') return true;
+  const mode = request.headers.get('sec-fetch-mode');
+  if (mode) return mode === 'navigate';
+  return (request.headers.get('accept') || '').includes('text/html');
+}
+
+// ------------------------------------------------------------------ Seiten
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Antworten, die „dieses Gerät hat keinen Zugang (mehr)“ bedeuten, tragen diesen Kopf.
+// Der Service Worker löscht daraufhin die Offline-Kopie der App auf dem Gerät.
+export const GATE_HEADER = 'x-dartkamm-zugang';
+
+export function page(title, text, { status = 403, form = true, cookie, gate = false } = {}) {
+  const html = `<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0f1115"><title>DartKamm – ${esc(title)}</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1115;color:#eef1f6;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:24px 16px}
+main{width:min(460px,100%);background:#181b22;border:1px solid #2c313c;border-radius:14px;padding:24px}
+h1{font-size:22px;margin:0 0 8px}p{color:#c3c9d4;margin:8px 0}.lock{font-size:40px}
+form{display:flex;flex-direction:column;gap:8px;margin-top:16px}label{font-size:14px;color:#8c94a3}
+input{font:inherit;color:#eef1f6;background:#0f1115;border:1px solid #2c313c;border-radius:12px;padding:12px;width:100%}
+button{font:inherit;font-weight:600;color:#0f1115;background:#2ecc71;border:0;border-radius:12px;padding:12px;min-height:46px;cursor:pointer}
+small{color:#8c94a3}
+</style></head><body><main>
+<div class="lock">🔒</div><h1>${esc(title)}</h1>${text.split('\n').map((t) => `<p>${esc(t)}</p>`).join('')}
+${form ? `<form onsubmit="var v=this.k.value.trim();var m=v.match(/freigabe=([A-Za-z0-9_.-]+)/);var t=m?m[1]:v.replace(/\\s+/g,'');if(t)location.href='/?freigabe='+encodeURIComponent(t);return false">
+<label for="k">Freigabe-Link hier einfügen (z. B. in der Home-Bildschirm-App)</label>
+<input id="k" name="k" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…/?freigabe=…">
+<button>Freigeben</button></form>` : ''}
+<p><small>DartKamm ist privat. Zugang gibt es nur über einen Freigabe-Link vom Besitzer.</small></p>
+</main></body></html>`;
+  const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
+  if (gate) headers[GATE_HEADER] = 'gesperrt';
+  const res = new Response(html, { status, headers });
+  if (cookie) res.headers.append('set-cookie', cookie);
+  return res;
+}
+
+const json = (data, status = 200, cookie) => {
+  const res = new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+  if (cookie) res.headers.append('set-cookie', cookie);
+  return res;
+};
+
+// ------------------------------------------------------------------ Anfrage prüfen
+/**
+ * @param {Request} request
+ * @param {object} o
+ *   secret · store (Blobs-ähnlich: get(key,{type:'json'}), setJSON(key,val,{onlyIfNew}) → {modified}, list({prefix}), delete)
+ *   next() → Promise<Response> (die eigentliche Datei) · now
+ * @returns {Promise<Response>}
+ */
+export async function handle(request, { secret, store, next, now = Date.now(), log = () => {} }) {
+  const url = new URL(request.url);
+  const nav = isNavigation(request);
+  if (!secret) {
+    return nav ? page('Zugang nicht eingerichtet', 'Der Zugangsschutz ist aktiv, aber noch nicht fertig eingerichtet (Schlüssel fehlt).', { status: 503, form: false })
+      : new Response('Zugang nicht eingerichtet', { status: 503 });
+  }
+
+  // ---- Freigabe-Link einlösen
+  if (url.searchParams.has('freigabe')) return redeem(request, url, { secret, store, now, log });
+
+  const access = await currentAccess(request, secret, now);
+
+  // ---- Verwaltung (Teil der App, nur mit Zugang)
+  if (url.pathname.startsWith('/_zugang/')) return api(request, url, access, { secret, store, now, log });
+
+  if (!access) {
+    return nav ? page('Dieses Gerät ist nicht freigegeben', 'Öffne den Freigabe-Link, den du vom Besitzer bekommen hast – dann ist dieses Gerät dauerhaft freigeschaltet.', { gate: true })
+      : new Response('Nicht freigegeben', { status: 403, headers: { 'cache-control': 'no-store', [GATE_HEADER]: 'gesperrt' } });
+  }
+
+  // Zuschauer dürfen nur die Zuschaueransicht öffnen
+  if (access.role === 'watch' && nav && !url.searchParams.has('watch')) {
+    return page('Nur Zuschauer-Zugang', 'Mit diesem Link kannst du nur das Spiel ansehen. Öffne den Zuschauer-Link, den du bekommen hast.');
+  }
+
+  // Gesperrt? (nur bei Seitenaufrufen nachsehen – spart Zeit bei den einzelnen Dateien)
+  if (nav && store) {
+    let rec = null;
+    try { rec = await store.get(`geraet/${access.id}`, { type: 'json' }); } catch (e) { log('Gerätespeicher nicht lesbar', e); }
+    if (rec?.revoked) {
+      return page('Freigabe widerrufen', 'Der Zugang dieses Geräts wurde vom Besitzer gesperrt. Für einen neuen Zugang brauchst du einen neuen Freigabe-Link.', { cookie: cookieHeader('', 0), gate: true });
+    }
+  }
+
+  const res = await next();
+  // Gleitende Verlängerung: bei Seitenaufrufen spätestens wöchentlich ein frisches Cookie
+  if (nav && access.role !== 'watch' && now - access.iat > REFRESH_AFTER_MS) {
+    const fresh = { ...access, iat: now, exp: now + DEVICE_DAYS * DAY };
+    const out = new Response(res.body, res);
+    out.headers.append('set-cookie', cookieHeader(await sign(fresh, secret), DEVICE_DAYS * 86400));
+    return out;
+  }
+  return res;
+}
+
+export async function currentAccess(request, secret, now = Date.now()) {
+  const raw = readCookie(request);
+  if (!raw) return null;
+  const a = await verify(raw, secret);
+  if (!a || a.t !== 'acc' || !ROLES[a.role] || !a.id) return null;
+  if (a.exp && a.exp < now) return null;
+  return a;
+}
+
+async function redeem(request, url, { secret, store, now, log }) {
+  const token = url.searchParams.get('freigabe') || '';
+  const inv = await verify(token, secret);
+  if (!inv || inv.t !== 'inv' || !ROLES[inv.role]) {
+    return page('Freigabe-Link ungültig', 'Dieser Link ist unvollständig oder wurde verändert. Bitte den ganzen Link noch einmal kopieren oder einen neuen anfordern.');
+  }
+  if (inv.exp && inv.exp < now) {
+    return page('Freigabe-Link abgelaufen', 'Dieser Freigabe-Link ist nicht mehr gültig. Bitte den Besitzer um einen neuen Link.');
+  }
+  url.searchParams.delete('freigabe');
+  const target = inv.next && inv.next !== '/' ? inv.next : `${url.pathname}${url.search}`;
+  const existing = await currentAccess(request, secret, now);
+  // Derselbe Link auf demselben Gerät noch einmal geöffnet → einfach weiter
+  if (existing && existing.inv === inv.id) return redirect(target);
+  if (inv.once) {
+    if (!store) return page('Freigabe gerade nicht möglich', 'Der Speicher für Freigaben ist nicht erreichbar. Bitte in einer Minute noch einmal versuchen.', { status: 503 });
+    let modified = false;
+    try {
+      ({ modified } = await store.setJSON(`einladung/${inv.id}`, { at: now, role: inv.role, name: inv.name }, { onlyIfNew: true }));
+    } catch (e) {
+      log('Einladung nicht speicherbar', e);
+      return page('Freigabe gerade nicht möglich', 'Der Speicher für Freigaben ist nicht erreichbar. Bitte in einer Minute noch einmal versuchen.', { status: 503 });
+    }
+    if (!modified) {
+      return page('Freigabe-Link schon benutzt', 'Dieser Link wurde bereits auf einem anderen Gerät eingelöst und gilt nur einmal. Bitte den Besitzer um einen neuen Link.');
+    }
+  }
+  const acc = accessFor(inv, now);
+  if (store) {
+    try { await store.setJSON(`geraet/${acc.id}`, { name: acc.name, role: acc.role, inv: inv.id, created: now, ua: (request.headers.get('user-agent') || '').slice(0, 160) }); } catch (e) { log('Gerät nicht speicherbar', e); }
+  }
+  const maxAge = (acc.exp - now) / 1000;
+  return redirect(target, cookieHeader(await sign(acc, secret), maxAge));
+}
+
+function redirect(location, cookie) {
+  const res = new Response(null, { status: 303, headers: { location, 'cache-control': 'no-store' } });
+  if (cookie) res.headers.append('set-cookie', cookie);
+  return res;
+}
+
+async function readBody(request) {
+  try { return await request.json(); } catch { return {}; }
+}
+
+async function api(request, url, access, { secret, store, now, log }) {
+  const route = url.pathname.slice('/_zugang/'.length);
+  if (!access) return json({ ok: false, error: 'Nicht freigegeben' }, 403);
+  const me = { id: access.id, role: access.role, roleText: ROLES[access.role], name: access.name, exp: access.exp };
+  if (route === 'ich' && request.method === 'GET') return json({ ok: true, aktiv: true, ...me });
+  if (route === 'abmelden' && request.method === 'POST') {
+    if (store) { try { await store.delete(`geraet/${access.id}`); } catch (e) { log(e); } }
+    return json({ ok: true }, 200, cookieHeader('', 0));
+  }
+  if (access.role !== 'admin') return json({ ok: false, error: 'Nur für den Verwalter' }, 403);
+  // Schutz gegen fremde Seiten, die Anfragen im Namen des Verwalters schicken
+  if (request.method === 'POST') {
+    const origin = request.headers.get('origin');
+    if (origin && origin !== url.origin) return json({ ok: false, error: 'Fremde Herkunft' }, 403);
+    if (!(request.headers.get('content-type') || '').includes('application/json')) return json({ ok: false, error: 'Falsches Format' }, 415);
+  }
+  if (route === 'link' && request.method === 'POST') {
+    const b = await readBody(request);
+    const role = ROLES[b.role] ? b.role : 'device';
+    const { token, invite } = await makeInvite({ role, name: b.name, days: b.days, next: b.next, now }, secret);
+    return json({ ok: true, url: `${url.origin}/?freigabe=${token}`, invite: { role: invite.role, name: invite.name, exp: invite.exp, once: invite.once } });
+  }
+  if (route === 'geraete' && request.method === 'GET') {
+    if (!store) return json({ ok: false, error: 'Speicher nicht verfügbar' }, 503);
+    const { blobs } = await store.list({ prefix: 'geraet/' });
+    const list = [];
+    for (const b of blobs.slice(0, 200)) {
+      const rec = await store.get(b.key, { type: 'json' });
+      if (rec) list.push({ id: b.key.slice('geraet/'.length), ...rec, ich: b.key === `geraet/${access.id}` });
+    }
+    list.sort((a, b) => (b.created || 0) - (a.created || 0));
+    return json({ ok: true, geraete: list });
+  }
+  if (route === 'sperren' && request.method === 'POST') {
+    const b = await readBody(request);
+    const id = String(b.id || '');
+    if (!/^[A-Za-z0-9_-]{6,40}$/.test(id)) return json({ ok: false, error: 'Ungültige Kennung' }, 400);
+    if (id === access.id) return json({ ok: false, error: 'Das eigene Gerät kann nicht gesperrt werden' }, 400);
+    if (!store) return json({ ok: false, error: 'Speicher nicht verfügbar' }, 503);
+    const rec = await store.get(`geraet/${id}`, { type: 'json' });
+    if (!rec) return json({ ok: false, error: 'Gerät nicht gefunden' }, 404);
+    await store.setJSON(`geraet/${id}`, { ...rec, revoked: now });
+    return json({ ok: true });
+  }
+  return json({ ok: false, error: 'Unbekannt' }, 404);
+}

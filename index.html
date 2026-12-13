@@ -180,6 +180,10 @@
               <strong>Zusatzkamera koppeln</strong>
               <p class="muted small">Auf dem iPhone DartKamm öffnen → „Zusatzkamera“ → Code eingeben, oder QR-Code mit der iPhone-Kamera scannen.</p>
               <div class="code" id="pair-code">…</div>
+              <div id="pair-freigabe" hidden>
+                <button class="btn small ghost" id="btn-pair-freigabe">iPhone noch nicht freigegeben? Freigabe-QR zeigen</button>
+                <p class="muted small" id="pair-freigabe-info" hidden>Der QR-Code enthält jetzt eine einmalige Freigabe (7 Tage gültig): Nach dem Scannen ist das iPhone freigegeben und koppelt sich gleich.</p>
+              </div>
             </div>
             <div class="qr" id="pair-qr"></div>
           </div>
@@ -236,6 +240,7 @@
               <div class="row"><input id="watch-url" readonly aria-label="Zuschauer-Link"><button class="btn small" id="btn-watch-copy">Kopieren</button></div>
               <div class="qr" id="watch-qr"></div>
               <p class="small" id="watch-viewers">Noch kein Zuschauer</p>
+              <p class="small muted" id="watch-zugang" hidden></p>
             </div>
           </div>
         </div>
@@ -540,6 +545,7 @@
       <div class="row wrap">
         <button type="button" class="btn small" data-backup="save">💾 Sicherung speichern</button>
         <button type="button" class="btn small" data-backup="load">📂 Sicherung laden</button>
+        <button type="button" class="btn small" id="btn-zugang">🔒 Zugang &amp; Freigaben</button>
       </div>
       <details>
         <summary>Eigener Verbindungsserver (optional)</summary>
@@ -556,6 +562,12 @@
         <button class="btn primary" value="ok">Speichern</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="dlg-zugang" class="dlg wide">
+    <h3>🔒 Zugang &amp; Freigaben</h3>
+    <div id="zg-body"></div>
+    <div class="row end"><button type="button" class="btn ghost" id="zg-close">Schließen</button></div>
   </dialog>
 
   <div id="toast" class="toast"></div>

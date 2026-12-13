@@ -158,6 +158,13 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
 *Teilen → Zum Home-Bildschirm*. Neu veröffentlichen: `npm run build:web` erstellt den Ordner `dist/`,
 `netlify.toml` enthält die Hosting-Einstellungen.
 
+**Privat:** Die Live-Version ist nur für freigegebene Geräte erreichbar. Wer nur die Adresse kennt, sieht eine Sperrseite.
+- Geräte freigeben: *Einstellungen → 🔒 Zugang & Freigaben → Freigabe-Link erstellen*. Der Link wird an das Gerät geschickt.
+- Geräte-Links gelten einmal. Zuschauer-Links gelten 24 Stunden. Geräte lassen sich dort auch wieder sperren.
+- Technik: Netlify Edge Function `netlify/edge-functions/zugang.js` mit der Logik in `netlify/zugang/core.js`.
+  Sie braucht die geheime Umgebungsvariable `DARTKAMM_ZUGANG_SECRET`.
+- Anleitung und Grenzen: [docs/ZUGANG.md](docs/ZUGANG.md). Lokale Versionen (`npm start`) und Kopien bei anderen Anbietern haben keinen Zugangsschutz.
+
 Safari gibt die Kamera nur auf `https://`-Seiten frei. Möglichkeiten:
 
 **A) GitHub Pages (empfohlen, kostenlos)**

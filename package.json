@@ -9,5 +9,8 @@
     "start": "npx --yes http-server -p 8080 -c-1 .",
     "build:web": "node scripts/build-web.mjs"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@netlify/blobs": "^11.1.13"
+  }
 }
