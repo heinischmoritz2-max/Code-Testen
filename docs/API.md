@@ -114,6 +114,9 @@ oder eigene Online-Plattformen anbinden.
 * **121 Checkout** (`config.mode = "c121"`): wie X01 – `score` = Punkte der Aufnahme, `remaining` = Rest
   bis zum aktuellen Ziel, `checkout: true` bei geschafftem Versuch. Ein Checkout beendet nur den Versuch:
   kein `leg_completed`, `match_completed` erst nach dem letzten Versuch.
+* **Checkout-Trainer** (`config.mode = "cotrain"`): wie 121 Checkout, aber jedes Ziel ist ein zufälliges Finish
+  (`config.ctRange` = `all`/`low`/`mid`/`high`, `ctRounds` Finishes, `ctVisits` Aufnahmen je Finish). Die Folge
+  ergibt sich aus der Spiel-ID und ist für alle Spieler gleich.
 * Bei Online-Spielen kommen auch die Darts des Gegners (mit dessen `player`).
 
 ### `score_updated`

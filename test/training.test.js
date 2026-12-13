@@ -245,3 +245,80 @@ test('Online-Lobby: 121 trifft nur Spieler mit gleich vielen Aufnahmen je Versuc
   assert.notEqual(trainingLobbyKey({ ...base, coVisits: 2 }), trainingLobbyKey({ ...base, coVisits: 3 }));
   assert.equal(trainingLobbyKey({ ...base, coVisits: 3 }), trainingLobbyKey({ ...base }));
 });
+
+// ---------------------------------------------------------------- Checkout-Trainer
+import { CheckoutTrainerGame, checkoutPool, CT_RANGES } from '../js/training.js';
+import { checkoutRoute } from '../js/game.js';
+
+test('Checkout-Trainer: Zufallsfolge fest je Spiel, für alle Spieler gleich, nur machbare Finishes', () => {
+  const g = createGame({ mode: 'cotrain', players: ['A', 'B'], id: 'spiel-42' });
+  assert.ok(g instanceof CheckoutTrainerGame);
+  assert.equal(g.config.outMode, 'double');
+  const seq = [...Array(20)].map((_, k) => g.targetFor(k));
+  // gleiche ID → gleiche Folge (Replay, Neuladen, Online-Gegner)
+  const g2 = createGame({ mode: 'cotrain', players: ['X'], id: 'spiel-42' });
+  assert.deepEqual([...Array(20)].map((_, k) => g2.targetFor(k)), seq);
+  // andere ID → andere Folge
+  const g3 = createGame({ mode: 'cotrain', players: ['X'], id: 'spiel-43' });
+  assert.notDeepEqual([...Array(20)].map((_, k) => g3.targetFor(k)), seq);
+  for (let k = 1; k < seq.length; k++) assert.notEqual(seq[k], seq[k - 1], 'nie zweimal hintereinander dasselbe Finish');
+  for (const n of seq) assert.ok(checkoutRoute(n, 3, 'double'), `${n} ist mit 3 Darts machbar`);
+  // Bogey-Zahlen und Bereichsgrenzen
+  for (const r of Object.keys(CT_RANGES)) {
+    const pool = checkoutPool(r);
+    for (const bogey of [159, 162, 163, 165, 166, 168, 169]) assert.ok(!pool.includes(bogey));
+    assert.ok(pool.every((n) => n >= CT_RANGES[r][0] && n <= CT_RANGES[r][1]));
+  }
+  assert.deepEqual(checkoutPool('low'), [...Array(39)].map((_, i) => i + 2));
+  // beide Spieler beginnen mit demselben Finish
+  assert.equal(g.state.players[0].target, seq[0]);
+  assert.equal(g.state.players[1].target, seq[0]);
+});
+
+test('Checkout-Trainer: geschafft/verfehlt, Darts je Checkout, Auswertung je Bereich, Ende und Sieger', () => {
+  // Folge suchen, die mit einem leichten Finish beginnt (Test bleibt unabhängig vom Zufall)
+  let id = 0, g;
+  do { g = createGame({ mode: 'cotrain', ctRange: 'low', ctRounds: 3, players: ['A', 'B'], id: `t${id++}` }); } while (g.targetFor(0) % 2);
+  const t0 = g.targetFor(0), t1 = g.targetFor(1), t2 = g.targetFor(2);
+  // A checkt den ersten mit einem Dart aus, B verfehlt
+  d(g, `D${t0 / 2}`);
+  assert.equal(g.state.turn.checkout, true);
+  assert.equal(g.canThrow(), false);
+  g.next();
+  assert.equal(g.state.players[0].target, t1, 'nächstes Finish aus der Folge');
+  visit(g, 'S1', 'S1', 'S1'); // B: Rest t0-3 (oder Bust) → Versuch vorbei (1 Aufnahme)
+  assert.equal(g.state.players[1].attempts.length, 1);
+  assert.equal(g.state.players[1].attempts[0].ok, false);
+  assert.equal(g.state.players[1].target, t1, 'B bekommt dasselbe nächste Finish');
+  // restliche Versuche verfehlen
+  for (let k = 0; k < 4; k++) visit(g, 'Miss');
+  assert.equal(g.state.finished, true);
+  assert.equal(g.state.winner, 0);
+  const st = g.playerStats(0);
+  assert.equal(st.successes, 1); assert.equal(st.attempts, 3);
+  assert.equal(st.successRate, 33.3); assert.equal(st.result, 33.3);
+  assert.equal(st.dartsPerCheckout, 1);
+  assert.equal(st.highest, t0);
+  assert.equal(st.b2, '1/3');
+  assert.equal(st.b41, null);
+  assert.deepEqual(g.state.players[0].attempts.map((a) => a.target), [t0, t1, t2]);
+  // Replay/JSON identisch
+  const r = gameFromJSON(JSON.parse(JSON.stringify(g.toJSON())));
+  assert.deepEqual(r.playerStats(0), st);
+});
+
+test('Checkout-Trainer: mehrere Aufnahmen je Finish, Summen-Eingabe aus, Lobby-Schlüssel, Beschreibung', () => {
+  const g = createGame({ mode: 'cotrain', ctVisits: 2, ctRounds: 1, players: ['A'], id: 'v2' });
+  assert.equal(g.dartsLeft(), 6);
+  visit(g, 'Miss', 'Miss', 'Miss');
+  assert.equal(g.state.finished, false);
+  assert.equal(g.dartsLeft(), 3);
+  assert.equal(g.total(60), false);
+  visit(g, 'Miss');
+  assert.equal(g.state.finished, true);
+  assert.equal(g.state.players[0].attempts[0].darts, 6);
+  assert.notEqual(trainingLobbyKey({ mode: 'cotrain', ctRange: 'low' }), trainingLobbyKey({ mode: 'cotrain', ctRange: 'high' }));
+  assert.equal(trainingLobbyKey({ mode: 'cotrain' }), 'ct-all-20-1');
+  assert.match(describeTraining({ mode: 'cotrain', ctRange: 'mid', ctRounds: 30 }), /Checkout-Trainer \(41–100, 30 Finishes\)/);
+  assert.ok(isTrainingMode('cotrain'));
+});

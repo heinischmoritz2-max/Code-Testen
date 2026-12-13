@@ -36,6 +36,11 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
     * **121 Checkout:** ein Ziel (Start 61–170, Standard 121) mit 9 Darts auschecken, Double Out, Überwerfen wie
       bei X01. Geschafft → Ziel +1 (höchstens 170); nicht geschafft → gleiches Ziel oder zurück aufs Startziel
       (wählbar). Anzahl Versuche und Darts je Versuch (6/9/12) wählbar. Checkout-Weg wird angezeigt.
+    * **Checkout-Trainer:** zufällige Restwerte (Bereich 2–170, 2–40, 41–100 oder 101–170) mit Double Out
+      auschecken, 3/6/9 Darts je Finish, 10–50 Finishes. Nur Werte, die mit 3 Darts gehen (also nicht 159, 162,
+      163, 165, 166, 168, 169). Alle Spieler bekommen dieselben Finishes in derselben Reihenfolge (aus der
+      Spiel-ID abgeleitet, also auch online gleich). Ergebnis: Erfolgsquote in %, dazu Ø Darts je Checkout und
+      Quote je Bereich (2–40, 41–80, 81–120, 121–170).
     * **Bob's 27:** Doppel-Training. Start mit 27 Punkten, Runde für Runde D1 … D20 (und Bull). Jeder Treffer
       bringt den Wert des Doppels, ohne Treffer wird er abgezogen; unter 0 ist man raus (abschaltbar).
     * **Shanghai:** Runde 1 zählt nur die 1, Runde 2 nur die 2 … (1–7 oder 1–20). Single, Double und Triple
@@ -46,6 +51,10 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
     Das Ziel leuchtet auf der Scheibe (bei „beliebiges Doppel/Triple“ der ganze Ring), jeder Dart zeigt
     „✓ +Punkte“ oder „kein Treffer“. Bot, Ausbullen, Kamera, Korrekturzeit, Rückgängig, nicht erkannte Darts und
     Online-Spiel funktionieren wie bei X01. Spielerprofile zählen je Modus Spiele, Siege und Bestwert.
+  * **Entwicklung über die Zeit** (Spieler → Spieler anklicken): Liniendiagramm je Kennzahl (X01-Average,
+    First 9, Checkout-%, ATC-Trefferquote, Cricket-MPR, Checkout-Trainer-Quote, Trainingsergebnisse) mit
+    Punkt je Spiel und gleitendem Schnitt über 5 Spiele, Vergleich der ersten mit den letzten 10 Spielen und
+    Tabelle zum Aufklappen. Der Spielverlauf speichert dafür bis zu 1000 Spiele.
 * **Ausbullen – wer beginnt?** Jeder wirft einen Dart auf die Mitte; die Kamera misst den Abstand zur
   Mitte in mm, der Nähere beginnt. Ohne Kamera: Stelle auf der Scheibe antippen (±3 mm).
   Gleiches Bull-Feld (beide 25 oder beide 50) oder ein Unterschied kleiner als die Messunsicherheit
@@ -429,7 +438,7 @@ absichtlich um ≈ 9 mm falsch kalibrierte Kamera bei jedem Dart überstimmt). A
 | Automatische Scheibenerkennung (ohne 4 Punkte setzen) | teilweise – 4 Punkte grob von Hand, dann automatischer Feinabgleich an den Ringen |
 | 4K im Safari auf dem iPhone | angefordert; ob das Gerät im Browser 4K liefert, zeigt die Kameraliste – am Gerät nicht geprüft |
 | Belichtung sperren in Safari/iOS | Knopf vorhanden; ob iOS es erlaubt, ist nicht verifiziert |
-| Sets; Killer und weitere Partyspiele | nicht umgesetzt (umgesetzt: X01, Around the Clock, Cricket, 121, Bob's 27, Shanghai, Halve-It, Highscore) |
+| Sets; Killer und weitere Partyspiele | nicht umgesetzt (umgesetzt: X01, Around the Clock, Cricket, 121, Checkout-Trainer, Bob's 27, Shanghai, Halve-It, Highscore) |
 | Heatmap bei Eingabe über das Tastenfeld | nicht möglich – ohne Position (nur Kamera oder Antippen liefern Positionen) |
 | Automatische Sicherung (z. B. in die Cloud) | nicht umgesetzt – Sicherung ist eine Datei, die man selbst speichert |
 | Checkout-% bei Eingabe als Summe | nur grob (1 Dart aufs Finish je Checkout); genau nur bei Eingabe einzelner Darts |
@@ -468,7 +477,8 @@ Aufbau:
 | `js/average.js` | Schnitt-Rechner (Live-Schnitt, Rechenhilfen) |
 | `js/atc.js` | Spielmodus Around the Clock, Auswahl des Spielmodus |
 | `js/cricket.js` | Spielmodus Cricket (Standard, Cut-Throat) |
-| `js/training.js` | 121 Checkout, Bob's 27, Shanghai, Halve-It, Highscore |
+| `js/training.js` | 121 Checkout, Checkout-Trainer, Bob's 27, Shanghai, Halve-It, Highscore |
+| `js/progress.js` | Entwicklung über die Zeit: Kennzahlen je Spiel aus dem Verlauf, gleitender Schnitt, Diagramm (SVG) |
 | `js/heatmap.js` | Treffer-Heatmap: Dichtekarte, Streuung um T20/Bull |
 | `js/backup.js` | Datensicherung: Export, Prüfung, Zusammenführen/Ersetzen |
 | `js/net.js` | Gerätekopplung und Online-Spiele (WebRTC) |

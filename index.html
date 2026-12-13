@@ -398,6 +398,7 @@
           <option value="cricket">Cricket</option>
           <optgroup label="Training &amp; Party">
             <option value="c121">121 Checkout</option>
+            <option value="cotrain">Checkout-Trainer (zufällige Finishes)</option>
             <option value="bobs27">Bob's 27 (Doppel-Training)</option>
             <option value="shanghai">Shanghai</option>
             <option value="halveit">Halve-It</option>
@@ -417,6 +418,18 @@
           <select name="coFail"><option value="stay">gleiches Ziel nochmal</option><option value="reset">zurück aufs Startziel</option></select>
         </label>
         <p class="muted small" style="grid-column: 1 / -1">Das Ziel mit Double Out auschecken (wie X01, Überwerfen setzt die Aufnahme zurück). Geschafft → Ziel +1 (höchstens 170). Gewinner: meiste geschaffte Versuche, dann höchstes Ziel.</p>
+      </div>
+      <div class="grid2" id="ng-cotrain" hidden>
+        <label class="field">Bereich
+          <select name="ctRange"><option value="all">2–170 (alles)</option><option value="low">2–40 (Doppel)</option><option value="mid">41–100</option><option value="high">101–170</option></select>
+        </label>
+        <label class="field">Finishes
+          <select name="ctRounds"><option>10</option><option selected>20</option><option>30</option><option>50</option></select>
+        </label>
+        <label class="field">Darts je Finish
+          <select name="ctVisits"><option value="1" selected>3 Darts</option><option value="2">6 Darts</option><option value="3">9 Darts</option></select>
+        </label>
+        <p class="muted small" style="grid-column: 1 / -1">Zufällige Restwerte mit Double Out auschecken – alle Spieler bekommen dieselben Finishes. Der Weg wird als Tipp angezeigt. Ergebnis: Quote der geschafften Finishes; die Entwicklung siehst du unter Spieler → Verlauf.</p>
       </div>
       <div class="grid2" id="ng-bobs27" hidden>
         <label class="check"><input type="checkbox" name="bobsBull" checked> Bull zum Abschluss (±50)</label>

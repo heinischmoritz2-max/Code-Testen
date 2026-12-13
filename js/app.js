@@ -24,6 +24,7 @@ import { BOT_LEVELS, botLevel, botName, botDart, bullThrow } from './bot.js';
 import { BullOff } from './bulloff.js';
 import { PlayerStore } from './players.js';
 import { liveAverages, threeDartAvg, dartsNeeded, fmtAvg, speakAvg } from './average.js';
+import { availableMetrics, seriesFor, compareFirstLast, movingAverage, fmtMetric, renderProgressChart } from './progress.js';
 import { assessView } from './setupcheck.js';
 import { makeMapping, lensText } from './lens.js';
 import { placementFor, placementSvg } from './placement.js';
@@ -963,7 +964,7 @@ const master = {
     else if (sum.legOver) msg += `🎯 Leg an ${escapeHtml(sum.players[sum.current].name)} – „Weiter“ für das nächste Leg`;
     else if (ui >= 0) msg += `Dart ${ui + 1} nicht erkannt – bitte eintragen, sonst geht es nicht weiter`;
     else if (sum.turn.bust) msg += '💥 Überworfen (Bust) – Darts ziehen';
-    else if (sum.turn.checkout && sum.mode === 'c121') msg += `✅ ${escapeHtml(sum.players[sum.turn.player].name)} hat ${escapeHtml(sum.target)} geschafft – Darts ziehen`;
+    else if (sum.turn.checkout && (sum.mode === 'c121' || sum.mode === 'cotrain')) msg += `✅ ${escapeHtml(sum.players[sum.turn.player].name)} hat ${escapeHtml(sum.target)} geschafft – Darts ziehen`;
     else if (sum.turn.complete) msg += 'Darts ziehen …';
     else if (this.mode === 'online' && sum.current !== this.myIndex) msg += `${escapeHtml(sum.players[sum.current]?.name || 'Gegner')} ist am Wurf`;
     else if (this.isBotTurn()) msg += `🤖 ${escapeHtml(sum.players[sum.current].name)} wirft …`;
@@ -2356,6 +2357,9 @@ const master = {
     f.coRounds.value = g.coRounds || 10;
     f.coVisits.value = String(g.coVisits || 3);
     f.coFail.value = g.coFail === 'reset' ? 'reset' : 'stay';
+    f.ctRange.value = ['all', 'low', 'mid', 'high'].includes(g.ctRange) ? g.ctRange : 'all';
+    f.ctRounds.value = String([10, 20, 30, 50].includes(Number(g.ctRounds)) ? Number(g.ctRounds) : 20);
+    f.ctVisits.value = String([1, 2, 3].includes(Number(g.ctVisits)) ? Number(g.ctVisits) : 1);
     f.bobsBull.checked = g.bobsBull !== false;
     f.bobsMinus.checked = !!g.bobsMinus;
     f.shRounds.value = String(Number(g.shRounds) === 20 ? 20 : 7);
@@ -2406,6 +2410,9 @@ const master = {
         coRounds: Math.min(50, Math.max(1, Number(f.coRounds.value) || 10)),
         coVisits: Math.min(5, Math.max(1, Number(f.coVisits.value) || 3)),
         coFail: f.coFail.value === 'reset' ? 'reset' : 'stay',
+        ctRange: ['all', 'low', 'mid', 'high'].includes(f.ctRange.value) ? f.ctRange.value : 'all',
+        ctRounds: Math.min(100, Math.max(1, Number(f.ctRounds.value) || 20)),
+        ctVisits: Math.min(3, Math.max(1, Number(f.ctVisits.value) || 1)),
         bobsBull: f.bobsBull.checked, bobsMinus: f.bobsMinus.checked,
         shRounds: Number(f.shRounds.value) === 20 ? 20 : 7, shWin: f.shWin.checked,
         hsRounds: Math.min(30, Math.max(1, Number(f.hsRounds.value) || 10)),
@@ -2492,6 +2499,59 @@ const master = {
     $('#dlg-players').showModal();
   },
 
+  historyModeName(h) {
+    return (isTrainingMode(h.mode) ? describeTraining(h) : h.mode === 'cricket'
+      ? `Cricket${h.cricketVariant === 'cutthroat' ? ' (Cut-Throat)' : ''}`
+      : h.mode === 'atc'
+      ? `Around the Clock${h.atcHit === 'double' ? ' (Doubles)' : h.atcHit === 'triple' ? ' (Triples)' : ''}${h.atcBull ? ' + Bull' : ''}`
+      : `${h.startScore} ${h.outMode === 'double' ? 'DO' : h.outMode === 'master' ? 'MO' : 'SO'}`) + (h.legsToWin > 1 ? ` · First to ${h.legsToWin}` : '');
+  },
+
+  /** „Entwicklung über die Zeit“ im Spieler-Detail (neu zeichnen bei Kennzahl-/Zeitraumwechsel). */
+  renderProgress(id) {
+    const box = $('#pg-box');
+    if (!box) return;
+    const avail = availableMetrics(this.playerStore.history, id);
+    if (!avail.length) {
+      box.innerHTML = '<p class="pg-empty">Noch keine abgeschlossenen Spiele mit diesem Spielerprofil – nach dem ersten Spiel erscheint hier der Verlauf.</p>';
+      return;
+    }
+    const pick = avail.find((a) => a.metric.id === this.pgMetric) || avail[0];
+    this.pgMetric = pick.metric.id;
+    const range = ['all', '50', '20'].includes(this.pgRange) ? this.pgRange : 'all';
+    const all = seriesFor(this.playerStore.history, id, pick.metric.id);
+    const pts = range === 'all' ? all : all.slice(-Number(range));
+    const vals = pts.map((p) => p.value);
+    const cmp = compareFirstLast(vals, 10);
+    const m = pick.metric;
+    const sign = (d) => (d > 0 ? '▲ +' : d < 0 ? '▼ −' : '± ');
+    box.innerHTML = `<div class="pg-filters">
+        <label class="field">Kennzahl
+          <select id="pg-metric">${avail.map((a) => `<option value="${a.metric.id}"${a.metric.id === m.id ? ' selected' : ''}>${escapeHtml(a.metric.label)} (${a.count})</option>`).join('')}</select>
+        </label>
+        <label class="field">Zeitraum
+          <select id="pg-range"><option value="all">alle Spiele</option><option value="50">letzte 50</option><option value="20">letzte 20</option></select>
+        </label>
+      </div>
+      <div class="pg-tiles">
+        ${cmp ? `<div class="pg-tile"><small>Erste ${cmp.n} Spiele</small><b>${fmtMetric(cmp.first, m)}</b></div>
+        <div class="pg-tile"><small>Letzte ${cmp.n} Spiele</small><b>${fmtMetric(cmp.last, m)}</b></div>
+        <div class="pg-tile"><small>Veränderung</small><b>${sign(cmp.delta)}${fmtMetric(Math.abs(cmp.delta), m)}</b></div>` : ''}
+        <div class="pg-tile"><small>Bestwert</small><b>${fmtMetric(Math.max(...vals), m)}</b></div>
+      </div>
+      <div class="pg-legend"><span><span class="pg-key dot"></span>einzelnes Spiel</span>${pts.length > 1 ? '<span><span class="pg-key line"></span>Schnitt der letzten 5 Spiele</span>' : ''}</div>
+      <div id="pg-chart"></div>
+      <details><summary>Als Tabelle</summary>
+        <div class="table-wrap"><table class="measure"><tr><th>Datum</th><th>Modus</th><th>Wert</th><th>Schnitt (5)</th></tr>
+        ${((avg) => pts.map((p, i) => ({ p, a: avg[i] })).reverse().slice(0, 200).map(({ p, a }) => `<tr><td>${new Date(p.t).toLocaleDateString('de-DE')}</td><td>${escapeHtml(this.historyModeName(p.entry))}</td><td>${fmtMetric(p.value, m)}</td><td>${fmtMetric(a, m)}</td></tr>`).join(''))(movingAverage(vals, 5))}
+        </table></div>${pts.length > 200 ? '<p class="muted small">Die neuesten 200 Spiele sind aufgeführt.</p>' : ''}
+      </details>`;
+    $('#pg-range').value = range;
+    $('#pg-metric').onchange = (e) => { this.pgMetric = e.target.value; this.renderProgress(id); };
+    $('#pg-range').onchange = (e) => { this.pgRange = e.target.value; this.renderProgress(id); };
+    renderProgressChart($('#pg-chart'), pts, m, (h) => this.historyModeName(h));
+  },
+
   renderPlayers() {
     const list = this.playerStore.list();
     $('#pl-table').innerHTML = '<tr><th>Spieler</th><th>Spiele</th><th>Siege</th><th>Average</th><th>First 9</th><th>180er</th><th>Höchstes Checkout</th><th>Checkout-%</th><th></th></tr>'
@@ -2500,14 +2560,10 @@ const master = {
         return `<tr><td><a href="#" data-pl="show" data-id="${escapeHtml(p.id)}">${escapeHtml(p.name)}</a></td><td>${s.matches}</td><td>${s.wins}</td><td>${s.darts ? fmtAvg(s.average) : '–'}${s.atcMatches ? `<br><small class="muted">ATC ${fmtAvg(s.atcHitRate)} %</small>` : ''}</td><td>${s.first9Darts ? fmtAvg(s.first9) : '–'}</td><td>${s.s180}</td><td>${s.highestCheckout || '–'}</td><td>${s.checkoutPct != null ? fmtAvg(s.checkoutPct) + ' %' : '–'}</td>
           <td><button type="button" class="btn small ghost" data-pl="rename" data-id="${escapeHtml(p.id)}">Umbenennen</button> <button type="button" class="btn small ghost" data-pl="delete" data-id="${escapeHtml(p.id)}">Löschen</button></td></tr>`;
       }).join('') || '<tr><td colspan="9" class="muted">Noch keine Spieler angelegt.</td></tr>');
-    const modeName = (h) => (isTrainingMode(h.mode) ? describeTraining(h) : h.mode === 'cricket'
-      ? `Cricket${h.cricketVariant === 'cutthroat' ? ' (Cut-Throat)' : ''}`
-      : h.mode === 'atc'
-      ? `Around the Clock${h.atcHit === 'double' ? ' (Doubles)' : h.atcHit === 'triple' ? ' (Triples)' : ''}${h.atcBull ? ' + Bull' : ''}`
-      : `${h.startScore} ${h.outMode === 'double' ? 'DO' : h.outMode === 'master' ? 'MO' : 'SO'}`) + (h.legsToWin > 1 ? ` · First to ${h.legsToWin}` : '');
+    const modeName = (h) => this.historyModeName(h);
     $('#pl-history').innerHTML = '<tr><th>Datum</th><th>Modus</th><th>Spieler (Average bzw. Trefferquote, Legs)</th><th>Sieger</th></tr>'
       + (this.playerStore.history.slice(0, 30).map((h) => `<tr><td>${new Date(h.date).toLocaleDateString('de-DE')} ${new Date(h.date).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</td><td>${modeName(h)}</td>
-        <td>${h.players.map((p) => `${escapeHtml(p.name)} (${isTrainingMode(h.mode) ? (h.mode === 'c121' ? `${p.successes ?? 0}× geschafft, bis ${p.result || '–'}` : `${p.result ?? '–'} Pkt.`) : h.mode === 'cricket' ? `${p.mpr != null ? p.mpr.toFixed(2) : '–'} MPR` : h.mode === 'atc' ? `${fmtAvg(p.hitRate)} %` : fmtAvg(p.average)}, ${p.legs})`).join(' · ')}</td><td>${escapeHtml(h.players[h.winner]?.name || '–')}</td></tr>`).join('')
+        <td>${h.players.map((p) => `${escapeHtml(p.name)} (${isTrainingMode(h.mode) ? (h.mode === 'c121' ? `${p.successes ?? 0}× geschafft, bis ${p.result || '–'}` : h.mode === 'cotrain' ? `${p.result ?? '–'} % · ${p.successes ?? 0}/${p.attempts ?? '–'}` : `${p.result ?? '–'} Pkt.`) : h.mode === 'cricket' ? `${p.mpr != null ? p.mpr.toFixed(2) : '–'} MPR` : h.mode === 'atc' ? `${fmtAvg(p.hitRate)} %` : fmtAvg(p.average)}, ${p.legs})`).join(' · ')}</td><td>${escapeHtml(h.players[h.winner]?.name || '–')}</td></tr>`).join('')
         || '<tr><td colspan="4" class="muted">Noch keine abgeschlossenen Spiele.</td></tr>');
   },
 
@@ -2553,7 +2609,9 @@ const master = {
           <p class="small">Cricket: Spiele ${s.cricketMatches} · Siege ${s.cricketWins} · MPR ${s.cricketMpr != null ? s.cricketMpr.toFixed(2) : '–'}</p>
           ${s.trainingLine ? `<p class="small">${escapeHtml(s.trainingLine)}</p>` : ''}
           <p class="small">Treffer-Heatmap: ${s.throwCount} Darts mit Position <button type="button" class="btn small" data-pl="heat" data-id="${escapeHtml(id)}">🎯 Heatmap anzeigen</button></p>
-          <p class="small">Around the Clock: Spiele ${s.atcMatches} · Siege ${s.atcWins} · Trefferquote ${s.atcHitRate != null ? fmtAvg(s.atcHitRate) + ' %' : '–'} · bestes Leg ${s.atcBestLeg != null ? s.atcBestLeg + ' Darts' : '–'}</p>`;
+          <p class="small">Around the Clock: Spiele ${s.atcMatches} · Siege ${s.atcWins} · Trefferquote ${s.atcHitRate != null ? fmtAvg(s.atcHitRate) + ' %' : '–'} · bestes Leg ${s.atcBestLeg != null ? s.atcBestLeg + ' Darts' : '–'}</p>
+          <section class="pg"><h4>📈 Entwicklung über die Zeit</h4><div id="pg-box"></div></section>`;
+        this.renderProgress(id);
         return;
       }
       this.renderPlayers();

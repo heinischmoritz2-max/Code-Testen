@@ -1,6 +1,6 @@
 // Spielerprofile, Gesamtstatistik und Spielverlauf (lokal auf dem Gerät gespeichert).
 
-const MAX_HISTORY = 200;
+const MAX_HISTORY = 1000;
 const MAX_THROWS = 4000; // Wurfpositionen je Spieler (für die Heatmap)
 const EMPTY_STATS = {
   matches: 0, wins: 0, legsWon: 0, darts: 0, points: 0, s180: 0, s140: 0, s100: 0,
@@ -11,7 +11,7 @@ const EMPTY_STATS = {
 };
 
 /** Namen der Trainings-/Partymodi (gleich wie in training.js – hier ohne Import, damit Profile eigenständig bleiben). */
-const TRAINING_NAMES = { c121: '121 Checkout (höchstes Ziel)', bobs27: "Bob's 27", shanghai: 'Shanghai', halveit: 'Halve-It', highscore: 'Highscore' };
+const TRAINING_NAMES = { c121: '121 Checkout (höchstes Ziel)', bobs27: "Bob's 27", shanghai: 'Shanghai', halveit: 'Halve-It', highscore: 'Highscore', cotrain: 'Checkout-Trainer (beste Quote %)' };
 
 const newId = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
 
@@ -79,6 +79,9 @@ export class PlayerStore {
       atcHit: game.config.atcHit, atcBull: !!game.config.atcBull, atcJump: !!game.config.atcJump,
       cricketVariant: game.config.cricketVariant,
       coStart: game.config.coStart, bobsBull: game.config.bobsBull, shRounds: game.config.shRounds, hsRounds: game.config.hsRounds,
+      ctRange: game.config.mode === 'cotrain' ? game.config.ctRange : undefined,
+      ctRounds: game.config.mode === 'cotrain' ? game.config.ctRounds : undefined,
+      ctVisits: game.config.mode === 'cotrain' ? game.config.ctVisits : undefined,
       startScore: game.config.startScore,
       outMode: game.config.outMode,
       legsToWin: game.config.legsToWin,
@@ -92,6 +95,7 @@ export class PlayerStore {
           highestCheckout: st.highestCheckout, checkoutPct: st.checkoutPct,
           hitRate: st.hitRate ?? null, bestLeg: st.bestLeg ?? null, mpr: st.mpr ?? null,
           result: st.result ?? null, successes: st.successes ?? null,
+          attempts: Number.isFinite(st.attempts) ? st.attempts : null, dartsPerCheckout: st.dartsPerCheckout ?? null,
         };
       }),
     };

@@ -51,8 +51,8 @@ function cleanStats(st) {
   return out;
 }
 
-const HISTORY_NUM = ['startScore', 'legsToWin', 'winner', 'coStart', 'shRounds', 'hsRounds'];
-const HISTORY_PLAYER_NUM = ['legs', 'average', 'first9', 'darts', 's180', 'highestCheckout', 'checkoutPct', 'hitRate', 'bestLeg', 'mpr', 'result', 'successes', 'bot'];
+const HISTORY_NUM = ['startScore', 'legsToWin', 'winner', 'coStart', 'shRounds', 'hsRounds', 'ctRounds', 'ctVisits'];
+const HISTORY_PLAYER_NUM = ['legs', 'average', 'first9', 'darts', 's180', 'highestCheckout', 'checkoutPct', 'hitRate', 'bestLeg', 'mpr', 'result', 'successes', 'attempts', 'dartsPerCheckout', 'bot'];
 
 /** Spielverlauf-Eintrag auf die bekannten Felder mit passenden Typen bringen. */
 function cleanHistory(h) {
@@ -63,6 +63,7 @@ function cleanHistory(h) {
     atcHit: ['any', 'double', 'triple'].includes(h.atcHit) ? h.atcHit : undefined, atcBull: !!h.atcBull, atcJump: !!h.atcJump,
     cricketVariant: h.cricketVariant === 'cutthroat' ? 'cutthroat' : h.cricketVariant === undefined ? undefined : 'standard',
     bobsBull: typeof h.bobsBull === 'boolean' ? h.bobsBull : undefined,
+    ctRange: ['all', 'low', 'mid', 'high'].includes(h.ctRange) ? h.ctRange : undefined,
   };
   for (const k of HISTORY_NUM) out[k] = num(h[k]);
   out.players = (Array.isArray(h.players) ? h.players : []).filter(isObj).slice(0, 8).map((p) => {
@@ -170,7 +171,7 @@ function mergePlayers(cur = { players: [], history: [] }, inc = { players: [], h
   }
   const byId = new Map();
   for (const h of [...(cur.history || []), ...(inc.history || [])]) if (!byId.has(h.id)) byId.set(h.id, h);
-  const history = [...byId.values()].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 200);
+  const history = [...byId.values()].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 1000);
   return { players, history };
 }
 
