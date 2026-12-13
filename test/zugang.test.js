@@ -225,7 +225,9 @@ test('Verwaltung: ich, Link erstellen, Geräteliste, sperren, abmelden', async (
   const out = await handle(req('/_zugang/abmelden', { cookie: admin, nav: false, method: 'POST' }), { secret: SECRET, store, next: APP });
   assert.equal(out.status, 200);
   assert.match(out.headers.get('set-cookie'), /Max-Age=0/);
-  assert.equal(store.m.has(`geraet/${mine.id}`), false);
+  assert.ok(store.m.get(`geraet/${mine.id}`).revoked, 'abgemeldetes Gerät ist gesperrt');
+  // eine aufbewahrte Kopie des Cookies hilft danach nicht mehr
+  assert.equal((await handle(req('/', { cookie: admin }), { secret: SECRET, store, next: APP })).status, 403);
   // Ohne Zugang keine Verwaltung
   assert.equal((await handle(req('/_zugang/ich', { nav: false }), { secret: SECRET, store, next: APP })).status, 403);
 });

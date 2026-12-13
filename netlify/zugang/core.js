@@ -268,7 +268,13 @@ async function api(request, url, access, { secret, store, now, log }) {
   const me = { id: access.id, role: access.role, roleText: ROLES[access.role], name: access.name, exp: access.exp };
   if (route === 'ich' && request.method === 'GET') return json({ ok: true, aktiv: true, ...me });
   if (route === 'abmelden' && request.method === 'POST') {
-    if (store) { try { await store.delete(`geraet/${access.id}`); } catch (e) { log(e); } }
+    // Nicht löschen, sondern sperren: Eine Kopie des Cookies (z. B. aus einer Sicherung) gilt danach auch nicht mehr
+    if (store) {
+      try {
+        const rec = await store.get(`geraet/${access.id}`, { type: 'json' });
+        await store.setJSON(`geraet/${access.id}`, { ...(rec || { name: access.name, role: access.role, inv: access.inv }), revoked: now, abgemeldet: true });
+      } catch (e) { log(e); }
+    }
     return json({ ok: true }, 200, cookieHeader('', 0));
   }
   if (access.role !== 'admin') return json({ ok: false, error: 'Nur für den Verwalter' }, 403);

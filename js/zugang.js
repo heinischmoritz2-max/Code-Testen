@@ -140,7 +140,7 @@ async function renderDevices(el, toast) {
   el.innerHTML = list.map((g) => `
     <div class="zg-dev${g.revoked ? ' revoked' : ''}">
       <div><b>${esc(g.name)}</b> <span class="chip">${esc(ROLE_TEXT[g.role] || g.role)}</span>${g.ich ? ' <span class="chip ok">dieses Gerät</span>' : ''}
-        <div class="muted small">seit ${fmtDate(g.created)}${g.revoked ? ` · gesperrt am ${fmtDate(g.revoked)}` : ''}${g.ua ? ` · ${esc(uaShort(g.ua))}` : ''}</div></div>
+        <div class="muted small">seit ${fmtDate(g.created)}${g.revoked ? ` · ${g.abgemeldet ? 'abgemeldet' : 'gesperrt'} am ${fmtDate(g.revoked)}` : ''}${g.ua ? ` · ${esc(uaShort(g.ua))}` : ''}</div></div>
       ${g.ich || g.revoked ? '' : `<button type="button" class="btn small danger" data-sperren="${esc(g.id)}">Sperren</button>`}
     </div>`).join('');
   el.querySelectorAll('[data-sperren]').forEach((b) => {
