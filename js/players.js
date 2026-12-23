@@ -117,7 +117,7 @@ export class PlayerStore {
         const st = game.playerStats(i);
         const part = participants[i] || {};
         return {
-          name: p.name, profileId: part.profileId || null, bot: part.bot || null,
+          name: p.name, profileId: part.profileId || null, bot: part.bot || null, external: part.external || undefined,
           legs: st.legs, sets: st.sets || null, average: st.average, first9: st.first9, darts: st.darts, s180: st.s180,
           highestCheckout: st.highestCheckout, checkoutPct: st.checkoutPct,
           hitRate: st.hitRate ?? null, bestLeg: st.bestLeg ?? null, mpr: st.mpr ?? null,

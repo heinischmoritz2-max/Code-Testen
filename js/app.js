@@ -14,7 +14,10 @@ import { LocalCamSet } from './localcams.js';
 import { calibrate } from './calibration.js';
 import { FusionCollector, setWireRule, WIRE_RULES } from './fusion.js';
 import { DeviceHub, CameraLink, OnlineMatch, WatchHub, WatchClient, MAX_VIEWERS, parseIceServers, randomCode } from './net.js';
-import { TARGETS, adapterFor } from './integrations.js';
+import { cleanIntegration, checkConnection } from './integration/config.js';
+import { IntegrationManager } from './integration/manager.js';
+import { mountIntegration } from './integration/ui.js';
+import { turnPayload, matchState, settledActions } from './integration/turn.js';
 import { VideoWall } from './videowall.js';
 import { estimateVideoDelay, connectionQuality, DelayedQueue, isFrozen } from './videosync.js';
 import { ExternalApi } from './api.js';
@@ -74,7 +77,7 @@ const DEFAULT_SETTINGS = {
   myName: '',
   peerHost: '', peerPort: '', peerPath: '', iceServers: '',
   wsUrl: '', webhookUrl: '', token: '', detectOnly: false,
-  target: 'internal', // Ziel für die Punkte (siehe js/integrations.js)
+  integration: null, // Ziele für die Punkte und Übertragung (js/integration/config.js)
   game: {
     startScore: 501, outMode: 'double', inMode: 'single', legsToWin: 1, players: ['Player 1', 'Player 2'],
     participants: [{ name: 'Player 1' }, { name: 'Player 2' }], starter: 'bull',
@@ -104,6 +107,7 @@ function cleanGame(g) {
   }
   if (!['double', 'master', 'single'].includes(out.outMode)) out.outMode = base.outMode;
   if (!['single', 'double'].includes(out.inMode)) out.inMode = base.inMode;
+  delete out.external; // ergibt sich beim Spielstart aus den Teilnehmern
   return out;
 }
 
@@ -114,6 +118,8 @@ const settings = { ...DEFAULT_SETTINGS, ...storedSettings };
 // Wer danach in den Einstellungen Deutsch wählt, behält Deutsch.
 if (storedSettings.speechLangV !== 2) { settings.speechLang = 'en'; settings.speechLangV = 2; }
 settings.game = cleanGame(settings.game);
+settings.integration = cleanIntegration(settings.integration, settings.target); // „target“: früheres Einzelziel
+delete settings.target;
 setWireRule(settings.wireRule);
 settings.myName = playerName(settings.myName);
 const saveSettings = () => store.set('settings', settings);
@@ -337,6 +343,18 @@ function drawOverlay(canvas, video, cam) {
 }
 
 // ===========================================================================
+/** Welche Plätze spielen in einer anderen App? Nur bei X01, und nie alle. undefined = keiner. */
+function externalSeats(cfg, participants) {
+  const seats = participants.flatMap((p, i) => (p.external ? [i] : []));
+  return (cfg.mode || 'x01') === 'x01' && seats.length && seats.length < participants.length ? seats : undefined;
+}
+
+/** Gespeicherte Wertungen [[Aufnahme, Signatur], …]; ältere Stände haben nur ein einzelnes Paar. */
+function savedCommits(c) {
+  const list = Array.isArray(c) ? (typeof c[0] === 'string' ? [c] : c) : [];
+  return list.filter((x) => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1] === 'string');
+}
+
 // Hauptgerät
 // ===========================================================================
 const master = {
@@ -382,9 +400,10 @@ const master = {
     this.commits = new CommitManager({
       getDelayMs: () => (settings.commitDelay ? Math.min(30, Math.max(1, Number(settings.commitSeconds) || 5)) * 1000 : 0),
       emit: (type, payload) => {
-        // Aufnahme an das gewählte Ziel: über die eigene Schnittstelle mit Bestätigung, sonst wie bisher
-        if (type === 'turn_completed' && this.integration?.id === 'dartkamm_api') this.integration.submitTurn(payload);
-        else this.api.send(type, payload);
+        // Gewertete Aufnahme: an alle eingeschalteten Ziele. Ist die eigene Schnittstelle eines davon, sendet sie selbst
+        // (geordnet, mit Bestätigung), sonst geht das Ereignis wie jedes andere hinaus.
+        if (type !== 'turn_completed' || !this.transfer.get('dartkamm_api')) this.api.send(type, payload);
+        if (type === 'turn_completed') { this.rememberTurn(payload); this.transfer.submitTurn(payload); }
         if (type === 'turn_completed') this.watch?.event({ type: 'turn', score: payload.score, bust: payload.bust, darts: payload.darts, player: payload.player?.name });
         if (type === 'turn_completed') this.logApi(`gewertet: ${payload.bust ? 'Bust' : payload.score}${payload.corrected ? ' (korrigiert)' : ''}`);
         this.announceAverage(type, payload);
@@ -397,10 +416,11 @@ const master = {
     this.api = new ExternalApi({
       getMatchId: () => (this.mode === 'detect' ? this.detectMatchId : this.game?.config.id) || null,
       onCommand: (cmd, via) => this.onApiCommand(cmd, via),
-      onStatus: (s) => { $('#api-status').textContent = s; const c = $('#chip-api'); c.hidden = s === 'aus'; c.classList.toggle('ok', s === 'verbunden'); this.renderStatus(); },
+      onConnection: (up) => this.transfer?.onConnection(up),
+      onStatus: (s) => { this.apiStatus = s; const c = $('#chip-api'); c.hidden = s === 'aus'; c.classList.toggle('ok', s === 'verbunden'); this.renderStatus(); },
     });
-    this.api.configure({ wsUrl: settings.wsUrl, webhookUrl: settings.webhookUrl, token: settings.token }, deviceId);
-    this.setTarget(settings.target);
+    this.initTransfer();
+    this.configureApi();
     setInterval(() => this.renderStatus(), 2000); // Verbindungen ändern sich auch ohne Spielaktion
     this.playerStore = new PlayerStore({ load: () => store.get('players', null), save: (d) => store.set('players', d) });
     this.mode = this.baseMode();
@@ -861,7 +881,8 @@ const master = {
       this.participants = saved.participants;
       this.matchCfg = saved.matchCfg;
       this.series = saved.series;
-      if (saved.committed) this.commits.committed.set(saved.committed[0], saved.committed[1]);
+      for (const [key, signature] of saved.committed) this.commits.committed.set(key, signature);
+      this.transfer?.startMatch(this.game.config.id);
       if (announce) toast('Laufendes Spiel wiederhergestellt');
       this.api?.send('game_started', { config: this.game.config, participants: this.participants, resumed: true });
       return true;
@@ -880,7 +901,7 @@ const master = {
     const view = this.turnView();
     store.set('match', {
       v: 1, savedAt: Date.now(), game: this.game.toJSON(), participants: this.participants, matchCfg: this.matchCfg,
-      committed: this.commits.isCommitted(view) ? [view.key, view.signature] : null,
+      committed: [...this.commits.committed].filter(([k]) => k.startsWith(`${view.payload.matchId}:`)).slice(-12), // auch für „Rückgängig“ nach dem Neuladen
       series: this.series || null,
     });
   },
@@ -894,7 +915,7 @@ const master = {
       const parts = (Array.isArray(m.participants) ? m.participants : []).map((p) => ({ ...p, name: playerName(p.name) }));
       if (game.state.finished || parts.length !== game.state.players.length) return null;
       const series = Array.isArray(m.series) && m.series.length === parts.length && m.series.every((x) => Number.isInteger(x) && x >= 0) ? m.series : null;
-      return { game, participants: parts.map((p) => ({ ...p })), matchCfg: m.matchCfg || game.config, committed: Array.isArray(m.committed) ? m.committed : null, series };
+      return { game, participants: parts.map((p) => ({ ...p })), matchCfg: m.matchCfg || game.config, committed: savedCommits(m.committed), series };
     } catch { return null; }
   },
 
@@ -903,26 +924,108 @@ const master = {
   settledGame() {
     if (this.commits.isCommitted(this.turnView())) return this.game;
     const j = this.game.toJSON();
-    return gameFromJSON({ ...j, actions: j.actions.slice(0, j.actions.map((a) => a.type).lastIndexOf('next') + 1) });
+    return gameFromJSON({ ...j, actions: settledActions(j.actions) });
   },
-  setTarget(t) {
-    settings.target = TARGETS.some((x) => x.id === t) ? t : 'internal';
-    this.integration?.dispose?.();
-    const stateOf = (g) => ({ matchId: g.config.id, players: g.summary().players.map((p) => ({ name: p.name, score: p.score })) });
-    this.integration = adapterFor(settings.target, {
-      transport: this.api,
-      getState: () => (this.mode === 'detect' || !this.game ? null : stateOf(this.game)),
-      getSettled: () => (this.mode === 'detect' || !this.game ? null : stateOf(this.settledGame())),
-      log: (l) => this.logApi(l),
+
+  configureApi() {
+    const { wsUrl, webhookUrl, token } = settings;
+    this.api.configure({ wsUrl, webhookUrl, token, reconnect: settings.integration.reconnect, dryRun: settings.integration.dryRun }, deviceId);
+  },
+
+  /** Punkteübertragung an andere Apps (js/integration). Läuft neben dem Spiel – Fehler dort halten es nie an. */
+  initTransfer() {
+    const off = () => this.mode === 'detect' || !this.game;
+    this.sentTurns = new Map(); // zuletzt gewertete Aufnahmen – Inhalt für „zurückgenommen“
+    this.transfer = new IntegrationManager({
+      store, transport: this.api,
+      getState: () => (off() ? null : matchState(this.game)),
+      getSettled: () => (off() ? null : matchState(this.settledGame())),
+      adopt: (i, delta) => this.adoptRest(i, delta),
+      secrets: () => [settings.token],
+      onLog: (e) => this.logApi(`${e.target ? `${this.transfer?.get(e.target)?.name || e.target}: ` : ''}${e.text}`),
       onChange: () => this.renderStatus(),
     });
-    this.renderStatus();
+    this.transfer.configure(settings.integration);
+    this.transferUi = mountIntegration({
+      cards: $('#transfer-cards'), root: $('#integration-settings'), manager: this.transfer, api: this.api, toast, deliverFile,
+      getConnection: () => ({ wsUrl: $('#api-ws').value.trim(), webhookUrl: $('#api-webhook').value.trim() }),
+      save: (config) => {
+        settings.integration = cleanIntegration(config);
+        saveSettings();
+        this.transfer.configure(settings.integration);
+        this.configureApi();
+        this.renderStatus();
+      },
+      live: () => (off() ? null : this.summary()),
+      externals: () => (this.mode === 'local' && this.phase === 'game' && !this.game.state.finished ? this.game.summary().players.flatMap((p, i) => (p.external ? [{ i, name: p.name }] : [])) : []),
+      onExternalLeg: (i) => this.externalLeg(i),
+    });
+  },
+
+  rememberTurn(p) {
+    this.sentTurns.delete(p.turnId);
+    this.sentTurns.set(p.turnId, p);
+    if (this.sentTurns.size > 40) this.sentTurns.delete(this.sentTurns.keys().next().value);
+  },
+
+  /** „Rückgängig“ bis in eine frühere Aufnahme: Die spätere war schon gewertet → überall zurücknehmen. */
+  revokeTurns(before, after) {
+    for (let seq = before.turn.seq; seq > after.turn.seq; seq--) {
+      const key = `${after.matchId}:${seq}`;
+      const p = this.sentTurns.get(key);
+      this.sentTurns.delete(key);
+      if (this.commits.revoke(key) && p && !this.transfer.get('dartkamm_api')) this.api.send('turn_revoked', p);
+      this.transfer.revokeTurn(key);
+    }
+  },
+
+  /**
+   * Zwischen zwei Aufnahmen etwas buchen, das kein Dart ist. Steckt noch eine fertige Aufnahme, wird sie erst gewertet
+   * und weitergeschaltet; eine angefangene bleibt unangetastet.
+   */
+  bookBetweenTurns(fn) {
+    if (this.mode !== 'local' || this.phase !== 'game' || !this.game) return false;
+    const t = this.game.state.turn;
+    if (t.darts.length || t.total !== undefined) {
+      if (!t.complete || this.turnView().hasUnknown) { toast('Erst die angefangene Aufnahme beenden', 4000); return false; }
+      this.action({ kind: 'next' });
+    }
+    const before = this.game.summary();
+    if (!fn(this.game)) return false;
+    this.afterGameChange(before, { booked: true });
+    return true;
+  },
+
+  /** Der Gegner, der in der anderen App spielt, hat dort das Leg gewonnen. */
+  externalLeg(i) {
+    const legNo = this.game?.state.legNo;
+    const done = this.bookBetweenTurns((g) => g.externalLeg(i));
+    if (!done) return false;
+    const s = this.game.summary();
+    const winner = { id: i, name: s.players[i].name };
+    this.commits.emit('leg_completed', { winner, legNo, legs: s.players.map((p) => p.legs) });
+    if (s.finished) {
+      this.matchEndSent = s.matchId;
+      this.commits.emit('match_completed', { winner, players: s.players });
+    }
+    this.transfer.resync('Leg des Gegners');
+    toast(s.finished ? `${winner.name} gewinnt das Spiel` : `Leg an ${winner.name} – es geht mit ${this.game.config.startScore} weiter („Rückgängig“ nimmt es zurück)`, 4000);
+    return true;
+  },
+
+  /** Rest eines Spielers um delta ändern, damit er zum Stand der anderen App passt. */
+  adoptRest(i, delta) {
+    let rest = null;
+    const done = this.bookBetweenTurns((g) => { rest = g.state.players[i]?.score + delta; return g.adjust(i, rest); });
+    if (done) { this.logApi(`Stand übernommen: ${this.game.state.players[i].name} ${rest}`); toast(`Stand übernommen: ${this.game.state.players[i].name} ${rest}`, 4000); }
+    return done;
   },
 
   /** Fünf getrennte Anzeigen: Erkennung, Punkteberechnung, Ziel-App, Live-Video, Gegner. */
   renderStatus() {
     const panel = $('#status-panel');
-    if (!panel || !this.integration) return;
+    if (!panel || !this.transfer) return;
+    $('#api-status').textContent = `${this.apiStatus || 'aus'}${settings.integration.dryRun ? ' · Probelauf: Es wird nichts gesendet' : ''}`;
     const row = (key, state, text, title = '') => {
       const el = panel.querySelector(`[data-st=${key}]`);
       el.className = `st-${state}`;
@@ -947,8 +1050,8 @@ const master = {
     if (this.mode === 'detect') row('score', 'warn', 'Nur Erkennung – Punkte zählt das empfangende Programm');
     else row('score', 'ok', 'Punkteberechnung aktiv');
     // 3) Ziel-App
-    const t = this.integration.status();
-    row('target', t.state === 'unavailable' ? 'error' : t.state, t.text, t.detail);
+    const t = this.transfer.status();
+    row('target', t.state, t.text, t.detail);
     // 4) Live-Video
     const streams = this.streamList();
     const sending = (this.online?.calls?.size || 0) + (this.watch?.viewers?.size ? streams.length : 0);
@@ -959,21 +1062,7 @@ const master = {
     else if (this.opponentLost) row('opponent', 'error', 'Verbindung zum Gegner unterbrochen');
     else if (this.watch?.viewers?.size) row('opponent', 'ok', `${this.watch.viewers.size} Zuschauer verbunden`);
     else row('opponent', 'off', 'Kein Online-Spiel');
-    // Abweichung beim Spielstand (Schnittstelle)
-    const c = this.integration.conflict;
-    $('#sync-conflict').hidden = !c;
-    if (c) $('#sync-conflict-text').textContent = c.text;
-    this.renderTargetInfo();
-  },
-
-  renderTargetInfo() {
-    const box = $('#target-info');
-    if (!box) return;
-    const st = this.integration.status();
-    const alt = ['dartcounter', 'dartsscorer180'].includes(this.integration.id)
-      ? '<p><b>Was stattdessen geht:</b> DartKamm zählt selbst (lokal oder online gegen DartKamm-Spieler). Spielt dein Gegner in der anderen App, kann er über den <b>Zuschauer-Link</b> (Tab Online) deine Scheibe live sehen – die Punkte trägst du dort weiterhin selbst ein. Die Ansage nennt jede Aufnahme, das macht die Eingabe schnell.</p>'
-      : '';
-    box.innerHTML = `<p class="st-${st.state === 'unavailable' ? 'error' : st.state}"><b>${escapeHtml(st.text)}</b></p>${st.detail ? `<p>${escapeHtml(st.detail)}</p>` : ''}${alt}`;
+    this.transferUi?.render();
   },
 
   // ---------- UI ----------
@@ -1129,11 +1218,6 @@ const master = {
     $('#btn-chat').onclick = sendChat;
     $('#chat-input').onkeydown = (e) => { if (e.key === 'Enter') sendChat(); };
 
-    // Ziel für die Punkte
-    $('#api-target').innerHTML = TARGETS.map((t) => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('');
-    $('#api-target').value = settings.target;
-    $('#api-target').onchange = (e) => { this.setTarget(e.target.value); saveSettings(); };
-    $$('#sync-conflict [data-resolve]').forEach((b) => { b.onclick = () => { this.integration.resolve?.(b.dataset.resolve); this.renderStatus(); }; });
     $('#btn-bg-ok').onclick = () => { $('#bg-warning').hidden = true; this.bgLimited = false; this.renderStatus(); };
     $('#btn-bg-restart').onclick = async () => {
       // ein Tipp startet alles neu, was vorher lief: Hauptkamera und die Kameras am USB-Hub
@@ -1160,10 +1244,11 @@ const master = {
       settings.token = $('#api-token').value.trim();
       settings.detectOnly = $('#api-detect-only').checked;
       saveSettings();
-      this.api.configure({ wsUrl: settings.wsUrl, webhookUrl: settings.webhookUrl, token: settings.token }, deviceId);
+      this.configureApi();
       this.syncBaseMode();
       this.afterChange();
-      toast('Schnittstelle übernommen');
+      const { problems } = checkConnection(settings, { pageHttps: location.protocol === 'https:' });
+      toast(problems[0] || 'Schnittstelle übernommen', problems.length ? 6000 : undefined);
     };
   },
 
@@ -1195,6 +1280,8 @@ const master = {
             ? `<span>Legs ${p.legs}</span><span>MPR ${p.mpr != null ? p.mpr.toFixed(2) : '–'}</span><span>Offen ${p.open.length}</span><span>Darts ${p.darts}</span>`
             : this.isAtc()
             ? `<span>Legs ${p.legs}</span><span>Ziel ${escapeHtml(p.display)}</span><span>Treffer ${p.hitRate != null ? fmtAvg(p.hitRate) + ' %' : '–'}</span><span>Darts ${p.darts}</span>`
+            : p.external
+            ? `${sum.setsToWin > 1 ? `<span>Sätze ${p.sets}</span><span>Legs ${p.setLegs}</span>` : `<span>Legs ${p.legs}</span>`}<span>spielt in der anderen App</span>`
             : ((a) => `${sum.setsToWin > 1 ? `<span>Sätze ${p.sets}</span><span>Legs ${p.setLegs}</span>` : `<span>Legs ${p.legs}</span>`}<span>Ø ${fmtAvg(a.match)}</span><span>First 9 ${fmtAvg(a.first9)}</span><span>Darts ${p.darts}</span>`)(liveAverages(this.game, i))}</div>
         </div>`).join('');
     }
@@ -1373,10 +1460,7 @@ const master = {
       hasUnknown: t.darts.some((d) => d.unknown),
       mine: detect || this.mode !== 'online' || t.player === this.myIndex,
       dartKeys: t.darts.map((d, i) => this.dartKey(key, d, i)),
-      payload: {
-        player, score: t.score, bust: !!t.bust, checkout: !!t.checkout, darts: t.darts.map((d) => d.name), total: t.total ?? null,
-        remaining: detect ? null : sum.players[t.player]?.score, leg: sum.legNo,
-      },
+      payload: turnPayload(sum, { detect, dartKey: (k, d, i) => this.dartKey(k, d, i) }),
       extra,
     };
   },
@@ -1496,6 +1580,7 @@ const master = {
 
   // ---------- Spiel ----------
   newLocalGame(cfg, { silent = false } = {}) {
+    if (this.participants?.some((p) => p.external) && this.mode === 'local') cfg = { ...cfg, external: externalSeats(cfg, this.participants) };
     const { id, participants, starter, ...rest } = cfg; // jedes neue Spiel bekommt eine neue ID
     clearTimeout(this.botTimer); this.botTimer = null;
     this.matchRecorded = false;
@@ -1506,6 +1591,7 @@ const master = {
     this.detectMatchId = newId();
     this.detectSeq = 1;
     if (!silent) this.api?.send('game_started', { config: this.game.config, participants: this.mode === 'local' ? this.participants : undefined });
+    if (!silent) this.transfer?.startMatch(this.game.config.id);
     if (!silent) this.btMatchEvent('start');
   },
 
@@ -1812,7 +1898,7 @@ const master = {
       if (old) {
         const bounce = a.n === 0 && (old.reasons || []).includes('abgeprallt?');
         if (bounce) this.measure.bounced(old.rid); else this.measure.correction(old.rid, s, a.p);
-        t[a.index] = { ...old, ...s, unknown: false, guesses: undefined, corrected: true, point: a.p || (old.unknown ? old.point : undefined) };
+        t[a.index] = { ...old, ...s, unknown: false, guesses: undefined, corrected: true, bounceOut: bounce || (a.n === 0 && !!old.bounceOut), point: a.p || (old.unknown ? old.point : undefined) };
       } else if (a.index === t.length && t.length < 3) {
         if (this.activeCamCount()) this.measure.missed(newId(), s, a.p, this.activeCamCount());
         t.push({ ...s, point: a.p, source: 'manual', rid: newId() });
@@ -1833,7 +1919,7 @@ const master = {
   },
 
   /** Ansagen, Ereignisse und Wertung aus dem Vergleich vorher/nachher. */
-  afterGameChange(before) {
+  afterGameChange(before, { booked = false } = {}) {
     const after = this.game.summary();
     // Letzter Dart zurückgenommen oder korrigiert: das schon gespeicherte Spiel aus Statistik und Verlauf nehmen –
     // beim (erneuten) Spielende wird es neu gespeichert, sonst bliebe das falsche Ergebnis stehen
@@ -1849,8 +1935,10 @@ const master = {
       // Aufnahme verlassen: noch nicht gewertete (z. B. die des Online-Gegners) jetzt werten –
       // nur vorwärts. Rückgängig in die vorige Aufnahme ist kein „gewertet“.
       // Seine Darts sind schon gemeldet und angesagt – nur beim Vorwärtsgehen sind Darts der neuen Aufnahme neu.
+      // Gebuchtes (Leg des Gegners) verlässt eine leere Aufnahme: Sie wurde nicht geworfen und zählt nicht als 0.
+      if (after.turn.seq < before.turn.seq) this.revokeTurns(before, after);
       if (after.turn.seq > before.turn.seq) {
-        this.commits.turnLeft(this.turnView(before));
+        if (!booked) this.commits.turnLeft(this.turnView(before));
         this.startPullWindow();
         if (after.turn.darts.length) this.emitDartEvents([], after.turn.darts, playerInfo(after, after.turn.player), this.turnView(after).key);
       }
@@ -1876,6 +1964,7 @@ const master = {
 
   afterChange() {
     this.render();
+    this.transferUi?.render(); // Knöpfe und Karten sofort, nicht erst mit der nächsten Statusrunde
     this.publishState();
     this.saveMatch();
     this.maybeBot();
@@ -2113,7 +2202,8 @@ const master = {
     clearTimeout(this.bullRethrowTimer);
     this.mode = 'local';
     this.participants = participants.map((p) => ({ ...p }));
-    const base = { ...cfg, players: this.participants.map((p) => p.name) };
+    const base = { ...cfg, players: this.participants.map((p) => p.name), external: externalSeats(cfg, this.participants) };
+    if (base.external && starter === 'bull') starter = 'order'; // der Gegner in der anderen App kann hier nicht ausbullen
     this.matchCfg = base;
     this.matchRecorded = false;
     this.selected = -1;
@@ -2339,7 +2429,7 @@ const master = {
     if (!g || !g.state.finished || this.mode === 'detect') { box.hidden = true; return; }
     if (this.mode === 'local' && !this.matchRecorded) {
       this.matchRecorded = true;
-      const parts = g.config.players.map((_, i) => ({ profileId: this.participants?.[i]?.profileId || null, bot: this.participants?.[i]?.bot || null }));
+      const parts = g.config.players.map((_, i) => ({ external: g.isExternal(i), profileId: this.participants?.[i]?.profileId || null, bot: this.participants?.[i]?.bot || null }));
       this.playerStore.recordMatch(g, parts);
       this.rematchLegs = g.config.legsToWin || 1;
     }
@@ -2353,7 +2443,7 @@ const master = {
     const stats = g.state.players.map((_, i) => g.playerStats(i));
     box.hidden = false;
     box.innerHTML = `<table class="measure"><tr><th>Statistik</th>${g.state.players.map((p) => `<th>${escapeHtml(p.name)}</th>`).join('')}</tr>`
-      + rows.map(([label, k]) => `<tr><td>${label}</td>${stats.map((s) => `<td>${fmtStat(k, s[k])}</td>`).join('')}</tr>`).join('') + '</table>'
+      + rows.map(([label, k]) => `<tr><td>${label}</td>${stats.map((s, i) => `<td>${g.isExternal(i) && k !== 'legs' ? '–' : fmtStat(k, s[k])}</td>`).join('')}</tr>`).join('') + '</table>'
       + this.rematchHtml();
   },
 
@@ -2420,7 +2510,7 @@ const master = {
   totalRest() {
     const { config, state: st } = this.game;
     if (st.legOver) return config.startScore;
-    return st.players[st.turn.complete ? (st.current + 1) % st.players.length : st.current].score;
+    return st.players[st.turn.complete ? this.game.thrower((st.current + 1) % st.players.length) : st.current].score;
   },
 
   /** Aufnahme als Summe eintragen (Tastenfeld „Aufnahme“). */
@@ -2820,8 +2910,9 @@ const master = {
       $('#ng-x01').hidden = f.mode.value !== 'x01';
       for (const m of Object.keys(TRAINING_MODES)) $(`#ng-${m}`).hidden = f.mode.value !== m;
     };
-    f.mode.onchange = showMode;
+    f.mode.onchange = () => { showMode(); this.renderNgParts(); };
     showMode();
+    $('#ng-external-row').hidden = this.mode === 'online' || !(this.transfer.companions.length || g.participants?.some((p) => p.external));
     f.startScore.value = String(g.startScore);
     f.outMode.value = g.outMode;
     f.inMode.value = g.inMode;
@@ -2891,7 +2982,7 @@ const master = {
   renderNgParts() {
     const parts = this.ngParts;
     $('#ng-participants').innerHTML = parts.map((p, i) => `
-      <li><span>${i + 1}. ${escapeHtml(p.name)} <span class="tag">${p.bot ? 'Bot' : p.profileId ? 'Profil' : 'Gast'}</span></span>
+      <li><span>${i + 1}. ${escapeHtml(p.name)} <span class="tag">${p.external ? 'andere App' : p.bot ? 'Bot' : p.profileId ? 'Profil' : 'Gast'}</span></span>
         <button type="button" class="btn small ghost" data-ng="up" data-i="${i}" ${i ? '' : 'disabled'} aria-label="nach oben">↑</button>
         <button type="button" class="btn small ghost" data-ng="down" data-i="${i}" ${i < parts.length - 1 ? '' : 'disabled'} aria-label="nach unten">↓</button>
         <button type="button" class="btn small ghost" data-ng="del" data-i="${i}" aria-label="entfernen">✕</button></li>`).join('')
@@ -2903,8 +2994,11 @@ const master = {
     $('#ng-add-profile').disabled = !avail.length || parts.length >= 8;
     $('#ng-add-guest').disabled = parts.length >= 8;
     $('#ng-add-bot').disabled = parts.length >= 8;
-    $('#ng-start').disabled = this.mode !== 'online' && !parts.length;
-    $('#ng-error').textContent = '';
+    $('#ng-add-external').disabled = parts.length >= 8;
+    const x01 = $('#form-newgame').mode.value === 'x01';
+    const err = !parts.some((p) => p.external) ? '' : !x01 ? 'Ein Gegner in einer anderen App geht nur bei X01 (301, 501 …)' : parts.every((p) => p.external) ? 'Mindestens ein Spieler muss an dieser Scheibe werfen' : '';
+    $('#ng-start').disabled = this.mode !== 'online' && (!parts.length || !!err);
+    $('#ng-error').textContent = err;
   },
 
   bindNewGame() {
@@ -2933,6 +3027,10 @@ const master = {
       if (!name) { $('#ng-error').textContent = 'Bitte einen Namen für den Gast eingeben'; return; }
       this.ngParts.push({ name: uniqueName(name.slice(0, 20)) });
       $('#ng-guest').value = '';
+      this.renderNgParts();
+    };
+    $('#ng-add-external').onclick = () => {
+      this.ngParts.push({ name: uniqueName('Gegner'), external: true });
       this.renderNgParts();
     };
     $('#ng-guest').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#ng-add-guest').click(); } };
@@ -3014,7 +3112,7 @@ const master = {
     const modeName = (h) => this.historyModeName(h);
     $('#pl-history').innerHTML = '<tr><th>Datum</th><th>Modus</th><th>Spieler (Average bzw. Trefferquote, Legs)</th><th>Sieger</th></tr>'
       + (this.playerStore.history.slice(0, 30).map((h) => `<tr><td>${new Date(h.date).toLocaleDateString('de-DE')} ${new Date(h.date).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</td><td>${modeName(h)}</td>
-        <td>${h.players.map((p) => `${escapeHtml(p.name)} (${isTrainingMode(h.mode) ? (h.mode === 'c121' ? `${p.successes ?? 0}× geschafft, bis ${p.result || '–'}` : h.mode === 'cotrain' ? `${fmtPct(p.result)} · ${p.successes ?? 0}/${p.attempts ?? '–'}` : `${p.result ?? '–'} Pkt.`) : h.mode === 'cricket' ? `${p.mpr != null ? p.mpr.toFixed(2) : '–'} MPR` : h.mode === 'atc' ? `${fmtAvg(p.hitRate)} %` : fmtAvg(p.average)}, ${p.legs})`).join(' · ')}</td><td>${escapeHtml((h.players.length > 1 && h.players[h.winner]?.name) || '–')}</td></tr>`).join('')
+        <td>${h.players.map((p) => `${escapeHtml(p.name)} (${isTrainingMode(h.mode) ? (h.mode === 'c121' ? `${p.successes ?? 0}× geschafft, bis ${p.result || '–'}` : h.mode === 'cotrain' ? `${fmtPct(p.result)} · ${p.successes ?? 0}/${p.attempts ?? '–'}` : `${p.result ?? '–'} Pkt.`) : h.mode === 'cricket' ? `${p.mpr != null ? p.mpr.toFixed(2) : '–'} MPR` : h.mode === 'atc' ? `${fmtAvg(p.hitRate)} %` : p.external ? 'andere App' : fmtAvg(p.average)}, ${p.legs})`).join(' · ')}</td><td>${escapeHtml((h.players.length > 1 && h.players[h.winner]?.name) || '–')}</td></tr>`).join('')
         || '<tr><td colspan="4" class="muted">Noch keine abgeschlossenen Spiele.</td></tr>');
   },
 
@@ -3455,9 +3553,9 @@ const master = {
         break;
       case 'resetReference': this.resetCameras(true); break;
       // Bestätigung, Spiel-Verknüpfung und Abgleich mit dem Empfänger (siehe docs/API.md)
-      case 'ack': this.integration.onAck?.(cmd); break;
-      case 'linkMatch': this.integration.linkMatch?.(cmd.matchId); break;
-      case 'state': this.integration.onExternalState?.(cmd); break;
+      case 'ack': this.transfer.onAck(cmd); break;
+      case 'linkMatch': this.transfer.linkMatch(cmd.matchId); break;
+      case 'state': this.transfer.onExternalState(cmd); break;
       default: break;
     }
   },
@@ -3871,6 +3969,8 @@ function openSettings() {
   f.avgSpeech.value = settings.avgSpeech;
   f.commitSeconds.value = settings.commitSeconds;
   f.fillMiss.checked = settings.fillMiss;
+  f.appDartcounter.checked = settings.integration.dartcounter.on;
+  f.appDartsscorer.checked = settings.integration.dartsscorer180.on;
   f.sensitivity.value = settings.sensitivity;
   f.camRes.value = settings.camRes;
   f.peerHost.value = settings.peerHost;
@@ -3888,6 +3988,8 @@ function openSettings() {
     settings.avgSpeech = ['off', 'leg', 'turn'].includes(f.avgSpeech.value) ? f.avgSpeech.value : 'leg';
     settings.commitSeconds = fieldNumber(f.commitSeconds);
     settings.fillMiss = f.fillMiss.checked;
+    settings.integration.dartcounter.on = f.appDartcounter.checked;
+    settings.integration.dartsscorer180.on = f.appDartsscorer.checked;
     settings.sensitivity = Number(f.sensitivity.value);
     const resChanged = settings.camRes !== f.camRes.value;
     settings.camRes = f.camRes.value === 'hd' ? 'hd' : '4k';
@@ -3898,6 +4000,8 @@ function openSettings() {
     if (ice && !parseIceServers(ice)) toast('TURN-Server: ungültiges Format – nicht übernommen', 5000);
     else settings.iceServers = ice;
     saveSettings();
+    master.transfer?.configure(settings.integration);
+    master.transferUi?.fill();
     master.localCam?.setSensitivity(settings.sensitivity);
     master.localCam?.setResolution(master.resFor(master.mainCamId()));
     master.usbCams?.applySettings({ sensitivity: settings.sensitivity });

@@ -94,3 +94,19 @@ test('Bridge: zu große Anfrage wird beendet, geteilte Umlaute bleiben richtig',
   const t = (await (await fetch(`${base}/api/throws`)).json()).find((x) => x.matchId === 'm2');
   assert.equal(t?.player.name, 'Jörg');
 });
+
+test('Bridge: beantwortet Lebenszeichen und nennt die Zahl der empfangenden Programme', { skip }, async () => {
+  const { WebSocket } = await import('../bridge/node_modules/ws/wrapper.mjs').then((m) => ({ WebSocket: m.WebSocket || m.default }));
+  const open = (role) => new Promise((r) => { const w = new WebSocket(`${base.replace('http', 'ws')}/ws?role=${role}`); w.on('open', () => r(w)); });
+  const scorer = await open('scorer');
+  const got = [];
+  scorer.on('message', (d) => got.push(JSON.parse(d)));
+  const seen = [];
+  const ping = async (id) => { scorer.send(JSON.stringify({ dartcam: true, type: 'ping', eventId: id, payload: { id } })); await wait(150); return got.find((m) => m.cmd === 'pong' && m.id === id); };
+  const before = (await ping('p1')).clients;
+  const client = await open('client');
+  client.on('message', (d) => seen.push(JSON.parse(d)));
+  assert.equal((await ping('p2')).clients, before + 1);
+  assert.ok(!seen.some((m) => m.type === 'ping'), 'Lebenszeichen gehen die Programme nichts an');
+  scorer.close(); client.close();
+});

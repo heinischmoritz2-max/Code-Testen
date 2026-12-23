@@ -13,6 +13,7 @@ export const DEFAULT_CONFIG = {
   setsToWin: 1,        // 1 = ohne Sätze (nur Legs)
   players: ['Player 1', 'Player 2'],
   firstPlayer: 0,      // wer das erste Leg beginnt (z. B. nach dem Ausbullen)
+  // external: [1] – Gegner, der in einer anderen App spielt (nur X01): Er wirft hier nie, zählt aber Legs und Sätze
 };
 
 /** Mit drei Darts unmögliche Aufnahmen. */
@@ -133,6 +134,39 @@ export class X01Game {
     return true;
   }
 
+  /** Spielt dieser Gegner in einer anderen App? (nur X01) */
+  isExternal(i) {
+    return Array.isArray(this.config.external) && this.config.external.includes(i);
+  }
+
+  /** Der Gegner in der anderen App hat das Leg gewonnen: Leg zählen, gleich das nächste beginnen. */
+  externalLeg(i) {
+    const a = { type: 'extleg', i };
+    if (!this.canBook(a)) return false;
+    this.actions.push(a);
+    this.applyAction(a);
+    return true;
+  }
+
+  /** Rest eines Spielers auf den Stand der anderen App setzen (nach einer Abweichung). Mit „Rückgängig“ umkehrbar. */
+  adjust(i, score) {
+    const a = { type: 'adjust', i, s: score };
+    if (!this.canBook(a)) return false;
+    this.actions.push(a);
+    this.applyAction(a);
+    return true;
+  }
+
+  /** Buchungen ohne Dart nur zwischen zwei Aufnahmen – mitten in einer Aufnahme wäre ihr Startwert falsch. */
+  canBook(a) {
+    const s = this.state;
+    const p = s.players[a.i];
+    if ((this.config.mode || 'x01') !== 'x01' || !p || s.finished || s.legOver || s.turn.darts.length || s.turn.total !== undefined) return false;
+    if (a.type === 'extleg') return this.isExternal(a.i);
+    const min = this.config.outMode === 'single' ? 1 : 2;
+    return a.type === 'adjust' && !this.isExternal(a.i) && Number.isInteger(a.s) && a.s >= min && a.s <= this.config.startScore && a.s !== p.score;
+  }
+
   undo() {
     if (!this.actions.length) return false;
     this.actions.pop();
@@ -151,11 +185,12 @@ export class X01Game {
     }
     const old = this.actions[actionIdx];
     if (old.type !== 'dart') return false; // Summen-Eingabe: nur per Rückgängig änderbar
-    const { u, why, unk, g, ...rest } = old;
+    const { u, why, unk, g, bo, ...rest } = old;
+    const bounced = segment.number === 0 && (bo || why?.includes('abgeprallt?')); // bestätigter Abpraller, nicht einfach daneben
     const { p, ...noPoint } = rest;
     // Ein angetippter Punkt ersetzt den erkannten; ohne Punkt wird die Feldmitte angezeigt
     const np = point ? { x: +point.x.toFixed(1), y: +point.y.toFixed(1) } : undefined;
-    this.actions[actionIdx] = { ...noPoint, ...(np ? { p: np } : {}), n: segment.number, m: segment.multiplier, corr: 1, orig: old.orig || (unk ? { unknown: true, guesses: g, p } : { n: old.n, m: old.m, p }) };
+    this.actions[actionIdx] = { ...noPoint, ...(np ? { p: np } : {}), n: segment.number, m: segment.multiplier, corr: 1, ...(bounced ? { bo: 1 } : {}), orig: old.orig || (unk ? { unknown: true, guesses: g, p } : { n: old.n, m: old.m, p }) };
     this.replay(this.actions);
     return true;
   }
@@ -179,7 +214,7 @@ export class X01Game {
     if (actionIdx === undefined) return false;
     const a = this.actions[actionIdx];
     if (a.type !== 'dart') return false; // Summen-Eingabe: kein einzelner Dart
-    const { ok, u, n, m, ...rest } = a;
+    const { ok, u, n, m, bo, ...rest } = a;
     const guesses = a.unk ? a.g || [] : [segmentName(n, m)];
     this.actions[actionIdx] = { ...rest, unk: 1, g: [...new Set([...guesses, 'Miss'])].slice(0, 4), why: [...new Set([...(a.why || []), reason])].slice(0, 4) };
     this.replay(this.actions);
@@ -222,14 +257,23 @@ export class X01Game {
       turn: null,
       dartLog: [], // Darts mit Position (für die Treffer-Heatmap); folgt Korrekturen, weil per Replay erzeugt
     };
+    this.state.current = this.thrower(this.state.current);
     this.startTurn();
     for (const a of actions) {
       if (a.type === 'dart' && !this.canThrow()) continue;
       if (a.type === 'total' && (!this.canThrow() || this.state.turn.darts.length)) continue;
       if (a.type === 'next' && this.state.finished) continue;
+      if ((a.type === 'extleg' || a.type === 'adjust') && !this.canBook(a)) continue;
       this.actions.push(a);
       this.applyAction(a);
     }
+  }
+
+  /** Wer wirft, wenn Platz i an der Reihe ist? Gegner in einer anderen App werden übersprungen. */
+  thrower(i) {
+    const n = this.config.players.length;
+    for (let k = 0; k < n; k++) if (!this.isExternal((i + k) % n)) return (i + k) % n;
+    return i;
   }
 
   /** Dart mit bekannter Position für die Heatmap merken. */
@@ -284,8 +328,20 @@ export class X01Game {
       if (s.legOver) return this.startNextLeg();
       this.fillMissing();
       this.finishTurn();
-      s.current = (s.current + 1) % s.players.length;
+      s.current = this.thrower((s.current + 1) % s.players.length);
       this.startTurn();
+    }
+    if (a.type === 'extleg') {
+      this.winLeg(a.i);
+      if (!s.finished) this.startNextLeg();
+    }
+    if (a.type === 'adjust') {
+      const p = s.players[a.i];
+      p.points += p.score - a.s; // was hier nicht gezählt wurde, zählt jetzt auch im Schnitt (und umgekehrt)
+      p.score = a.s;
+      if (a.s < this.config.startScore) p.opened = true;
+      s.adjusts = (s.adjusts || 0) + 1;
+      if (s.turn.player === a.i) { s.turn.startScore = a.s; s.turn.openedBefore = p.opened; }
     }
   }
 
@@ -309,7 +365,7 @@ export class X01Game {
     const d = seg(a.n, a.m);
     this.logDart(a, d);
     turn.darts.push({
-      ...d, point: a.p, source: a.src, uncertain: !!a.u, reasons: a.why, corrected: !!a.corr, confirmed: !!a.ok,
+      ...d, point: a.p, source: a.src, uncertain: !!a.u, reasons: a.why, corrected: !!a.corr, confirmed: !!a.ok, bounceOut: !!a.bo,
       rid: a.rid, confidence: a.c, errMm: a.e, method: a.mt, cams: a.k,
     });
     turn.actionIndices.push(this.actions.length - 1);
@@ -325,7 +381,7 @@ export class X01Game {
     }
 
     // Darts auf ein Finish (für die Checkout-Quote): Rest mit einem Dart auscheckbar
-    if (p.opened && checkoutRoute(p.score, 1, cfg.outMode)) p.dartsAtDouble++;
+    if (p.opened && checkoutRoute(p.score, 1, cfg.outMode)) { p.dartsAtDouble++; turn.atDouble = (turn.atDouble || 0) + 1; }
 
     if (!p.opened) {
       if (d.multiplier === 2) p.opened = true;
@@ -418,7 +474,8 @@ export class X01Game {
     if (pts > p.best) p.best = pts;
     p.lastTurn = { score: pts, bust: t.bust, darts: t.darts.map((d) => d.name) };
     s.turns.push({
-      leg: s.legNo, player: t.player, score: pts, bust: t.bust, checkout: t.checkout,
+      seq: t.seq, leg: s.legNo, player: t.player, score: pts, bust: t.bust, checkout: t.checkout,
+      remaining: p.score, atDouble: t.total !== undefined ? null : t.atDouble || 0,
       darts: t.total !== undefined ? [String(t.total)] : [...t.darts.map((d) => d.name), ...Array(t.missed || 0).fill('Miss')],
       dartsUsed: t.dartsUsed ?? t.darts.length + (t.missed || 0), total: t.total !== undefined,
     });
@@ -460,7 +517,7 @@ export class X01Game {
     } else {
       s.legStarter = (s.legStarter + 1) % s.players.length;
     }
-    s.current = s.legStarter;
+    s.current = this.thrower(s.legStarter);
     for (const p of s.players) {
       p.score = cfg.startScore;
       p.opened = cfg.inMode !== 'double';
@@ -535,12 +592,13 @@ export class X01Game {
       winner: s.winner,
       players: s.players.map((p, i) => ({
         name: p.name, score: p.score, legs: p.legs, setLegs: p.setLegs ?? p.legs, sets: p.sets || 0, average: +this.average(i).toFixed(2), darts: p.darts, best: p.best,
+        ...(this.isExternal(i) ? { external: true, display: '–' } : {}), // sein Rest ist hier nicht bekannt
       })),
       turn: {
         player: s.turn.player,
         darts: s.turn.darts.map((d) => ({
           name: d.name, score: d.score, number: d.number, multiplier: d.multiplier,
-          uncertain: d.uncertain, reasons: d.reasons, corrected: d.corrected, confirmed: d.confirmed,
+          uncertain: d.uncertain, reasons: d.reasons, corrected: d.corrected, confirmed: d.confirmed, bounceOut: !!d.bounceOut,
           confidence: d.confidence, errMm: d.errMm, method: d.method, cams: d.cams, source: d.source,
           point: d.point || null, unknown: !!d.unknown, guesses: d.guesses, rid: d.rid, deferred: !!d.deferred,
         })),
@@ -551,6 +609,9 @@ export class X01Game {
         legNo: s.legNo,
         seq: s.turn.seq,
         total: s.turn.total ?? null,
+        startScore: s.turn.startScore,
+        dartsUsed: s.turn.dartsUsed ?? s.turn.darts.length + (s.turn.missed || 0),
+        atDouble: s.turn.total !== undefined ? null : s.turn.atDouble || 0,
         score: s.turn.bust ? 0 : s.turn.startScore - s.players[s.turn.player].score,
       },
       checkout: this.checkoutHint(),

@@ -155,7 +155,7 @@ class RoundGame extends X01Game {
     this.logDart(a, d);
     const t = this.targetOf();
     const dart = {
-      ...d, point: a.p, source: a.src, reasons: a.why, corrected: !!a.corr, rid: a.rid,
+      ...d, point: a.p, source: a.src, reasons: a.why, corrected: !!a.corr, bounceOut: !!a.bo, rid: a.rid,
       confidence: a.c, errMm: a.e, method: a.mt, cams: a.k, target: t?.label,
     };
     turn.darts.push(dart);
@@ -197,7 +197,7 @@ class RoundGame extends X01Game {
     const delta = p.score - t.startScore;
     p.lastTurn = { score: t.pts, delta, darts: t.darts.map((d) => d.name) };
     s.turns.push({
-      leg: s.legNo, player: t.player, round: t.round, score: t.pts, delta, hits: t.hits, halved: !!t.halved, penalty: t.penalty || 0,
+      seq: t.seq, leg: s.legNo, player: t.player, round: t.round, score: t.pts, delta, hits: t.hits, halved: !!t.halved, penalty: t.penalty || 0,
       checkout: !!t.checkout, bust: false,
       darts: t.total !== undefined ? [String(t.total)] : [...t.darts.map((d) => d.name), ...Array(t.missed || 0).fill('Miss')],
       dartsUsed: t.dartsUsed ?? t.darts.length + (t.missed || 0), total: t.total !== undefined,
@@ -532,7 +532,7 @@ export class Checkout121Game extends X01Game {
     const d = seg(a.n, a.m);
     this.logDart(a, d);
     turn.darts.push({
-      ...d, point: a.p, source: a.src, uncertain: !!a.u, reasons: a.why, corrected: !!a.corr, confirmed: !!a.ok,
+      ...d, point: a.p, source: a.src, uncertain: !!a.u, reasons: a.why, corrected: !!a.corr, confirmed: !!a.ok, bounceOut: !!a.bo,
       rid: a.rid, confidence: a.c, errMm: a.e, method: a.mt, cams: a.k,
     });
     turn.actionIndices.push(this.actions.length - 1);

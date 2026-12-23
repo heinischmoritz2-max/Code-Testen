@@ -122,3 +122,18 @@ test('Präparierte Sicherung: kein HTML/kein falscher Typ in Spielerliste und Ve
   assert.ok(!JSON.stringify(backup.data).includes('<img'), 'kein eingeschleustes HTML übrig');
   assert.ok(summary.skipped >= 2);
 });
+
+test('Token der Schnittstelle und offene Übertragungen verlassen das Gerät nicht', () => {
+  const mine = { settings: { token: 'geheim-1', wsUrl: 'wss://pc/ws', webhookUrl: '' }, transfer: { v: 1, matchId: 'M1' }, transferLog: [{ text: 'x' }] };
+  const file = JSON.stringify(createBackup(mine));
+  assert.ok(!/geheim-1|transfer/.test(file), file);
+  assert.equal(mine.settings.token, 'geheim-1', 'das Original bleibt unverändert');
+  const { backup } = parseBackup(file);
+  // gleiche Adresse: der eigene Token bleibt; andere Adresse: er geht nicht an einen fremden Empfänger
+  const back = replaceData(mine, backup.data);
+  assert.deepEqual([back.settings.token, back.transfer.matchId], ['geheim-1', 'M1']);
+  const other = parseBackup(JSON.stringify(createBackup({ settings: { wsUrl: 'wss://fremd/ws', webhookUrl: '' }, transfer: { v: 1, matchId: 'FREMD' } }))).backup;
+  assert.equal(replaceData(mine, other.data).settings.token, undefined);
+  assert.equal(replaceData(mine, other.data).transfer.matchId, 'M1');
+  assert.equal(mergeData(mine, other.data).settings.token, 'geheim-1');
+});

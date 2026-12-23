@@ -6,14 +6,19 @@
 //  • Webhook    – jedes Ereignis wird per HTTP-POST (JSON als text/plain) verschickt.
 //  • postMessage/BroadcastChannel – wenn DartKamm in eine andere Web-App eingebettet ist.
 
+import { RetryPolicy } from './integration/retry.js';
+
 export const PROTOCOL_VERSION = 2;
+const CONNECT_TIMEOUT_MS = 10000; // so lange darf ein Verbindungsaufbau dauern
+const PING_MS = 20000;            // Abstand der Lebenszeichen (nur wenn die Gegenstelle sie beantwortet)
+const PONG_MS = 6000;
 
 /** Ereignistypen (Protokoll v2). */
 export const EVENTS = [
   'hello', 'game_started', 'dart_detected', 'dart_confirmed', 'dart_corrected', 'dart_removed',
-  'turn_completed', 'bust_detected', 'score_updated', 'leg_completed', 'set_completed', 'match_completed',
+  'turn_completed', 'turn_revoked', 'bust_detected', 'score_updated', 'leg_completed', 'set_completed', 'match_completed',
   'takeout_detected', 'camera_moved', 'connection_lost', 'connection_restored', 'online_status',
-  'detection_paused', 'detection_resumed', 'score_resync',
+  'detection_paused', 'detection_resumed', 'score_resync', 'ping',
 ];
 
 function uuid() {
@@ -25,11 +30,17 @@ function uuid() {
 }
 
 export class ExternalApi {
-  constructor({ onCommand, onStatus, getMatchId }) {
+  constructor({ onCommand, onStatus, getMatchId, onConnection = () => {} }) {
     this.getMatchId = getMatchId || (() => null);
+    this.onConnection = onConnection; // true/false, wenn die WebSocket-Verbindung steht bzw. abreißt
     this.onCommand = onCommand;
     this.onStatus = onStatus || (() => {});
-    this.cfg = { wsUrl: '', webhookUrl: '', token: '' };
+    this.cfg = { wsUrl: '', webhookUrl: '', token: '', reconnect: true, dryRun: false };
+    this.backoff = new RetryPolicy({ baseMs: 2000, maxMs: 30000, jitter: 0.2 }); // 2, 4, 8, 16, 30 s …
+    this.attempts = 0;        // erfolglose Verbindungsversuche hintereinander
+    this.pings = new Map();   // Lebenszeichen und Verbindungstest: id → { at, done }
+    this.answersPing = false; // ältere Bridges kennen „ping“ nicht – dann keine Lebenszeichen
+    this.pageLink = window.parent !== window || !!window.opener; // eingebettet: Verbindung über postMessage
     this.ws = null;
     this.seq = 0;
     this.outbox = []; // Ereignisse, die während einer Unterbrechung anfielen
@@ -40,15 +51,19 @@ export class ExternalApi {
       if (e.source === window || !e.data || e.data.dartcam !== true) return;
       this.handleCommand(e.data, 'postMessage');
     });
+    // Netz wieder da: nicht erst die Wartezeit abwarten
+    window.addEventListener('online', () => { if (this.cfg.wsUrl && this.cfg.reconnect && !this.connected()) { this.attempts = 0; this.connectWs(); } });
   }
 
   configure(cfg, deviceId) {
-    const changed = cfg.wsUrl !== this.cfg.wsUrl || cfg.token !== this.cfg.token;
+    const next = { ...this.cfg, ...cfg };
+    // auch neu verbinden, wenn „Übernehmen“ bei abgerissener Verbindung getippt wurde
+    const changed = next.wsUrl !== this.cfg.wsUrl || next.token !== this.cfg.token || (!!next.wsUrl && !this.ws);
     // Anderer Empfänger: Was für den bisherigen liegen blieb, geht ihn nichts an
     if (cfg.wsUrl !== this.cfg.wsUrl) { this.outbox = []; this.wasConnected = false; }
-    this.cfg = { ...this.cfg, ...cfg };
+    this.cfg = next;
     this.deviceId = deviceId;
-    if (changed) this.connectWs();
+    if (changed) { this.attempts = 0; this.connectWs(); }
   }
 
   connectWs() {
@@ -57,6 +72,9 @@ export class ExternalApi {
     this.ws = null;
     // zuerst abmelden: Das Schließen meldet sonst noch „Fehler“, auch wenn die Schnittstelle längst aus ist
     if (old) { old.onopen = old.onmessage = old.onerror = old.onclose = null; old.close(); }
+    clearTimeout(this.openTimer);
+    this.stopPings();
+    if (old?.wasOpen) this.onConnection(false);
     const url = this.cfg.wsUrl?.trim();
     if (!url) { this.onStatus('aus'); return; }
     let ws;
@@ -71,7 +89,11 @@ export class ExternalApi {
     }
     this.ws = ws;
     this.onStatus('verbinde …');
+    this.openTimer = setTimeout(() => { if (this.ws === ws && ws.readyState === 0) this.lost(ws, 'keine Antwort'); }, CONNECT_TIMEOUT_MS);
     ws.onopen = () => {
+      clearTimeout(this.openTimer);
+      ws.wasOpen = true;
+      this.attempts = 0;
       const restored = this.wasConnected;
       this.wasConnected = true;
       this.onStatus('verbunden');
@@ -81,19 +103,74 @@ export class ExternalApi {
       const pending = this.outbox.splice(0);
       for (const json of pending) ws.send(json);
       this.onCommand({ cmd: 'getState' }, 'websocket');
+      this.onConnection(true);
+      this.startPings(ws);
     };
     ws.onmessage = (e) => {
       try { this.handleCommand(JSON.parse(e.data), 'websocket'); } catch { /* ungültiges JSON ignorieren */ }
     };
-    ws.onclose = () => {
-      this.onStatus('getrennt – neuer Versuch in 5 s');
-      this.wsRetry = setTimeout(() => this.connectWs(), 5000);
-    };
+    ws.onclose = () => this.lost(ws, 'getrennt');
     ws.onerror = () => this.onStatus('Fehler');
+  }
+
+  /** Verbindung ist weg (oder kam nicht zustande): mit wachsendem Abstand neu versuchen. */
+  lost(ws, why) {
+    if (this.ws !== ws) return;
+    clearTimeout(this.openTimer);
+    clearTimeout(this.wsRetry);
+    this.stopPings();
+    ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+    ws.close();
+    this.ws = null;
+    if (ws.wasOpen) this.onConnection(false);
+    if (!this.cfg.reconnect) { this.onStatus(`${why} – „Übernehmen“ verbindet neu`); return; }
+    const ms = this.backoff.delay(++this.attempts);
+    this.onStatus(`${why} – neuer Versuch in ${Math.max(1, Math.round(ms / 1000))} s`);
+    this.wsRetry = setTimeout(() => this.connectWs(), ms);
+  }
+
+  // ---------- Lebenszeichen und Verbindungstest ----------
+
+  startPings(ws) {
+    this.stopPings();
+    this.ping().then((r) => { if (r && this.ws === ws) this.answersPing = true; });
+    this.pingTimer = setInterval(() => { if (this.answersPing) this.probe(); }, PING_MS);
+  }
+
+  stopPings() {
+    clearInterval(this.pingTimer);
+    this.answersPing = false;
+    for (const p of [...this.pings.values()]) p.done(null);
+  }
+
+  /** Lebt die Verbindung noch? WLAN weg heißt sonst minutenlang „verbunden“. Keine Antwort → neu verbinden. */
+  async probe() {
+    const ws = this.ws;
+    if (!this.answersPing || !this.connected()) return;
+    if (!(await this.ping()) && this.ws === ws) this.lost(ws, 'keine Antwort');
+  }
+
+  /** @returns {Promise<{ms: number, clients: number|null}|null>} Laufzeit und Zahl der empfangenden Programme, null = keine Antwort */
+  ping(timeoutMs = PONG_MS) {
+    if (this.ws?.readyState !== WebSocket.OPEN) return Promise.resolve(null);
+    const id = uuid();
+    return new Promise((resolve) => {
+      const at = Date.now();
+      const timer = setTimeout(() => done(null), timeoutMs);
+      const done = (r) => { clearTimeout(timer); this.pings.delete(id); resolve(r); };
+      this.pings.set(id, { at, done });
+      this.ws.send(JSON.stringify({ dartcam: true, v: PROTOCOL_VERSION, type: 'ping', eventId: id, ts: new Date().toISOString(), payload: { id } }));
+    });
   }
 
   handleCommand(msg, via) {
     if (!msg || typeof msg !== 'object' || typeof msg.cmd !== 'string') return;
+    if (msg.cmd === 'pong') {
+      const p = this.pings.get(msg.id);
+      p?.done({ ms: Date.now() - p.at, clients: Number.isInteger(msg.clients) ? msg.clients : null });
+      return;
+    }
+    if (via === 'broadcast' || via === 'postMessage') this.pageLink = true; // ein Programm auf derselben Seite hört zu
     this.onCommand(msg, via);
   }
 
@@ -102,7 +179,7 @@ export class ExternalApi {
    * eventId ist weltweit eindeutig: Empfänger verwerfen bereits gesehene IDs (Idempotenz),
    * seq ist pro Gerät fortlaufend (Reihenfolge, Lücken erkennen).
    */
-  send(type, payload = {}) {
+  send(type, payload = {}, { matchId = this.getMatchId() } = {}) {
     const msg = {
       dartcam: true,
       v: PROTOCOL_VERSION,
@@ -112,7 +189,7 @@ export class ExternalApi {
       type,
       ts: new Date().toISOString(),
       device: this.deviceId,
-      matchId: this.getMatchId(),
+      matchId,
       payload,
     };
     return this.deliver(msg);
@@ -123,11 +200,16 @@ export class ExternalApi {
     return this.deliver({ ...msg, attempt });
   }
 
-  configured() { return !!(this.cfg.wsUrl || this.cfg.webhookUrl); }
-  connected() { return this.ws?.readyState === WebSocket.OPEN; }
+  configured() { return !!(this.cfg.wsUrl || this.cfg.webhookUrl || this.pageLink); }
+  connected() { return this.cfg.wsUrl ? this.ws?.readyState === WebSocket.OPEN : this.pageLink; }
+  /** Nur Webhook: Der Weg kann nichts zurückmelden. */
+  oneWay() { return !this.cfg.wsUrl && !this.pageLink && !!this.cfg.webhookUrl; }
+  /** Ergebnis des letzten Webhook-Aufrufs: angekommen (true) oder Netzfehler (false). */
+  posted() { return this.lastPost || Promise.resolve(false); }
 
   deliver(msg) {
     const type = msg.type;
+    if (this.cfg.dryRun && type !== 'hello') return msg; // Probelauf: verbinden ja, Punkte und Ereignisse nein
     const json = JSON.stringify(msg);
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(json);
     else if (this.cfg.wsUrl && type !== 'score_updated') {
@@ -136,10 +218,11 @@ export class ExternalApi {
     }
     if (this.cfg.webhookUrl) {
       // text/plain + no-cors vermeidet CORS-Preflight; der Empfänger parst den Body als JSON
-      fetch(this.cfg.webhookUrl, {
+      const post = fetch(this.cfg.webhookUrl, {
         method: 'POST', mode: 'no-cors', keepalive: true, body: json,
         headers: { 'Content-Type': 'text/plain' },
-      }).catch(() => {});
+      }).then(() => true, () => false);
+      if (type === 'turn_completed' || type === 'turn_revoked') this.lastPost = post;
     }
     try { this.channel?.postMessage(msg); } catch { /* egal */ }
     if (window.parent !== window) window.parent.postMessage(msg, '*');

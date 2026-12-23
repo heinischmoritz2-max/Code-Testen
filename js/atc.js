@@ -81,7 +81,7 @@ export class AtcGame extends X01Game {
     const d = seg(a.n, a.m);
     this.logDart(a, d);
     const dart = {
-      ...d, point: a.p, source: a.src, reasons: a.why, corrected: !!a.corr, rid: a.rid,
+      ...d, point: a.p, source: a.src, reasons: a.why, corrected: !!a.corr, bounceOut: !!a.bo, rid: a.rid,
       confidence: a.c, errMm: a.e, method: a.mt, cams: a.k, target: this.targetOf(),
     };
     turn.darts.push(dart);

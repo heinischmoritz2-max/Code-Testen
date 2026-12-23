@@ -5,11 +5,13 @@ export const BACKUP_FORMAT = 'dartcam-backup-v1';
 // Gerätebezogene Schlüssel, die beim Einspielen nie überschrieben werden
 // (deviceId = Kennung dieses Geräts, match = hier gerade laufendes Spiel, pairCode/pairToken = Kopplungscode dieses
 // Geräts: Hätten zwei Geräte denselben, nähmen sie sich gegenseitig die Kameras weg)
-const DEVICE_KEYS = new Set(['deviceId', 'match', 'pairCode', 'pairToken']);
+const DEVICE_KEYS = new Set(['deviceId', 'match', 'pairCode', 'pairToken', 'transfer', 'transferLog']);
 
 /** @param {Record<string, any>} data alle Einträge (Schlüssel ohne Präfix „dartcam.“, Werte bereits geparst) */
 export function createBackup(data, meta = {}) {
-  const { pairToken: _, ...rest } = data; // Schlüssel dieses Geräts – gehört nicht in eine Datei, die man weitergibt
+  // Schlüssel dieses Geräts und offene Übertragungen gehören nicht in eine Datei, die man weitergibt
+  const { pairToken: _, transfer: _q, transferLog: _l, ...rest } = data;
+  if (isObj(rest.settings)) { const { token: _t, ...settings } = rest.settings; rest.settings = settings; } // ebenso der Token der Schnittstelle
   return { format: BACKUP_FORMAT, app: 'DartKamm', createdAt: new Date().toISOString(), ...meta, data: rest };
 }
 
@@ -69,7 +71,7 @@ function cleanHistory(h) {
   };
   for (const k of HISTORY_NUM) out[k] = num(h[k]);
   out.players = (Array.isArray(h.players) ? h.players : []).filter(isObj).slice(0, 8).map((p) => {
-    const q = { name: str(p.name, 40) ?? '?', profileId: idOrNull(p.profileId) };
+    const q = { name: str(p.name, 40) ?? '?', profileId: idOrNull(p.profileId), external: p.external === true || undefined };
     for (const k of HISTORY_PLAYER_NUM) q[k] = num(p[k]);
     return q;
   });
@@ -135,6 +137,9 @@ export function replaceData(current, incoming) {
   const out = {};
   for (const [k, v] of Object.entries(incoming)) if (!DEVICE_KEYS.has(k)) out[k] = v;
   for (const k of DEVICE_KEYS) if (k in current) out[k] = current[k];
+  // Der Token steht nicht in der Sicherung. Behalten nur für dieselbe Adresse – sonst ginge er an einen fremden Empfänger.
+  const old = current.settings, neu = out.settings;
+  if (isObj(neu) && isObj(old) && old.token && !neu.token && neu.wsUrl === old.wsUrl && neu.webhookUrl === old.webhookUrl) out.settings = { ...neu, token: old.token };
   return out;
 }
 

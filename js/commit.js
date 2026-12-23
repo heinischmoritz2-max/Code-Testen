@@ -196,6 +196,15 @@ export class CommitManager {
     if (this.advance && !silentAdvance) { this.advance = false; this.onAdvance(); }
   }
 
+  /**
+   * Eine gewertete Aufnahme wurde ganz zurückgenommen (Rückgängig bis in die vorige Aufnahme): nicht mehr gewertet.
+   * Wird sie neu geworfen, gilt sie wieder als neue Wertung – samt Leg-/Spielende. @returns {boolean} ob sie gewertet war
+   */
+  revoke(key) {
+    this.sentExtras.delete(key);
+    return this.committed.delete(key);
+  }
+
   /** Aktuellen Stand der Wartezeit an eine neuere Sicht anpassen (ohne Neustart). */
   setLatestView(view) { if (this.countdown?.key === view.key && this.countdown.signature === view.signature) this.latestView = view; }
 

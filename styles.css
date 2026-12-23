@@ -268,6 +268,9 @@ select { text-overflow: ellipsis; }
 table.measure { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.measure th, table.measure td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 table.measure td:first-child, table.measure th:first-child { text-align: left; white-space: normal; }
+.field-group { border: 1px solid var(--line); border-radius: 10px; margin: 10px 0; padding: 2px 12px 4px; min-width: 0; }
+.field-group legend { font-size: 14px; color: var(--muted); padding: 0 4px; }
+.field-group .check { margin: 8px 0; }
 h3.small-h { font-size: 14px; margin: 14px 0 4px; }
 @media (min-width: 700px) { #pl-table td:last-child { white-space: normal; } } /* iPad: Knöpfe untereinander, dann passt die Tabelle ganz ins Bild */
 #pl-table .btn { margin: 2px 0; }
@@ -454,12 +457,52 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
 .status-panel .st-warn i { background: #feca57; }
 .status-panel .st-error i { background: #ff6b6b; }
 .status-panel .st-off i { background: #555; }
-.sync-conflict, .bg-warning { border: 1px solid #ff6b6b; background: rgba(255, 107, 107, 0.1); border-radius: 10px; padding: 10px; margin: 8px 0; font-size: 14px; }
-.bg-warning { border-color: #feca57; background: rgba(254, 202, 87, 0.1); }
-.sync-conflict p, .bg-warning p { margin: 6px 0; }
-.target-info { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; }
-.target-info p { margin: 4px 0; }
-.target-info .st-ok { color: #26de81; } .target-info .st-warn { color: #feca57; } .target-info .st-error { color: #ff6b6b; }
+.bg-warning { border: 1px solid #feca57; background: rgba(254, 202, 87, 0.1); border-radius: 10px; padding: 10px; margin: 8px 0; font-size: 14px; }
+.bg-warning p { margin: 6px 0; }
+/* ---------- Punkte an andere Apps: Karten im Spiel, Einstellungen ---------- */
+.tcards { display: grid; gap: 8px; margin: 8px 0; }
+.tcard { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px 10px; background: var(--panel-2); font-size: 14px; min-width: 0; }
+.tcard.todo { border-color: var(--accent); }
+.tcard.bad { border-color: #ff6b6b; background: rgba(255, 107, 107, 0.1); }
+.tcard header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tcard-tag { font-size: 12px; color: var(--muted); }
+.tcard-more { margin-left: auto; font-size: 12px; color: var(--warn); }
+.tcard-off { display: none; margin-left: auto; background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; padding: 8px; cursor: pointer; }
+.tcard-more + .tcard-off { margin-left: 0; }
+.manual-mode .tcard-off { display: block; } /* dort ist der Tab „Dart-Apps“ nicht zu sehen */
+.tcard-main { display: flex; align-items: center; gap: 14px; margin: 2px 0 8px; }
+.tcard-big { font-size: 52px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; color: #26de81; flex: none; }
+.tcard-big.long { font-size: 24px; flex: 0 1 auto; overflow-wrap: anywhere; }
+.tcard-text { min-width: 0; overflow-wrap: anywhere; }
+.tcard-text small { display: block; color: var(--muted); }
+.tcard p { margin: 4px 0; }
+.tcard .row { margin: 6px 0 0; }
+.tcards > .row { margin: 0; }
+.tcard .btn { white-space: normal; }
+.tcard .btn.primary { flex: 1 1 auto; }
+.tcard-warn { color: var(--warn); }
+.tcard-idle { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; color: var(--muted); }
+.tcard-idle b { color: var(--text); }
+.tcard-compare { font-size: 16px; }
+.tcard-ask { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.tcard-ask label { flex: 1 1 180px; font-size: 14px; }
+.tcard-ask input { display: block; width: 100%; margin-top: 4px; font-size: 20px; }
+.itarget { border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px 8px; margin: 8px 0; }
+.itarget.on { border-color: var(--accent-2); }
+.itarget .check { margin: 8px 0; }
+.itarget details summary { padding: 6px 0; cursor: pointer; }
+.itarget ol { padding-left: 20px; margin: 4px 0; }
+.itarget-status { margin: 0; }
+.itarget-status:empty { display: none; }
+.itarget-status, .itest li { overflow-wrap: anywhere; }
+.itarget-status .st-ok, .itest .st-ok { color: #26de81; } .itarget-status .st-warn, .itest .st-warn { color: #feca57; } .itarget-status .st-error, .itest .st-error { color: #ff6b6b; }
+.itest { padding-left: 18px; }
+.ilive { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 13px; }
+.ilive th, .ilive td { text-align: left; vertical-align: top; padding: 5px 6px 5px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.ilive th { width: 38%; color: var(--muted); font-weight: 500; }
+.ilog { list-style: none; padding: 0; margin: 6px 0; max-height: 300px; overflow: auto; -webkit-user-select: text; user-select: text; }
+.ilog li { padding: 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.ilog span { color: var(--muted); } .ilog .k-error, .ilog .k-conflict { color: #ff6b6b; } .ilog .k-ack, .ilog .k-entered, .ilog .k-resolved { color: #26de81; }
 
 /* ---------- Mehrere Live-Videos ---------- */
 .vwall { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); margin: 8px 0; }

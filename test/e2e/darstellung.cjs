@@ -119,6 +119,33 @@ function scan() {
       await check(`Reiter ${tab}`, 'view-master');
     }
 
+    // Punkte an andere Apps: alle Karten in ihren längsten Zuständen, zusammen mit einem Gegner in der anderen App
+    const app = (fn, arg) => p.evaluate(fn, arg);
+    await app((names) => {
+      const m = window.dartcam.master, c = structuredClone(m.transfer.config);
+      for (const id of ['dartcounter', 'dartsscorer180', 'dartkamm_api']) c[id].on = true;
+      window.__conf = structuredClone(m.transfer.config);
+      m.api.pageLink = true;
+      m.transfer.configure({ ...c, release: 'manual' });
+      m.startMatch({ mode: 'x01', startScore: 1001, legsToWin: 3 }, [{ name: names[2] }, { name: names[1], external: true }], 'order');
+    }, NAMES);
+    await check('Eintrag-Hilfe bereit', 'view-master');
+    const turnOf = (n) => app((x) => { const m = window.dartcam.master; for (let i = 0; i < 3; i++) m.addDart({ number: x, multiplier: 3, score: 0, name: '' }, { source: 'manual' }); m.commits.flush(); m.lastAdvance = 0; m.lastNextAt = 0; if (m.game.state.turn.complete) m.advanceTurn(); }, n);
+    await turnOf(20); await turnOf(19);
+    await check('Eintrag-Hilfe mit offenen Aufnahmen', 'view-master');
+    await p.click('#transfer-cards [data-id=dartcounter] [data-t=other]');
+    await check('Eintrag-Hilfe: Stand abfragen', 'view-master');
+    await p.fill('#transfer-cards [data-shown]', '830'); await p.click('#transfer-cards [data-t=check]');
+    await app(() => { const a = window.dartcam.master.transfer.get('dartkamm_api'); a.release(); if (a.head?.msg) a.onAck({ eventId: a.head.msg.eventId, status: 'rejected', reason: 'Empfänger ist mit einem anderen Spiel verbunden' }); window.dartcam.master.transferUi.render(); });
+    if (await p.locator('#transfer-cards .tcard.bad').count() !== 2) add('Karten für Abweichung und Ablehnung fehlen', size, 'Eintrag-Hilfe');
+    await check('Abweichung und Ablehnung', 'view-master');
+    if (play === 'camera') {
+      await app(() => { document.querySelector('.tab[data-tab=api]').click(); document.querySelectorAll('.side-panel details').forEach((d) => { d.open = true; }); document.querySelector('[data-a=test]').click(); });
+      await p.waitForTimeout(100);
+      await check('Reiter Dart-Apps mit allen Zielen', 'view-master');
+    }
+    await app(() => { const m = window.dartcam.master; m.transfer.configure(window.__conf); m.api.pageLink = false; m.startMatch({ mode: 'x01', startScore: 501 }, [{ name: 'Moritz' }], 'order'); });
+
     // Netlifys Abzeichen: „Weiter“ liegt auf normalen iPhones und dem iPad ohne Schieben frei, sonst nach dem Schieben; Meldung darüber
     const badge = await p.evaluate(() => {
       const f = Object.assign(document.createElement('iframe'), { id: 'nl-badge-frame', style: 'position:fixed;bottom:0;right:0;border:0;width:201px;height:64px;z-index:2147483645' });

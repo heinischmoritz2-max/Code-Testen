@@ -419,20 +419,21 @@ const seg = (t) => ({ n: Number(t.replace(/^[TD]/, '')), m: t === '0' ? 0 : t[0]
     },
 
     async abgleich() {
-      const p = await open({ target: 'dartkamm_api', commitDelay: true, commitSeconds: 5 });
+      const p = await open({ integration: { dartkamm_api: { on: true } }, commitDelay: true, commitSeconds: 5 });
+      await p.evaluate(() => { window.dartcam.master.api.pageLink = true; }); // als wäre die App in eine eigene Seite eingebettet
       await start(p, X01, ['Anna', 'Ben']);
       await darts(p, 'T20 T20 >'); // „Weiter“ wertet nach dem Korrekturfenster bzw. sofort
-      await p.evaluate(() => { const m = window.dartcam.master; m.commits.flush(); for (const d of m.integration.deliveries.values()) m.integration.onAck({ eventId: d.msg.eventId, status: 'accepted' }); });
+      await p.evaluate(() => { const m = window.dartcam.master; m.commits.flush(); const a = m.transfer.get('dartkamm_api'); while (a.head) m.transfer.onAck({ eventId: a.head.msg.eventId, status: 'accepted' }); });
       const before = await state(p);
       await darts(p, 'T20'); // laufende Aufnahme, noch nicht gewertet
       const r = await p.evaluate(() => {
         const m = window.dartcam.master, id = m.game.config.id, live = m.game.state.players.map((x) => x.score), cur = m.game.state.current;
         const settled = live.map((x, i) => (i === cur ? x + 60 : x));
-        const ext = (sc) => m.integration.onExternalState({ matchId: id, players: m.game.config.players.map((name, i) => ({ name, score: sc[i] })) });
+        const ext = (sc) => m.transfer.onExternalState({ matchId: id, players: m.game.config.players.map((name, i) => ({ name, score: sc[i] })) });
         return { settled: ext(settled)?.text ?? null, live: ext(live)?.text ?? null, wrong: ext([1, 2])?.text ?? null };
       });
       ok('Abgleich mitten in der Aufnahme: keine falsche „Abweichung“', r.settled === null && r.live === null && !!r.wrong, JSON.stringify({ ...r, before: before.scores }));
-      const sent = await p.evaluate(() => { window.__ev.length = 0; window.dartcam.master.integration.resolve('resend'); return window.__ev.map((e) => ({ t: e.t, s: e.x.state?.players.map((x) => x.score) })); });
+      const sent = await p.evaluate(() => { window.__ev.length = 0; window.dartcam.master.transfer.get('dartkamm_api').resolve('resend'); return window.__ev.map((e) => ({ t: e.t, s: e.x.state?.players.map((x) => x.score) })); });
       ok('„DartKamm-Stand erneut senden“: Stand ohne die laufende Aufnahme, nichts doppelt', sent.length === 1 && sent[0].t === 'score_resync' && sent[0].s.join() === '381,501', JSON.stringify(sent));
       return p;
     },

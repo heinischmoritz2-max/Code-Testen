@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DartKamm → Web-Dart-App
 // @namespace    dartcam
-// @version      1.2
+// @version      1.3
 // @description  Trägt die von DartKamm erkannten Aufnahmen in das Score-Eingabefeld EIGENER Web-Seiten ein.
 // @match        http://localhost/*
 // @match        http://127.0.0.1/*
@@ -100,6 +100,10 @@
           badge.textContent = `DartKamm: Korrektur auf ${msg.payload.bust ? 0 : msg.payload.score} – bitte von Hand ändern`;
           ack(msg, 'rejected', 'Korrektur bitte in der Ziel-App von Hand ändern');
         }
+      }
+      if (MODE === 'turn' && msg.type === 'turn_revoked') { // eingetragene Aufnahme wieder entfernen kann das Skript nicht
+        badge.textContent = `DartKamm: ${msg.payload.bust ? 0 : msg.payload.score} zurückgenommen – bitte von Hand entfernen`;
+        ack(msg, 'rejected', 'Rücknahme bitte in der Ziel-App von Hand');
       }
       if (MODE === 'dart' && msg.type === 'dart_confirmed') enter(msg.payload.segment.name, msg);
     };

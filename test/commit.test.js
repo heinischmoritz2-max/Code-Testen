@@ -153,3 +153,14 @@ test('flush wertet den letzten Stand der Aufnahme und nie einen unbekannten Dart
   tick(20000);
   assert.equal(events.length, 1);
 });
+
+test('Zurückgenommene Aufnahme: gilt nicht mehr als gewertet und wird beim nächsten Mal wieder gemeldet – samt Leg-Ende', () => {
+  const { cm, types } = setup(0);
+  const v = view({ extra: [['leg_completed', {}]] });
+  cm.update(v);
+  assert.equal(cm.revoke('g:1'), true);
+  assert.equal(cm.revoke('g:1'), false, 'nur einmal');
+  assert.equal(cm.isCommitted(v), false);
+  cm.update(v);
+  assert.deepEqual(types(), ['turn_completed', 'leg_completed', 'turn_completed', 'leg_completed']);
+});

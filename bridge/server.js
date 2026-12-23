@@ -67,6 +67,10 @@ function log(...a) { console.log(new Date().toISOString().slice(11, 19), ...a); 
 // ---------------------------------------------------------------------------
 function handleEvent(msg, from) {
   if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
+  if (msg.type === 'ping') { // Lebenszeichen bzw. „Verbindung testen“: nur dem Absender antworten
+    from?.send(JSON.stringify({ cmd: 'pong', id: msg.payload?.id, clients: [...wss.clients].filter((c) => c.role === 'client' && c.readyState === 1).length + sseClients.size }));
+    return;
+  }
   // Duplikate (z. B. nach Wiederverbindung nachgesendet) verwerfen. Eine bewusste Wiederholung
   // (attempt > 1, weil der Empfänger nicht bestätigt hat) wird weitergereicht – Empfänger
   // erkennen Doppelte selbst an der eventId und bestätigen erneut.

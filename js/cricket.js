@@ -67,7 +67,7 @@ export class CricketGame extends X01Game {
     }
     const d = seg(a.n, a.m);
     this.logDart(a, d);
-    const dart = { ...d, point: a.p, source: a.src, reasons: a.why, corrected: !!a.corr, rid: a.rid, confidence: a.c, errMm: a.e, method: a.mt, cams: a.k, marks: 0, points: 0 };
+    const dart = { ...d, point: a.p, source: a.src, reasons: a.why, corrected: !!a.corr, bounceOut: !!a.bo, rid: a.rid, confidence: a.c, errMm: a.e, method: a.mt, cams: a.k, marks: 0, points: 0 };
     turn.darts.push(dart);
     turn.actionIndices.push(this.actions.length - 1);
     p.darts++; p.legDarts++;
@@ -144,7 +144,7 @@ export class CricketGame extends X01Game {
     p.lastTurn = { score: t.marks, darts: t.darts.map((d) => d.name) };
     if (t.marks > p.best) p.best = t.marks;
     s.turns.push({
-      leg: s.legNo, player: t.player, score: t.marks, marks: t.marks, bust: false, checkout: t.checkout,
+      seq: t.seq, leg: s.legNo, player: t.player, score: t.marks, marks: t.marks, bust: false, checkout: t.checkout,
       darts: [...t.darts.map((d) => d.name), ...Array(t.missed || 0).fill('Miss')], dartsUsed: t.darts.length + (t.missed || 0),
     });
   }

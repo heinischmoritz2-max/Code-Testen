@@ -24,7 +24,7 @@ const html = '<!doctype html><title>Test</title><form onsubmit="return false"><i
   await dc.addScriptTag({ content: script });
   // DartKamm mit Ziel „DartKamm-Schnittstelle“
   const app = await ctx.newPage();
-  await app.addInitScript(() => { if (!sessionStorage.getItem('i')) { sessionStorage.setItem('i', 1); localStorage.setItem('dartcam.settings', JSON.stringify({ speech: false, commitDelay: false, wsUrl: 'ws://localhost:8787/ws', target: 'dartkamm_api' })); } });
+  await app.addInitScript(() => { if (!sessionStorage.getItem('i')) { sessionStorage.setItem('i', 1); localStorage.setItem('dartcam.settings', JSON.stringify({ speech: false, commitDelay: false, wsUrl: 'ws://localhost:8787/ws', integration: { dartkamm_api: { on: true } } })); } });
   await app.goto('http://localhost:8080/#master');
   await app.waitForFunction(() => /verbunden/.test(document.querySelector('#api-status').textContent), null, { timeout: 10000 });
   await own.waitForTimeout(1500);

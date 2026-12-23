@@ -76,6 +76,7 @@
           <div data-st="video"><i></i><small>Live-Video</small><span>–</span></div>
           <div data-st="opponent"><i></i><small>Gegner</small><span>–</span></div>
         </div>
+        <div id="transfer-cards" class="tcards" hidden></div>
         <div id="bulloff" class="bulloff" hidden>
           <h3>Ausbullen <small class="muted">– wer näher an der Mitte ist, beginnt</small></h3>
           <div id="bulloff-status" class="bulloff-status"></div>
@@ -114,14 +115,6 @@
         </div>
         <div class="checkout" id="checkout"></div>
         <div class="message" id="message"></div>
-        <div class="sync-conflict" id="sync-conflict" hidden>
-          <b>Abweichung beim Spielstand</b> – die Übertragung ist angehalten, bis du entscheidest.
-          <p id="sync-conflict-text"></p>
-          <div class="row wrap">
-            <button class="btn small primary" data-resolve="resend">DartKamm-Stand erneut senden</button>
-            <button class="btn small" data-resolve="accept">Geprüft – DartKamm stimmt, weiter</button>
-          </div>
-        </div>
         <div class="bg-warning" id="bg-warning" hidden>
           <b>Hintergrundbetrieb eingeschränkt</b>
           <p id="bg-warning-text"></p>
@@ -165,7 +158,7 @@
         <div class="tabs">
           <button class="tab active" data-tab="cams">Kameraverwaltung</button>
           <button class="tab" data-tab="online">Online</button>
-          <button class="tab" data-tab="api">Schnittstelle</button>
+          <button class="tab" data-tab="api">Dart-Apps</button>
           <button class="tab" data-tab="measure">Messung</button>
         </div>
 
@@ -279,16 +272,16 @@
         </div>
 
         <div class="tab-body" data-tab="api">
-          <label class="field">Ziel für die Punkte <select id="api-target"></select></label>
-          <div class="target-info small" id="target-info"></div>
-          <p class="small">Über die Schnittstelle bekommen eigene oder ausdrücklich erlaubte Programme (Scoreboards, Overlays, eigene Plattformen) jeden erkannten Dart live. Als übertragen gilt eine Aufnahme erst, wenn der Empfänger sie bestätigt. Details: <a href="docs/API.md" target="_blank">API-Doku</a>, <a href="docs/INTEGRATION.md" target="_blank">Integrationen</a>.</p>
+          <div id="integration-settings"></div>
+          <h3 class="small-h">Verbindung für eigene Programme</h3>
+          <p class="small">Über die DartKamm-Schnittstelle bekommen eigene oder ausdrücklich erlaubte Programme (Scoreboards, Overlays, eigene Plattformen) jeden Dart live. Details: <a href="docs/API.md" target="_blank">API-Doku</a>, <a href="docs/INTEGRATION.md" target="_blank">Integrationen</a>.</p>
           <label class="field">WebSocket-URL <input id="api-ws" placeholder="wss://mein-pc.local:8443/ws" autocomplete="off"></label>
           <label class="field">Webhook-URL (HTTP POST) <input id="api-webhook" placeholder="https://…" autocomplete="off"></label>
-          <label class="field">Token (optional) <input id="api-token" autocomplete="off"></label>
+          <label class="field">Token (optional) <input id="api-token" type="password" autocomplete="off"></label>
           <label class="check"><input type="checkbox" id="api-detect-only"> Nur Erkennung (kein eigenes Spiel, Würfe nur weiterleiten)</label>
           <div class="row"><button class="btn small" id="btn-api-save">Übernehmen</button><span class="muted small" id="api-status">aus</span></div>
           <details>
-            <summary>Letzte Ereignisse</summary>
+            <summary>Letzte Ereignisse (dieser Sitzung)</summary>
             <pre class="log" id="api-log"></pre>
           </details>
         </div>
@@ -390,6 +383,10 @@
       <div class="row wrap">
         <input id="ng-guest" placeholder="Gast (Name)" maxlength="20">
         <button type="button" class="btn small" id="ng-add-guest">+ Gast</button>
+      </div>
+      <div class="row wrap" id="ng-external-row" hidden>
+        <button type="button" class="btn small" id="ng-add-external">+ Gegner in der anderen App</button>
+        <small class="muted">spielt z. B. online in DartCounter – hier zählen nur seine Legs</small>
       </div>
       <div class="row wrap">
         <select id="ng-bot" aria-label="Bot-Stärke"></select>
@@ -608,6 +605,10 @@
       <label class="field">Korrekturzeit in Sekunden <input type="number" name="commitSeconds" min="1" max="30" step="1" value="5"></label>
       <p class="muted small">Jeder Wurf wird sofort angesagt, aber erst nach der Korrekturzeit an andere Apps gemeldet und die nächste Aufnahme freigegeben. In dieser Zeit kann korrigiert werden. Ist die Funktion aus, wird sofort gewertet. Nicht sicher erkannte Darts werden nie gewertet – sie müssen eingetragen werden.</p>
       <label class="check"><input type="checkbox" name="fillMiss"> Beim Ziehen auch mit weniger als 3 erkannten Darts weiterschalten (fehlende zählen als 0 – im Korrekturfenster prüfen)</label>
+      <fieldset class="field-group"><legend>Eintrag-Hilfe: zeigt, was du in der anderen App eintippst</legend>
+        <label class="check"><input type="checkbox" name="appDartcounter"> DartCounter</label>
+        <label class="check"><input type="checkbox" name="appDartsscorer"> Darts Scorer 180</label>
+      </fieldset>
       <label class="field">Empfindlichkeit der eigenen Kamera <input type="range" name="sensitivity" min="0.5" max="2" step="0.1"></label>
       <label class="field">Bildauflösung der eigenen Kamera <select name="camRes"><option value="4k">4K – genauer (Standard)</option><option value="hd">Full HD – spart Akku</option></select></label>
       <div class="row wrap">
