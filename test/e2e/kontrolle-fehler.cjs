@@ -396,6 +396,28 @@ const seg = (t) => ({ n: Number(t.replace(/^[TD]/, '')), m: t === '0' ? 0 : t[0]
       return p;
     },
 
+    // Umbenennen/Löschen in der Einzelansicht (auf dem iPhone liegen die Knöpfe der Tabelle außerhalb des Bildes)
+    async spieleransicht() {
+      const p = await open();
+      p.removeAllListeners('dialog');
+      let answer = 'Moritz';
+      p.on('dialog', (d) => d.accept(d.type() === 'prompt' ? answer : undefined));
+      await p.evaluate(() => { for (const n of ['Morits', 'Annabell']) window.dartcam.master.playerStore.create(n); });
+      await p.click('#btn-players');
+      await p.click('#pl-table a:text-is("Morits")');
+      await p.click('#pl-detail [data-pl=rename]');
+      const names = () => p.evaluate(() => ({ title: document.querySelector('#pl-detail h4').textContent, table: [...document.querySelectorAll('#pl-table a')].map((a) => a.textContent).sort().join(), stored: window.dartcam.master.playerStore.list().map((x) => x.name).sort().join() }));
+      let n = await names();
+      ok('Spieler in der Einzelansicht umbenannt: Überschrift, Tabelle und Speicher', n.title === 'Moritz' && n.table === 'Annabell,Moritz' && n.stored === n.table, JSON.stringify(n));
+      answer = 'Annabell';
+      await p.click('#pl-detail [data-pl=rename]');
+      n = await names();
+      ok('Name schon vergeben: bleibt, mit sichtbarer Meldung', n.title === 'Moritz' && n.stored === 'Annabell,Moritz' && await p.evaluate(() => document.querySelector('.toast').classList.contains('show') && !!document.querySelector('#dlg-players .toast')), await toastText(p));
+      await p.click('#pl-detail [data-pl=delete]');
+      ok('Spieler in der Einzelansicht gelöscht', await p.isHidden('#pl-detail') && (await names()).stored === 'Annabell', (await names()).stored);
+      return p;
+    },
+
     async abgleich() {
       const p = await open({ target: 'dartkamm_api', commitDelay: true, commitSeconds: 5 });
       await start(p, X01, ['Anna', 'Ben']);

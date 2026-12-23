@@ -146,8 +146,18 @@ function loadCalib(key) {
 // ---------------------------------------------------------------------------
 // Hilfen
 // ---------------------------------------------------------------------------
+/** Offene Dialoge liegen im Browser immer ganz oben – die Meldung muss mit hinein, sonst steht sie unsichtbar dahinter. */
+const toastEl = $('#toast');
+function placeToast() {
+  const open = [...document.querySelectorAll('dialog[open]')];
+  const host = open.find((d) => d.contains(document.activeElement)) || open.at(-1) || document.body;
+  if (toastEl.parentElement !== host) host.appendChild(toastEl);
+}
+document.addEventListener('close', placeToast, true); // Dialog zu: Die Meldung bleibt auf der Seite stehen
+
 function toast(text, ms = 2500) {
-  const t = $('#toast');
+  const t = toastEl;
+  placeToast();
   t.textContent = text;
   t.classList.add('show');
   clearTimeout(toast.timer);
@@ -1178,7 +1188,7 @@ const master = {
       playersEl.innerHTML = sum.players.map((p, i) => `
         <div class="player ${i === sum.current && !sum.finished ? 'active' : ''} ${sum.winner === i && sum.players.length > 1 ? 'winner' : ''}${p.out ? ' out' : ''}">
           <div class="p-name">${escapeHtml(p.name)}${this.mode === 'online' && i === this.myIndex ? ' <small>(du)</small>' : ''}${this.participant(i)?.bot ? ` <span class="bot">🤖 Ø ~${botLevel(this.participant(i).bot).average}</span>` : ''}</div>
-          <div class="p-score-row"><div class="p-score">${escapeHtml(p.display ?? p.score)}</div>${this.lastRoundsHtml(i)}</div>
+          <div class="p-score-row"><div class="p-score" style="--len:${String(p.display ?? p.score).length}">${escapeHtml(p.display ?? p.score)}</div>${this.lastRoundsHtml(i)}</div>
           <div class="p-stats">${this.isTraining()
             ? this.game.chips(i).map((c) => `<span>${escapeHtml(c)}</span>`).join('')
             : this.isCricket()
@@ -3018,13 +3028,8 @@ const master = {
       } catch (e) { $('#pl-error').textContent = e.message; }
     };
     $('#pl-new').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#pl-create').click(); } };
-    $('#pl-detail').onclick = (e) => {
-      const b = e.target.closest('[data-pl=heat]');
-      if (!b) return;
-      const p = this.playerStore.get(b.dataset.id);
-      if (p) this.openHeatmap({ title: `Treffer-Heatmap – ${p.name}`, profileId: p.id });
-    };
-    $('#pl-table').onclick = (e) => {
+    // Tabelle und Einzelansicht: gleiche Aktionen (in der Tabelle liegen Umbenennen/Löschen auf dem iPhone außerhalb des Bildes)
+    $('#pl-table').onclick = $('#pl-detail').onclick = (e) => {
       const b = e.target.closest('[data-pl]');
       if (!b) return;
       e.preventDefault();
@@ -3034,7 +3039,8 @@ const master = {
       if (b.dataset.pl === 'rename') {
         const name = prompt('Neuer Name', p.name);
         if (name == null) return;
-        try { this.playerStore.rename(id, name); $('#pl-error').textContent = ''; } catch (err) { $('#pl-error').textContent = err.message; }
+        try { this.playerStore.rename(id, name); $('#pl-error').textContent = ''; } catch (err) { $('#pl-error').textContent = err.message; toast(err.message); }
+        if ($('#pl-detail').dataset.id === id) $('#pl-detail h4').textContent = this.playerStore.get(id).name;
       }
       if (b.dataset.pl === 'delete' && confirm(`Spieler „${p.name}“ und seine Gesamtstatistik löschen? (Der Spielverlauf bleibt erhalten.)`)) {
         this.playerStore.remove(id);
@@ -3055,6 +3061,7 @@ const master = {
           ${s.trainingLine ? `<p class="small">${escapeHtml(s.trainingLine)}</p>` : ''}
           <p class="small">Treffer-Heatmap: ${s.throwCount} Darts mit Position <button type="button" class="btn small" data-pl="heat" data-id="${escapeHtml(id)}">🎯 Heatmap anzeigen</button></p>
           <p class="small">Around the Clock: Spiele ${s.atcMatches} · Siege ${s.atcWins} · Trefferquote ${s.atcHitRate != null ? fmtAvg(s.atcHitRate) + ' %' : '–'} · bestes Leg ${s.atcBestLeg != null ? s.atcBestLeg + ' Darts' : '–'}</p>
+          <div class="row wrap"><button type="button" class="btn small ghost" data-pl="rename" data-id="${escapeHtml(id)}">Umbenennen</button><button type="button" class="btn small ghost" data-pl="delete" data-id="${escapeHtml(id)}">Löschen</button></div>
           <section class="pg"><h4>📈 Entwicklung über die Zeit</h4><div id="pg-box"></div></section>`;
         this.renderProgress(id);
         return;

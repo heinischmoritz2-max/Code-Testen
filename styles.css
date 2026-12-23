@@ -105,7 +105,7 @@ select { text-overflow: ellipsis; }
 .player { background: var(--panel-2); border: 2px solid transparent; border-radius: var(--radius); padding: 12px 14px; transition: border-color .2s; container-type: inline-size; }
 .player.active { border-color: var(--accent); background: var(--active); }
 .player.winner { border-color: var(--warn); }
-.p-name { font-weight: 600; color: var(--muted); }
+.p-name { font-weight: 600; color: var(--muted); overflow-wrap: anywhere; }
 .player.active .p-name { color: var(--text); }
 .p-score { --p-max: clamp(48px, 9vw, 92px); font-size: var(--p-max); font-weight: 800; line-height: 1; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
 /* Restpunkte mit den letzten zwei Runden daneben (blass, neueste oben) */
@@ -122,7 +122,7 @@ select { text-overflow: ellipsis; }
 .p-stats { display: flex; gap: 12px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
 
 .turn { display: flex; gap: 10px; align-items: stretch; }
-.turn-darts { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.turn-darts { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .dart-box {
   font: inherit; font-size: 28px; font-weight: 700; color: var(--muted); background: var(--bg);
   border: 2px dashed var(--line); border-radius: 12px; min-height: 72px; cursor: pointer;
@@ -134,7 +134,7 @@ select { text-overflow: ellipsis; }
 .turn-total small { color: var(--muted); font-size: 12px; }
 .checkout { min-height: 26px; margin-top: 10px; color: var(--warn); font-weight: 700; font-size: 18px; }
 .message { min-height: 24px; color: var(--text); }
-.actions { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 8px; margin-top: 10px; }
+.actions { display: grid; grid-template-columns: 1fr 1fr minmax(0, 1.3fr); gap: 8px; margin-top: 10px; }
 #btn-keypad[hidden] + #btn-next { grid-column: span 2; } /* Spiele ohne Summen-Eingabe: „Weiter“ bleibt rechts am Rand */
 
 .board-wrap { max-width: 420px; margin: 0 auto; }
@@ -268,12 +268,12 @@ table.measure { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.measure th, table.measure td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 table.measure td:first-child, table.measure th:first-child { text-align: left; white-space: normal; }
 h3.small-h { font-size: 14px; margin: 14px 0 4px; }
-#pl-table td:last-child { white-space: normal; }
+@media (min-width: 700px) { #pl-table td:last-child { white-space: normal; } } /* iPad: Knöpfe untereinander, dann passt die Tabelle ganz ins Bild */
 #pl-table .btn { margin: 2px 0; }
 table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(--accent, #2f6fdf) 10%, transparent); }
 @media (max-width: 440px) { .tabs { display: grid; grid-template-columns: 1fr 1fr; } }
+@media (max-width: 600px) { .tab { padding: 10px 4px; font-size: 14px; } }
 @media (max-width: 480px) {
-  .tab { padding: 10px 4px; font-size: 14px; }
   .actions .btn { padding: 10px 6px; }
   .master { padding: 10px; gap: 10px; }
   .panel { padding: 12px; }
@@ -448,7 +448,7 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
 .status-panel > div { display: grid; grid-template-columns: 10px 1fr; column-gap: 6px; align-items: start; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; min-width: 0; }
 .status-panel i { grid-row: span 2; width: 10px; height: 10px; border-radius: 50%; margin-top: 3px; background: #666; }
 .status-panel small { color: var(--muted); }
-.status-panel span { overflow-wrap: anywhere; -webkit-hyphens: auto; hyphens: auto; }
+.status-panel span { overflow-wrap: anywhere; }
 .status-panel .st-ok i { background: #26de81; }
 .status-panel .st-warn i { background: #feca57; }
 .status-panel .st-error i { background: #ff6b6b; }
@@ -653,8 +653,9 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
   .manual-mode .p-stats span:not(:first-child) { display: none; }
   .manual-mode .p-score { --p-max: 40px; }
   .manual-mode .players { margin: 6px 0; }
-  .manual-mode .actions { grid-template-columns: max-content max-content 1fr; gap: 6px; }
+  .manual-mode .actions { grid-template-columns: max-content max-content minmax(0, 1fr); gap: 6px; }
   .manual-mode .actions .btn { white-space: nowrap; font-size: 15px; padding: 6px 10px; }
+  .manual-mode #btn-next { white-space: normal; line-height: 1.15; } /* „Weiter spielen ›“ nach dem Spielende: zwei Zeilen */
   .manual-mode .dart-box { min-height: 44px; }
   .manual-mode .dart-pad button { min-height: 48px; font-size: 20px; }
   .manual-mode .actions .btn { min-height: 48px; }
@@ -686,6 +687,7 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
   .manual-mode .panel { padding: 8px; }
   .manual-mode .visit-sum { padding: 4px 8px; }
   .manual-mode .actions .btn { white-space: nowrap; font-size: 16px; padding: 6px; }
+  .manual-mode #btn-next { white-space: normal; line-height: 1.15; }
   .manual-mode .p-score { --p-max: 44px; }
   .manual-mode .players { margin: 8px 0; }
 }
@@ -709,3 +711,14 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
 /* Schmal: 🌐 und 🔌 stehen auch in der Statusleiste darunter („Gegner“, „Dart-App / Ziel“), ganz schmal auch die Kamerazahl */
 @media (max-width: 430px) { #chip-online, #chip-api { display: none; } }
 @media (max-width: 350px) { #view-master .chips { display: none; } }
+
+/* iPhone quer: Schnitt-Kacheln zweispaltig */
+@media (orientation: landscape) and (max-height: 520px) { .manual-mode .avg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Schmales Fenster neben einer anderen App (iPad „Slide Over“, 320 px) */
+@media (max-width: 350px) {
+  .dart-box { font-size: 22px; padding: 0; }
+  .turn-total { min-width: 70px; }
+  .avg-grid b { font-size: 16px; }
+  .status-panel span { -webkit-hyphens: auto; hyphens: auto; }
+  .actions .btn, .manual-mode .actions .btn { font-size: 14px; padding: 6px 2px; }
+}
