@@ -87,6 +87,14 @@ const SPY = () => {
   await next();
   await seq('T', '20', 'T', '20', 'T', '20');
   await next();
+  const last = () => p.evaluate(() => [...document.querySelectorAll('#players .player')].map((el) => [...el.querySelectorAll('.p-last span')].map((x) => x.textContent)));
+  let lr = await last();
+  ok('letzte Runden neben dem Rest: A 180 · 180, B 85', JSON.stringify(lr) === '[["180","180"],["85"]]', JSON.stringify(lr));
+  ok('letzte Runden blass (nicht so stark wie der Rest)', await p.evaluate(() => {
+    const el = document.querySelector('#players .p-last'); const sc = document.querySelector('#players .p-score');
+    const r1 = el.getBoundingClientRect(), r2 = sc.getBoundingClientRect();
+    return Number(getComputedStyle(el).opacity) < 0.8 && parseFloat(getComputedStyle(el).fontSize) < parseFloat(getComputedStyle(sc).fontSize) && r1.left >= r2.right && r1.top < r2.bottom && r1.bottom > r2.top;
+  }));
   // Rückgängig und Korrigieren
   await seq('T', '20');
   await p.click('#btn-undo');
@@ -125,6 +133,8 @@ const SPY = () => {
   await p.waitForFunction(() => window.dartcam?.master?.inited);
   s = await st(p);
   ok('nach Neuladen: manueller Modus, Stand unverändert', s.mode === 'manual' && s.scores.join('/') === '141/256' && s.cur === 0, JSON.stringify(s));
+  lr = await last();
+  ok('nach Neuladen: nur die letzten zwei Runden, neueste zuerst (A Bust · 180, B 100 · 60)', JSON.stringify(lr) === '[["Bust","180"],["100","60"]]', JSON.stringify(lr));
   // Checkout 141: T20 T19 D12
   await seq('T', '20', 'T', '19', 'D', '12');
   s = await st(p);

@@ -31,6 +31,9 @@ Auf dem Startbildschirm wählst du, wie gezählt wird. Beide Modi nutzen **diese
   bleibt erhalten. Beim Wechsel in den manuellen Modus werden die Kameras dieses Geräts angehalten (ihre
   Auswahl bleibt gespeichert) und Kamera-Treffer zählen nicht mehr; zurück im Kameramodus starten sie wieder.
 * **Spiel fortsetzen:** Läuft ein Spiel, zeigt der Startbildschirm „▶ Spiel fortsetzen“ mit Modus und Spielern.
+* **Letzte zwei Runden:** Neben dem Rest (z. B. 501) steht blass, was der Spieler in seinen letzten zwei Runden
+  im laufenden Leg geworfen hat (neueste oben) – in beiden Modi und allen Spielarten (X01/121/Checkout: Punkte oder
+  „Bust“, Cricket: Marks „M“, Around the Clock: Felder weiter, Bob's 27: +/−, Halve-It: ½ beim Halbieren).
 * **Caller aus/an:** Oben im Spielbildschirm schaltet 🔊/🔇 die Ansagen mit einem Tipp aus oder wieder an
   (in beiden Modi; wird gemerkt; dieselbe Einstellung wie „Punkte ansagen“ unter ⚙︎). Beim Ausschalten
   verstummt auch eine gerade laufende Ansage sofort.

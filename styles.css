@@ -107,6 +107,11 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .p-name { font-weight: 600; color: var(--muted); }
 .player.active .p-name { color: var(--text); }
 .p-score { font-size: clamp(48px, 9vw, 92px); font-weight: 800; line-height: 1; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
+/* Restpunkte mit den letzten zwei Runden daneben (blass, neueste oben) */
+.p-score-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.p-score-row .p-score { flex: 0 0 auto; }
+.p-last { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: clamp(15px, 2.6vw, 26px); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--muted); opacity: .55; white-space: nowrap; pointer-events: none; }
+.p-last span:nth-child(2) { opacity: .6; font-size: .85em; }
 .p-stats { display: flex; gap: 12px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
 
 .turn { display: flex; gap: 10px; align-items: stretch; }

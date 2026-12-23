@@ -1036,7 +1036,7 @@ const master = {
       playersEl.innerHTML = sum.players.map((p, i) => `
         <div class="player ${i === sum.current && !sum.finished ? 'active' : ''} ${sum.winner === i ? 'winner' : ''}${p.out ? ' out' : ''}">
           <div class="p-name">${escapeHtml(p.name)}${this.mode === 'online' && i === this.myIndex ? ' <small>(du)</small>' : ''}${this.participant(i)?.bot ? ` <span class="bot">🤖 Ø ~${botLevel(this.participant(i).bot).average}</span>` : ''}</div>
-          <div class="p-score">${escapeHtml(p.display ?? p.score)}</div>
+          <div class="p-score-row"><div class="p-score">${escapeHtml(p.display ?? p.score)}</div>${this.lastRoundsHtml(i)}</div>
           <div class="p-stats">${this.isTraining()
             ? this.game.chips(i).map((c) => `<span>${escapeHtml(c)}</span>`).join('')
             : this.isCricket()
@@ -1969,6 +1969,36 @@ const master = {
     if (!this.bull?.rethrow()) return;
     this.resetCameras(false);
     this.afterChange();
+  },
+
+  /**
+   * Die letzten zwei Runden eines Spielers im laufenden Leg (neueste zuerst), als Kurztext je Spielart:
+   * X01/121/Checkout: Punkte oder „Bust“, Cricket: Marks, Around the Clock: Felder weiter, Training: Punkte (+/−, ½).
+   */
+  lastRounds(i, n = 2) {
+    const s = this.game?.state;
+    if (!s?.turns) return [];
+    const out = [];
+    for (let k = s.turns.length - 1; k >= 0 && out.length < n; k--) {
+      const t = s.turns[k];
+      if (t.leg !== s.legNo) break;
+      if (t.player !== i) continue;
+      let txt;
+      if (t.bust) txt = 'Bust';
+      else if (this.isCricket()) txt = `${t.marks ?? t.score} M`;
+      else if (this.isAtc()) txt = t.score > 0 ? `+${t.score}` : '0';
+      else if (t.halved) txt = '½';
+      else if (this.game.config.mode === 'bobs27' && Number.isFinite(t.delta)) txt = t.delta < 0 ? `−${-t.delta}` : `+${t.delta}`;
+      else txt = String(t.score);
+      out.push(txt);
+    }
+    return out;
+  },
+
+  lastRoundsHtml(i) {
+    const r = this.lastRounds(i);
+    if (!r.length) return '';
+    return `<div class="p-last" title="Letzte Runden" aria-label="Letzte Runden: ${escapeHtml(r.join(', '))}">${r.map((t) => `<span>${escapeHtml(t)}</span>`).join('')}</div>`;
   },
 
   /** Knopf oben: zeigt, ob der Caller (Ansagen) an ist. */

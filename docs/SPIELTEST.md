@@ -40,6 +40,7 @@ Vorbereitung: Auf dem Startbildschirm **„Manueller Dartmodus“** tippen → �
 | M11 | Spieler 1: **Triple 20, Triple 19, Double 12**. | Checkout 141 → „🏆 … gewinnt das Spiel!“ | [Simuliert ✓] [Gerät] |
 | M12 | Schnell hintereinander zweimal auf **20** tippen (Doppeltipp). | Genau **zwei** Darts (S20, S20), kein Zoomen, kein dritter Dart. | [Gerät] |
 | M13 | Gerät drehen (hoch ↔ quer), iPhone und iPad. | Nichts ragt seitlich heraus; „Weiter“ ist ohne Scrollen sichtbar (iPhone SE: knapp); Tasten gut zu treffen. | [Simuliert ✓] Größen · [Gerät] |
+| M16 | Drei Runden werfen (z. B. 180, 85, 60), einmal überwerfen. Im Kameramodus wiederholen. | Neben dem Rest stehen blass die letzten **zwei** Runden, neueste oben (z. B. „Bust“ über „60“); ältere verschwinden; neues Leg beginnt leer. Gleich im Kameramodus. | [Simuliert ✓] [Gerät] |
 | M15 | Oben auf **🔊** tippen, dann einen Besuch eintragen. Noch einmal tippen (🔇 → 🔊). App neu öffnen. | Nach dem ersten Tipp: „🔇 Caller aus“, **keine** Ansage. Nach dem zweiten: Ansagen wieder da. Die Wahl bleibt nach dem Neuöffnen erhalten. | [Simuliert ✓] [Gerät] (Ton) |
 | M14 | Mitten im Spiel oben auf „✍︎ Manuell“ tippen. | Rückfrage „Ein Spiel läuft … bleibt erhalten“. Abbrechen → bleibt manuell. Bestätigen → Kameramodus mit **demselben** Spielstand. | [Simuliert ✓] [Gerät] |
 
