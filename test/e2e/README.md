@@ -20,7 +20,7 @@ node test/e2e/cricket-heatmap-sicherung.cjs /tmp/dartcam-e2e   # Cricket gegen B
 node test/e2e/weitere-spiele.cjs /tmp/dartcam-e2e    # 121 (Dialog, gegen Bot), Shanghai, Halve-It, Bob's 27, Highscore
 node test/e2e/checkout-trainer-verlauf.cjs          # Checkout-Trainer (gleiche Aufgaben für alle), „Entwicklung“ mit Diagramm
 node test/e2e/manueller-modus.cjs                   # Manueller Dartmodus: ohne Kameradienste, großes Tastenfeld, Sets, Bildschirmgrößen
-node test/e2e/darstellung.cjs                       # Darstellung: 13 Bildschirmgrößen, beide Modi, alle Spiele und Dialoge – nichts ragt heraus oder ist abgeschnitten
+node test/e2e/darstellung.cjs                       # Darstellung: 13 Bildschirmgrößen, beide Modi, alle Spiele und Dialoge – nichts ragt heraus oder ist abgeschnitten, auch mit Netlifys Abzeichen
 node test/e2e/gen-video-normal.cjs /tmp/dartcam-e2e/board-einzeln.y4m einzeln   # Darts einzeln ziehen (kleine Hand)
 node test/e2e/weiter-vor-ziehen.cjs /tmp/dartcam-e2e board-einzeln.y4m           # „Weiter“ vor dem Ziehen → kein Phantom-Dart
 node test/e2e/weiter-vor-ziehen.cjs /tmp/dartcam-e2e                             # dasselbe mit dem normalen Video

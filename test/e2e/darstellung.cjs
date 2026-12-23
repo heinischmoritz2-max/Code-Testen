@@ -9,6 +9,7 @@
 //  - Kopfzeile: alle Knöpfe im Bild, auch mit Online- und Schnittstellen-Anzeige; der Name steht ganz da oder gar nicht
 //  - die letzten zwei Runden bleiben in der Karte ihres Spielers
 //  - Meldungen liegen über offenen Dialogen und bleiben nach dem Schließen stehen
+//  - mit Netlifys Abzeichen (unten rechts, 201 × 64 px): „Weiter“ und Meldungen liegen frei bzw. lassen sich frei schieben
 const { chromium } = require('playwright');
 
 const BASE = process.env.BASE || 'http://localhost:8080';
@@ -117,6 +118,30 @@ function scan() {
       await p.evaluate((t) => { document.querySelector(`.tab[data-tab=${t}]`).click(); document.querySelectorAll('.side-panel details').forEach((d) => { d.open = true; }); }, tab);
       await check(`Reiter ${tab}`, 'view-master');
     }
+
+    // Netlifys Abzeichen: „Weiter“ liegt auf normalen iPhones und dem iPad ohne Schieben frei, sonst nach dem Schieben; Meldung darüber
+    const badge = await p.evaluate(() => {
+      const f = Object.assign(document.createElement('iframe'), { id: 'nl-badge-frame', style: 'position:fixed;bottom:0;right:0;border:0;width:201px;height:64px;z-index:2147483645' });
+      document.body.appendChild(f);
+      const hits = (e) => { const a = f.getBoundingClientRect(), r = e.getBoundingClientRect(); return r.right > a.left && r.bottom > a.top && r.top < a.bottom; };
+      const next = document.querySelector('#btn-next'), toast = document.querySelector('.toast');
+      window.scrollTo(0, 0);
+      const covered = hits(next);
+      toast.textContent = 'Eine längere Meldung, die auf dem iPhone über mehrere Zeilen geht und lesbar bleiben muss'; toast.classList.add('show');
+      toast.style.transition = 'none'; // Endlage messen, nicht die Bewegung dorthin
+      const toastCovered = hits(toast);
+      toast.style.transition = '';
+      toast.classList.remove('show');
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      const last = [...document.querySelectorAll('.view.active button, .view.active summary')].filter((e) => e.offsetParent).pop();
+      const res = { covered, toastCovered, lastCovered: hits(last), scrollable: next.getBoundingClientRect().bottom <= innerHeight - 64 };
+      window.scrollTo(0, 0); f.remove();
+      return res;
+    });
+    if (play === 'manual' && h >= 800 && w >= 375 && badge.covered) add('„Weiter“ liegt unter Netlifys Abzeichen', size, 'Spiel');
+    if (!badge.scrollable) add('„Weiter“ lässt sich nicht über Netlifys Abzeichen schieben', size, 'Spiel');
+    if (badge.toastCovered) add('Meldung liegt unter Netlifys Abzeichen', size, 'Spiel');
+    if (badge.lastCovered) add('Letzter Knopf der Seite liegt unter Netlifys Abzeichen', size, 'Spiel');
 
     // Dialoge
     await p.click('#btn-new-game');
