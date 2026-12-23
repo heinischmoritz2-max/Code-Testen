@@ -160,7 +160,7 @@
       <section class="panel side-panel">
         <div id="board" class="board-wrap"></div>
         <div class="cam-legend" id="cam-legend" hidden></div>
-        <p class="muted small center">Tippe auf die Scheibe oder nutze das Tastenfeld, um einen Dart einzutragen. Tippe zuerst auf ein Dart-Feld oben, um es zu korrigieren.</p>
+        <p class="muted small center board-hint">Tippe auf die Scheibe oder nutze das Tastenfeld, um einen Dart einzutragen. Tippe zuerst auf ein Dart-Feld oben, um es zu korrigieren.</p>
 
         <div class="tabs">
           <button class="tab active" data-tab="cams">Kameraverwaltung</button>
@@ -378,7 +378,7 @@
   </dialog>
 
   <dialog id="dlg-newgame" class="dlg">
-    <form method="dialog" id="form-newgame">
+    <form method="dialog" id="form-newgame" novalidate>
       <h3>Spiel auswählen</h3>
       <div class="field">Spieler <small class="muted">(Reihenfolge = Wurfreihenfolge)</small>
         <ol id="ng-participants" class="participants"></ol>
@@ -511,7 +511,7 @@
   </dialog>
 
   <dialog id="dlg-calc" class="dlg">
-    <form method="dialog">
+    <form method="dialog" novalidate>
       <h3>Schnitt-Rechner</h3>
       <h4>Schnitt berechnen</h4>
       <div class="grid2">
@@ -591,7 +591,7 @@
   </dialog>
 
   <dialog id="dlg-settings" class="dlg">
-    <form method="dialog" id="form-settings">
+    <form method="dialog" id="form-settings" novalidate>
       <h3>Einstellungen</h3>
       <label class="check"><input type="checkbox" name="speech"> Caller: Punkte ansagen (Sprachausgabe) – auch oben über 🔊/🔇</label>
       <label class="field">Sprache der Ansagen
@@ -605,7 +605,7 @@
         </select>
       </label>
       <label class="check"><input type="checkbox" name="commitDelay"> Korrekturzeit vor dem Werten</label>
-      <label class="field">Korrekturzeit in Sekunden <input type="number" name="commitSeconds" min="1" max="30" step="1"></label>
+      <label class="field">Korrekturzeit in Sekunden <input type="number" name="commitSeconds" min="1" max="30" step="1" value="5"></label>
       <p class="muted small">Jeder Wurf wird sofort angesagt, aber erst nach der Korrekturzeit an andere Apps gemeldet und die nächste Aufnahme freigegeben. In dieser Zeit kann korrigiert werden. Ist die Funktion aus, wird sofort gewertet. Nicht sicher erkannte Darts werden nie gewertet – sie müssen eingetragen werden.</p>
       <label class="check"><input type="checkbox" name="fillMiss"> Beim Ziehen auch mit weniger als 3 erkannten Darts weiterschalten (fehlende zählen als 0 – im Korrekturfenster prüfen)</label>
       <label class="field">Empfindlichkeit der eigenen Kamera <input type="range" name="sensitivity" min="0.5" max="2" step="0.1"></label>

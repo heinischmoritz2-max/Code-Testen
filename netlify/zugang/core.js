@@ -113,6 +113,15 @@ export function isNavigation(request) {
   return (request.headers.get('accept') || '').includes('text/html');
 }
 
+// WhatsApp, iMessage, Telegram, Slack & Co. rufen verschickte Links für ihre Vorschau ab, bevor sie jemand antippt;
+// Browser laden Seiten manchmal vorab. Beides darf einen Einmal-Link nicht verbrauchen. („CUBOT“ ist eine Handymarke.)
+const PREVIEW_UA = /facebookexternalhit|whatsapp|uripreview|bingpreview|link ?preview|(?<!cu)bot\b|crawler|spider/i;
+export function isPreview(request) {
+  if (request.method === 'HEAD') return true;
+  const purpose = ['sec-purpose', 'purpose', 'x-purpose', 'x-moz'].map((h) => request.headers.get(h) || '').join(' ');
+  return /prefetch|prerender|preview/i.test(purpose) || PREVIEW_UA.test(request.headers.get('user-agent') || '');
+}
+
 // ------------------------------------------------------------------ Seiten
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -208,7 +217,10 @@ export async function handle(request, { secret, store, next, now = Date.now(), l
   // Verwalter-Gerät weiter Freigabe-Links erzeugen)
   if (url.pathname.startsWith('/_zugang/')) {
     if (access && await isRevoked(access, store, log)) return notFound({ nav: false, cookie: cookieHeader('', 0) });
-    return api(request, url, access, { secret, store, now, log });
+    try { return await api(request, url, access, { secret, store, now, log }); } catch (e) {
+      log('Verwaltung fehlgeschlagen', e);
+      return json({ ok: false, error: 'Der Speicher ist gerade nicht erreichbar. Bitte in einer Minute noch einmal versuchen.' }, 503);
+    }
   }
 
   // Ohne Freigabe: nichts verraten – auch nicht, dass es hier eine App gibt
@@ -249,6 +261,7 @@ export async function currentAccess(request, secret, now = Date.now()) {
 }
 
 async function redeem(request, url, { secret, store, now, log }) {
+  if (request.method !== 'GET' || isPreview(request)) return notFound({ gate: false });
   const token = url.searchParams.get('freigabe') || '';
   const inv = await verify(token, secret);
   // Gefälscht/verändert/unvollständig: wie „gibt es nicht“ (ein freigegebenes Gerät behält seine Offline-Kopie)
@@ -327,11 +340,13 @@ async function api(request, url, access, { secret, store, now, log }) {
   }
   if (route === 'geraete' && request.method === 'GET') {
     if (!store) return json({ ok: false, error: 'Speicher nicht verfügbar' }, 503);
+    // Alle Geräte, auch gesperrte (sie dürfen nie gelöscht werden: ohne Eintrag gälte ihr Cookie wieder).
+    // In Gruppen gleichzeitig lesen – nacheinander dauerte es mit jedem Gerät länger
     const { blobs } = await store.list({ prefix: 'geraet/' });
     const list = [];
-    for (const b of blobs.slice(0, 200)) {
-      const rec = await store.get(b.key, { type: 'json' });
-      if (rec) list.push({ id: b.key.slice('geraet/'.length), ...rec, ich: b.key === `geraet/${access.id}` });
+    for (let i = 0; i < blobs.length; i += 25) {
+      const recs = await Promise.all(blobs.slice(i, i + 25).map(async (b) => [b.key, await store.get(b.key, { type: 'json' })]));
+      for (const [key, rec] of recs) if (rec) list.push({ id: key.slice('geraet/'.length), ...rec, ich: key === `geraet/${access.id}` });
     }
     list.sort((a, b) => (b.created || 0) - (a.created || 0));
     return json({ ok: true, geraete: list });

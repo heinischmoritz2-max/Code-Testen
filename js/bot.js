@@ -55,7 +55,7 @@ export function chooseTarget(score, dartsLeft, { outMode = 'double', needsDouble
   // Punkten: T20, solange danach noch ein sinnvoller Rest bleibt
   if (score - 60 >= minRest && score > 60 + 40) return seg(20, 3);
   // Stellen: Single so wählen, dass ein Lieblingsdoppel übrig bleibt
-  for (const d of [40, 32, 36, 24, 20, 16, 8]) {
+  for (const d of [40, 32, 36, 24, 20, 16, 8, 4, 2]) {
     const s = score - d;
     if (s >= 1 && s <= 20) return seg(s, 1);
   }

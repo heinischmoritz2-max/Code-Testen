@@ -34,6 +34,12 @@ const text = (p, sel) => p.evaluate((s) => document.querySelector(s)?.textConten
     await p.keyboard.press('PageUp');
     await p.waitForTimeout(100);
     ok('Taste zugeordnet', /Bild auf/.test(await text(p, '.bt-keys')));
+    // Eine zweite Aktion antippen, während die erste noch auf ihre Taste wartet: Es zählt die zweite, ihre Anzeige bleibt
+    await p.click('.bt-dev button[data-act="learn"][data-action="undo"]'); await p.waitForTimeout(50);
+    await p.click('.bt-dev button[data-act="learn"][data-action="commit"]'); await p.waitForTimeout(100);
+    ok('Lernmodus gewechselt: Anzeige bleibt sichtbar', /Taste am Pedal drücken/.test(await text(p, '.bt-dev')));
+    await p.keyboard.press('Escape'); await p.waitForTimeout(80);
+    ok('Esc beendet das Lernen, die alte Zuordnung bleibt', !/Taste am Pedal drücken/.test(await text(p, '.bt-dev')) && /Bild auf/.test(await text(p, '.bt-keys')));
     // Erkennung: warten bis der erste Dart (T20, Rückfrage) erkannt ist
     let darts = 0;
     for (let i = 0; i < 40 && !darts; i++) { await p.waitForTimeout(250); darts = await p.evaluate(() => window.dartcam.master.game.state.turn.darts.length); }

@@ -9,6 +9,10 @@ const LOBBY_SLOTS = 10;
 // Zusatzkameras senden alle 3 s ihren Status. Bleibt er so lange aus, ist die Kamera weg
 // (Akku leer, WLAN weg, App geschlossen) – WebRTC selbst merkt das oft erst nach Minuten.
 export const CAMERA_TIMEOUT_MS = 15000;
+const RECONNECT_MS = 2000;   // Pause vor dem erneuten Anmelden beim Vermittlungsserver
+const RETRY_MS = 3000;       // Pause vor dem nächsten Verbindungsversuch der Zusatzkamera
+const DIAL_MS = 12000;       // so lange darf ein Verbindungsversuch dauern
+const HELLO_MS = 10000;      // so lange darf ein neuer Gegner brauchen, bis er sich vorstellt
 
 export function randomCode(len = 6) {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -42,17 +46,123 @@ export function parseIceServers(text) {
   } catch { return null; }
 }
 
-function makePeer(id, settings) {
+/** @param {string} [token] fester Schlüssel zur Kennung: Damit übernimmt dieses Gerät seinen eigenen alten Eintrag sofort wieder. */
+function makePeer(id, settings, token) {
   if (typeof Peer === 'undefined') throw new Error('PeerJS konnte nicht geladen werden');
-  return id ? new Peer(id, peerOptions(settings)) : new Peer(peerOptions(settings));
+  const options = peerOptions(settings);
+  if (token) options.token = token;
+  return id ? new Peer(id, options) : new Peer(options);
+}
+
+const netError = (text, type) => Object.assign(new Error(text), { type });
+
+/** PeerJS-Fehler verständlich machen (dessen eigene Meldungen sind englisch). */
+function errorText(err) {
+  if (['network', 'disconnected', 'server-error', 'socket-error', 'socket-closed'].includes(err.type)) return 'Vermittlungsserver nicht erreichbar – Internetverbindung prüfen';
+  return `Netzwerkfehler: ${err.type || err.message}`;
 }
 
 function onceOpen(peer, timeout = 10000) {
   return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(Object.assign(new Error('Zeitüberschreitung beim Verbinden'), { type: 'timeout' })), timeout);
+    const t = setTimeout(() => reject(netError('Zeitüberschreitung beim Verbinden', 'timeout')), timeout);
     peer.once('open', (id) => { clearTimeout(t); resolve(id); });
-    peer.once('error', (err) => { clearTimeout(t); reject(err); });
+    peer.once('error', (err) => { clearTimeout(t); reject(netError(errorText(err), err.type)); });
+    peer.once('close', () => { clearTimeout(t); reject(netError('Abgebrochen', 'closed')); }); // währenddessen beendet
   });
+}
+
+/**
+ * Beim Vermittlungsserver angemeldet bleiben. PeerJS meldet sich nach einem Netzausfall nicht von selbst wieder an:
+ * Bestehende Verbindungen laufen dann zwar weiter, aber niemand findet dieses Gerät mehr und neue Live-Bilder
+ * kommen nicht zustande.
+ * @param {() => boolean} inUse wird dieser Peer noch gebraucht?
+ */
+function keepSignalling(peer, inUse) {
+  peer.on('disconnected', () => setTimeout(() => {
+    if (!inUse() || peer.destroyed || !peer.disconnected) return;
+    try { peer.reconnect(); } catch { /* inzwischen wieder angemeldet oder beendet */ }
+  }, RECONNECT_MS));
+}
+
+/**
+ * Ist der Aufbau eines Live-Bild-Anrufs stecken geblieben? PeerJS nennt ihn schon „open“ und liefert ein (schwarzes) Bild,
+ * sobald er angenommen ist. Fällt der Vermittlungsserver genau dann aus, kommen nie Bilder – und weil die beiden Geräte
+ * für diesen Anruf nie verbunden waren, erfährt keines, wenn das andere ihn beendet.
+ */
+const stuck = (call) => ['new', 'checking'].includes(call.peerConnection?.iceConnectionState);
+
+/**
+ * Eingehende Live-Bilder annehmen. Je Kamera gilt der neueste Anruf: Meldet sich das Ende eines alten Anrufs erst,
+ * wenn der neue schon läuft (Kamera neu gestartet, neu verbunden), darf das den neuen nicht wegnehmen.
+ * @param peer eigener Anschluss beim Vermittlungsserver
+ * @param {{from?:(call)=>boolean, onStream:Function, onEnd:Function}} o from: Anrufe von anderen ablehnen
+ * @returns {(camId:string)=>void} den laufenden Anruf einer Kamera beenden (will sie noch senden, ruft sie neu an)
+ */
+function takeCalls(peer, { from = () => true, onStream, onEnd }) {
+  const current = new Map();
+  peer.on('call', (call) => {
+    if (!from(call)) { try { call.close(); } catch { /* egal */ } return; }
+    const meta = call.metadata || {};
+    current.set(meta.camId, call);
+    call.answer(); // nur empfangen
+    const timer = setTimeout(() => { if (stuck(call)) call.close(); }, DIAL_MS);
+    call.on('stream', (s) => { if (current.get(meta.camId) === call) onStream(s, meta, call); });
+    call.on('close', () => {
+      clearTimeout(timer);
+      if (current.get(meta.camId) !== call) return;
+      current.delete(meta.camId);
+      onEnd(meta);
+    });
+  });
+  return (camId) => current.get(camId)?.close();
+}
+
+/**
+ * Eigene Live-Bilder an EINEN Empfänger senden: set(Liste) ruft neue an und beendet weggefallene. Kommt ein Anruf nicht
+ * zustande (eines der beiden Geräte gerade nicht beim Vermittlungsserver angemeldet), bleibt er halb aufgebaut stecken oder
+ * reißt er ab, während die Verbindung sonst weiter besteht, meldet das niemand – er wird deshalb nach kurzer Pause wiederholt.
+ */
+class OutCalls {
+  constructor(peer, to, onChange = () => {}) {
+    Object.assign(this, { peer, to, onChange });
+    this.streams = [];      // gewünscht: [{id, label, stream, primary}]
+    this.calls = new Map(); // läuft: id → { call, stream, timer }
+  }
+
+  set(streams) { this.streams = streams; this.sync(); }
+
+  sync() {
+    for (const [id, c] of [...this.calls]) if (!this.streams.some((s) => s.id === id && s.stream === c.stream)) this.end(id);
+    for (const s of this.streams) if (!this.calls.has(s.id)) this.place(s);
+    this.onChange();
+  }
+
+  place({ id, label, stream, primary }) {
+    let call = null;
+    try { call = this.peer.call(this.to, stream, { metadata: { camId: id, label, primary: !!primary } }); } catch (e) { console.warn('Live-Bild konnte nicht gesendet werden', e); }
+    if (!call) { this.retry(); return; } // dieses Gerät ist gerade selbst nicht angemeldet
+    const c = { call, stream };
+    this.calls.set(id, c);
+    const lost = () => {
+      if (this.calls.get(id) !== c) return;
+      this.end(id);
+      this.onChange();
+      this.retry();
+    };
+    c.timer = setTimeout(() => { if (!call.open || stuck(call)) lost(); }, DIAL_MS);
+    call.on('close', lost);
+    limitVideo(call, primary); // Erkennung bleibt in voller Auflösung
+  }
+
+  end(id) {
+    const c = this.calls.get(id);
+    this.calls.delete(id); // zuerst abmelden: Das eigene Beenden ist kein Abriss
+    clearTimeout(c.timer);
+    try { c.call.close(); } catch { /* egal */ }
+  }
+
+  retry() { clearTimeout(this.timer); this.timer = setTimeout(() => this.sync(), RETRY_MS); }
+  close() { this.set([]); clearTimeout(this.timer); }
 }
 
 class Emitter {
@@ -72,33 +182,43 @@ export class DeviceHub extends Emitter {
     super();
     this.settings = settings;
     this.conns = new Map();
+    this.streams = new Map(); // camId → Live-Bild
     this.code = null;
   }
 
-  async open(preferredCode) {
+  /**
+   * @param {string} [preferredCode] bisheriger Kopplungscode dieses Geräts
+   * @param {string} [token] Schlüssel dazu. Ohne ihn gilt der Code nach einem Netzausfall noch bis zu 90 s als belegt –
+   *   das Gerät bekäme einen neuen und die gekoppelten Kameras fänden es nicht mehr.
+   */
+  async open(preferredCode, token) {
     let code = preferredCode || randomCode();
     for (let attempt = 0; attempt < 4; attempt++) {
-      const peer = makePeer(PREFIX + 'dev-' + code, this.settings);
+      const peer = makePeer(PREFIX + 'dev-' + code, this.settings, token);
       try {
-        await onceOpen(peer);
+        await onceOpen(peer, attempt ? 10000 : 5000);
         this.peer = peer;
         this.code = code;
         break;
       } catch (err) {
         peer.destroy();
+        if (err.type === 'timeout' && !attempt) {
+          // Steht der eigene alte Eintrag noch beim Server, übernimmt er ihn, antwortet aber nicht. Das Schließen
+          // räumt den Eintrag ab – der nächste Versuch bekommt denselben Code.
+          await new Promise((r) => { setTimeout(r, 500); });
+          continue;
+        }
         if (err.type !== 'unavailable-id') throw err;
         code = randomCode();
       }
     }
     if (!this.peer) throw new Error('Kein freier Kopplungscode gefunden');
     this.peer.on('connection', (conn) => this.accept(conn));
-    this.peer.on('call', (call) => {
-      const camId = call.metadata?.camId;
-      call.answer(); // nur empfangen
-      call.on('stream', (s) => this.emit('stream', camId, s));
-      call.on('close', () => this.emit('stream', camId, null));
+    this.endCall = takeCalls(this.peer, {
+      onStream: (s, meta) => { this.streams.set(meta.camId, s); this.emit('stream', meta.camId, s); },
+      onEnd: (meta) => { this.streams.delete(meta.camId); this.emit('stream', meta.camId, null); },
     });
-    this.peer.on('disconnected', () => setTimeout(() => !this.peer.destroyed && this.peer.reconnect(), 2000));
+    keepSignalling(this.peer, () => true);
     clearInterval(this.watchdog);
     this.watchdog = setInterval(() => this.dropSilent(), 3000);
     this.emit('open', this.code);
@@ -109,10 +229,16 @@ export class DeviceHub extends Emitter {
   dropSilent(now = Date.now()) {
     for (const [camId, conn] of this.conns) {
       if (now - (conn.lastSeen || 0) <= CAMERA_TIMEOUT_MS) continue;
-      this.conns.delete(camId);
+      this.left(camId);
       try { conn.close(); } catch { /* egal */ }
-      this.emit('cameraLeft', camId);
     }
+  }
+
+  /** Kamera weg: abmelden, ihr Live-Bild gehört zu dieser Verbindung (nach dem Wiederverbinden kommt ein neues). */
+  left(camId) {
+    this.conns.delete(camId);
+    this.emit('cameraLeft', camId);
+    this.endCall?.(camId);
   }
 
   accept(conn) {
@@ -125,15 +251,17 @@ export class DeviceHub extends Emitter {
         // alles weitergeben, was die Kamera über sich meldet (Kalibrierung für die Ringe im Live-Bild,
         // „verschoben“, Bildgröße für den Aufstellungs-Check)
         this.emit('camera', msg.camId, { name: msg.name, calibrated: msg.calibrated, calib: msg.calib || null, lens: msg.lens || null, moved: !!msg.moved, size: msg.size || null, calibAt: msg.calibAt || null, calibSize: msg.calibSize || null });
+        // Das Live-Bild kommt auf einem anderen Weg und kann die Vorstellung überholen (verlorenes WLAN-Paket) → nachreichen
+        const early = this.streams.get(msg.camId);
+        if (early) this.emit('stream', msg.camId, early);
         return;
       }
-      if (conn.camId) this.emit('message', conn.camId, msg);
+      if (!conn.camId) return;
+      if (msg?.t === 'status' && msg.active === false) this.endCall?.(conn.camId); // Kamera dort aus: kein stehendes Bild
+      this.emit('message', conn.camId, msg);
     });
     conn.on('close', () => {
-      if (conn.camId && this.conns.get(conn.camId) === conn) {
-        this.conns.delete(conn.camId);
-        this.emit('cameraLeft', conn.camId);
-      }
+      if (conn.camId && this.conns.get(conn.camId) === conn) this.left(conn.camId);
     });
   }
 
@@ -148,35 +276,60 @@ export class CameraLink extends Emitter {
     super();
     this.settings = settings;
     this.info = info; // {camId, name, calibrated}
-    this.conn = null;
+    this.conn = null;     // offene Verbindung zum Hauptgerät
+    this.dialing = null;  // laufender Verbindungsversuch
     this.stopped = false;
   }
 
   async connect(code) {
     this.code = code.toUpperCase();
     if (!this.peer || this.peer.destroyed) {
-      this.peer = makePeer(null, this.settings);
-      this.peer.on('error', (err) => {
-        this.emit('status', err.type === 'peer-unavailable' ? 'Hauptgerät nicht gefunden – Code prüfen' : `Fehler: ${err.type || err.message}`, false);
+      const peer = makePeer(null, this.settings);
+      this.peer = peer;
+      peer.on('error', (err) => this.failed(err.type === 'peer-unavailable' ? 'Hauptgerät nicht gefunden – Code prüfen' : errorText(err)));
+      keepSignalling(peer, () => !this.stopped && this.peer === peer);
+      try { await onceOpen(peer); } catch (e) {
+        if (this.stopped) return; // inzwischen beendet (z. B. mit anderem Code neu verbunden)
         this.retry();
-      });
-      this.peer.on('disconnected', () => !this.stopped && setTimeout(() => { if (!this.peer.destroyed) this.peer.reconnect(); }, 2000));
-      await onceOpen(this.peer);
+        throw e;
+      }
     }
     this.emit('status', 'Verbinde …', false);
+    try { this.dialing?.close(); } catch { /* egal */ }
     const conn = this.peer.connect(PREFIX + 'dev-' + this.code, { reliable: true });
+    if (!conn) { this.retry(); return; } // gerade nicht am Vermittlungsserver angemeldet
+    this.dialing = conn;
+    // PeerJS meldet einen Versuch, der nie zustande kommt, nicht als beendet → selbst überwachen
+    const timer = setTimeout(() => lost('Hauptgerät antwortet nicht – versuche erneut …'), DIAL_MS);
+    const lost = (text) => {
+      clearTimeout(timer);
+      if (this.dialing !== conn && this.conn !== conn) return; // schon durch eine neuere Verbindung ersetzt
+      this.dialing = null;
+      this.conn = null;
+      this.preview?.close();
+      try { conn.close(); } catch { /* egal */ }
+      this.failed(text);
+    };
     conn.on('open', () => {
+      clearTimeout(timer);
+      if (this.dialing !== conn) { conn.close(); return; }
+      this.dialing = null;
       this.conn = conn;
       conn.send({ t: 'hello', ...this.info });
       this.emit('status', 'Verbunden mit Hauptgerät', true);
+      this.preview = new OutCalls(this.peer, conn.peer);
       this.sendPreview();
     });
     conn.on('data', (msg) => this.emit('message', msg));
-    conn.on('close', () => {
-      if (this.conn === conn) this.conn = null;
-      this.emit('status', 'Verbindung getrennt – versuche erneut …', false);
-      this.retry();
-    });
+    conn.on('error', () => { if (!conn.open) lost('Verbindung fehlgeschlagen – versuche erneut …'); });
+    conn.on('close', () => lost('Verbindung getrennt – versuche erneut …'));
+  }
+
+  /** Versuch gescheitert oder Verbindung weg: melden und gleich noch einmal versuchen. */
+  failed(text) {
+    if (this.stopped || this.conn?.open) return; // eine bestehende Verbindung braucht den Vermittlungsserver nicht
+    this.emit('status', text, false);
+    this.retry();
   }
 
   retry() {
@@ -184,28 +337,28 @@ export class CameraLink extends Emitter {
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
       if (!this.conn && !this.stopped) this.connect(this.code).catch(() => this.retry());
-    }, 3000);
+    }, RETRY_MS);
   }
 
   send(msg) { if (this.conn?.open) this.conn.send(msg); }
   updateInfo(info) { Object.assign(this.info, info); this.send({ t: 'hello', ...this.info }); }
 
-  /** Live-Bild der Kamera ans Hauptgerät senden (Anzeige). Wird nach jeder (Wieder-)Verbindung erneuert. */
+  /** Live-Bild der Kamera ans Hauptgerät senden (Anzeige), null = Kamera aus. Wird nach jeder (Wieder-)Verbindung erneuert. */
   setPreviewStream(stream) {
     this.previewStream = stream;
     this.sendPreview();
   }
 
   sendPreview() {
-    if (!this.previewStream || !this.conn?.open) return;
-    try { this.previewCall?.close(); } catch { /* egal */ }
-    try {
-      this.previewCall = this.peer.call(PREFIX + 'dev-' + this.code, this.previewStream, { metadata: { camId: this.info.camId } });
-      limitVideo(this.previewCall, true); // 4K-Kamera: fürs Live-Bild verkleinert senden, Erkennung bleibt in voller Auflösung
-    } catch (e) { console.warn('Live-Bild konnte nicht gesendet werden', e); }
+    if (this.conn?.open) this.preview.set(this.previewStream ? [{ id: this.info.camId, stream: this.previewStream, primary: true }] : []);
   }
 
-  close() { this.stopped = true; try { this.previewCall?.close(); } catch { /* egal */ } this.peer?.destroy(); }
+  close() {
+    this.stopped = true;
+    clearTimeout(this.retryTimer);
+    this.preview?.close();
+    this.peer?.destroy();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -225,22 +378,35 @@ export class OnlineMatch extends Emitter {
     this.name = name;
     this.role = null;
     this.conn = null;
+    this.cancelled = false;
     this.streams = [];        // eigene Perspektiven: [{id, label, stream, primary}]
-    this.calls = new Map();   // Perspektive → laufender Video-Anruf zum Gegner
+    this.out = null;          // Live-Bilder zum Gegner
+  }
+
+  /** Laufende Video-Anrufe zum Gegner: Perspektive → { call, stream } */
+  get calls() { return this.out?.calls ?? new Map(); }
+
+  /** Beim Vermittlungsserver anmelden. Wurde das Spiel währenddessen geschlossen, bleibt keine Anmeldung zurück. */
+  async openPeer(id) {
+    const peer = makePeer(id, this.settings);
+    this.opening = peer;
+    try { await onceOpen(peer); } catch (err) {
+      peer.destroy();
+      throw this.cancelled ? new Error('Abgebrochen') : err;
+    } finally { this.opening = null; }
+    if (this.cancelled) { peer.destroy(); throw new Error('Abgebrochen'); }
+    return peer;
   }
 
   /** Privates Spiel: eigenen Code erzeugen und auf Gegner warten */
   async host(code = randomCode(5)) {
     for (let i = 0; i < 4; i++) {
-      const peer = makePeer(PREFIX + 'match-' + code, this.settings);
       try {
-        await onceOpen(peer);
-        this.setupPeer(peer, 'host');
+        this.setupPeer(await this.openPeer(PREFIX + 'match-' + code), 'host');
         this.code = code;
         this.emit('status', `Warte auf Gegner … Code: ${code}`);
         return code;
       } catch (err) {
-        peer.destroy();
         if (err.type !== 'unavailable-id') throw err;
         code = randomCode(5);
       }
@@ -250,40 +416,30 @@ export class OnlineMatch extends Emitter {
 
   /** Privates Spiel beitreten */
   async join(code) {
-    const peer = makePeer(null, this.settings);
-    await onceOpen(peer);
-    this.setupPeer(peer, 'guest');
+    this.setupPeer(await this.openPeer(null), 'guest');
     this.emit('status', 'Verbinde mit Gegner …');
     return this.dial(PREFIX + 'match-' + code.toUpperCase());
   }
 
   /** Schnellspiel gegen Fremde: freien Lobby-Platz belegen oder wartendem Spieler beitreten */
   async quickMatch(mode = '501') {
-    this.cancelled = false;
     for (let slot = 1; slot <= LOBBY_SLOTS && !this.cancelled; slot++) {
       const id = `${PREFIX}lobby-${mode}-${slot}`;
       this.emit('status', `Suche Gegner … (Platz ${slot})`);
-      const peer = makePeer(id, this.settings);
       try {
-        await onceOpen(peer);
         // Platz war frei → wir warten hier auf jemanden
-        this.setupPeer(peer, 'host');
+        this.setupPeer(await this.openPeer(id), 'host');
         this.emit('status', 'Warte auf einen Gegner in der Lobby …');
         return 'waiting';
-      } catch (err) {
-        peer.destroy();
-        if (err.type !== 'unavailable-id') throw err;
-      }
+      } catch (err) { if (err.type !== 'unavailable-id') throw err; }
       // Platz ist belegt → dort wartet (vielleicht) jemand
-      const guest = makePeer(null, this.settings);
       try {
-        await onceOpen(guest);
-        this.setupPeer(guest, 'guest');
-        const ok = await this.dial(id, 7000);
-        if (ok) return 'joined';
+        this.setupPeer(await this.openPeer(null), 'guest');
+        if (await this.dial(id, 7000)) return 'joined';
       } catch { /* nächster Platz */ }
-      guest.destroy();
+      const guest = this.peer;
       this.peer = null;
+      guest?.destroy();
     }
     throw new Error(this.cancelled ? 'Abgebrochen' : 'Gerade kein Platz frei – bitte gleich nochmal versuchen');
   }
@@ -291,25 +447,29 @@ export class OnlineMatch extends Emitter {
   setupPeer(peer, role) {
     this.peer = peer;
     this.role = role;
-    peer.on('connection', (conn) => {
-      if (this.conn) { conn.on('open', () => { conn.send({ t: 'busy' }); setTimeout(() => conn.close(), 300); }); return; }
+    // Erst eine offene Verbindung belegt den Platz: Ein Versuch, der nie zustande kommt, hielte sonst jeden weiteren Gegner fern
+    peer.on('connection', (conn) => conn.on('open', () => {
+      if (this.conn) { conn.send({ t: 'busy' }); setTimeout(() => conn.close(), 300); return; }
       this.bindConn(conn);
-    });
-    peer.on('call', (call) => {
-      call.answer();
-      const meta = call.metadata || {};
-      call.on('stream', (s) => this.emit('remoteStream', s, meta, call));
-      call.on('close', () => this.emit('remoteStreamEnded', meta));
+    }));
+    takeCalls(peer, {
+      from: (call) => call.peer === (this.conn?.peer ?? this.remoteId), // nur Bilder des eigenen Gegners
+      onStream: (s, meta, call) => this.emit('remoteStream', s, meta, call),
+      onEnd: (meta) => this.emit('remoteStreamEnded', meta),
     });
     peer.on('error', (err) => {
       if (err.type === 'peer-unavailable') return; // wird in dial() behandelt
-      this.emit('status', `Netzwerkfehler: ${err.type || err.message}`);
+      if (this.connected) return; // das laufende Spiel braucht den Vermittlungsserver nicht
+      this.emit('status', errorText(err));
     });
+    keepSignalling(peer, () => this.peer === peer);
   }
 
   dial(remoteId, timeout = 10000) {
+    this.remoteId = remoteId;
     return new Promise((resolve) => {
       const conn = this.peer.connect(remoteId, { reliable: true });
+      if (!conn) { resolve(false); return; } // gerade nicht am Vermittlungsserver angemeldet
       let done = false;
       const peer = this.peer;
       const onErr = (err) => { if (err.type === 'peer-unavailable') finish(false); };
@@ -331,36 +491,43 @@ export class OnlineMatch extends Emitter {
     this.conn = conn;
     // Lebenszeichen: Schließt der Gegner die App oder verliert das Netz, merkt WebRTC das oft erst
     // nach Minuten. Wer selbst Lebenszeichen schickt, gilt nach 15 s Stille als getrennt.
-    let lastSeen = Date.now(), peerBeats = false;
+    let lastSeen = Date.now(), peerBeats = false, greeted = false;
+    const ended = (reason) => {
+      if (this.conn !== conn) return; // selbst beendet oder schon ersetzt
+      clearInterval(this.hbTimer);
+      this.conn = null;
+      this.out?.close();
+      this.out = null;
+      try { conn.close(); } catch { /* egal */ }
+      if (!greeted) return; // hat nie mitgespielt → der Platz ist einfach wieder frei
+      // Nur ein privates Spiel bleibt über seinen Code erreichbar. Auf dem Lobby-Platz stünde sonst später ein Fremder im Spiel
+      if (!this.code) { const { peer } = this; this.peer = null; peer?.destroy(); }
+      this.emit('closed', reason);
+    };
     clearInterval(this.hbTimer);
     this.hbTimer = setInterval(() => {
-      if (this.conn !== conn) { clearInterval(this.hbTimer); return; }
       if (conn.open) conn.send({ t: 'hb' });
-      if (peerBeats && Date.now() - lastSeen > HEARTBEAT_TIMEOUT_MS) {
-        clearInterval(this.hbTimer);
-        this.conn = null;
-        try { conn.close(); } catch { /* egal */ }
-        this.emit('closed', 'Verbindung zum Gegner verloren (keine Antwort)');
-      }
+      if (peerBeats && Date.now() - lastSeen > HEARTBEAT_TIMEOUT_MS) ended('Verbindung zum Gegner verloren (keine Antwort)');
     }, 3000);
     const ready = (hello) => {
-      this.remoteName = hello.name || 'Gegner';
+      greeted = true;
+      this.remoteName = (typeof hello.name === 'string' && hello.name.trim().slice(0, 20)) || 'Gegner';
+      this.out = new OutCalls(this.peer, conn.peer, () => this.emit('streaming', this.calls.size));
       this.emit('connected', { role: this.role, remoteName: this.remoteName });
-      this.startCalls();
+      this.out?.set(this.streams);
     };
+    setTimeout(() => { if (!greeted) ended(); }, HELLO_MS); // verbunden, stellt sich aber nicht vor (abgestürzt, kein DartKamm)
     conn.on('data', (msg) => {
       if (!msg || typeof msg !== 'object') return;
       lastSeen = Date.now();
       if (msg.t === 'hb') { peerBeats = true; return; }
       if (msg.t === 'hello') {
-        if (this.role === 'host') { conn.send({ t: 'hello', name: this.name, app: 'dartcam', v: 1 }); ready(msg); }
+        if (this.role === 'host' && !greeted) { conn.send({ t: 'hello', name: this.name, app: 'dartcam', v: 1 }); ready(msg); }
         return;
       }
       this.emit('message', msg);
     });
-    conn.on('close', () => {
-      if (this.conn === conn) { this.conn = null; this.emit('closed', 'Gegner hat die Verbindung beendet'); }
-    });
+    conn.on('close', () => ended('Gegner hat die Verbindung beendet'));
     if (helloMsg) ready(helloMsg);
   }
 
@@ -375,24 +542,7 @@ export class OnlineMatch extends Emitter {
    */
   setStreams(list) {
     this.streams = (list || []).filter((s) => s?.stream);
-    this.startCalls();
-  }
-
-  startCalls() {
-    if (!this.conn || !this.peer) return;
-    const want = new Map(this.streams.map((s) => [s.id, s]));
-    for (const [id, c] of this.calls) {
-      if (!want.has(id) || want.get(id).stream !== c.stream) { try { c.call.close(); } catch { /* egal */ } this.calls.delete(id); }
-    }
-    for (const s of this.streams) {
-      if (this.calls.has(s.id)) continue;
-      try {
-        const call = this.peer.call(this.conn.peer, s.stream, { metadata: { camId: s.id, label: s.label, primary: !!s.primary } });
-        this.calls.set(s.id, { call, stream: s.stream });
-        limitVideo(call, s.primary);
-      } catch (e) { console.warn('Video-Anruf fehlgeschlagen', e); }
-    }
-    this.emit('streaming', this.calls.size);
+    this.out?.set(this.streams);
   }
 
   send(msg) { if (this.conn?.open) this.conn.send(msg); }
@@ -400,12 +550,15 @@ export class OnlineMatch extends Emitter {
   close() {
     this.cancelled = true;
     clearInterval(this.hbTimer);
-    for (const c of this.calls.values()) { try { c.call.close(); } catch { /* egal */ } }
-    this.calls.clear();
-    try { this.conn?.close(); } catch { /* egal */ }
-    this.peer?.destroy();
+    // zuerst abmelden: Das eigene Schließen ist kein Verbindungsabbruch und meldet kein „closed“
+    const { conn, peer, opening, out } = this;
     this.conn = null;
     this.peer = null;
+    this.out = null;
+    out?.close();
+    try { conn?.close(); } catch { /* egal */ }
+    peer?.destroy();
+    opening?.destroy();
   }
 
   get connected() { return !!this.conn?.open; }
@@ -455,7 +608,7 @@ export class WatchHub extends Emitter {
   constructor(settings) {
     super();
     this.settings = settings;
-    this.viewers = new Map(); // peerId → { conn, calls: Map }
+    this.viewers = new Map(); // peerId → { conn, out: OutCalls }
     this.streams = [];
     this.lastState = null;
   }
@@ -472,53 +625,38 @@ export class WatchHub extends Emitter {
       } catch (err) { peer.destroy(); if (err.type !== 'unavailable-id') throw err; }
     }
     if (!this.peer) throw new Error('Kein Zuschauer-Link möglich');
-    this.peer.on('connection', (conn) => this.accept(conn));
-    this.peer.on('disconnected', () => setTimeout(() => !this.peer?.destroyed && this.peer.reconnect(), 2000));
+    const peer = this.peer;
+    peer.on('connection', (conn) => this.accept(conn));
+    keepSignalling(peer, () => this.peer === peer);
     this.emit('open', this.code);
     return this.code;
   }
 
   accept(conn) {
-    if (this.viewers.size >= MAX_VIEWERS) {
-      conn.on('open', () => { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 300); });
-      return;
-    }
     conn.on('open', () => {
-      const v = { conn, calls: new Map() };
+      if (this.viewers.size >= MAX_VIEWERS) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 300); return; }
+      const v = { conn, out: new OutCalls(this.peer, conn.peer) };
       this.viewers.set(conn.peer, v);
       conn.send({ t: 'hello', app: 'DartKamm', v: 1, sentAt: Date.now() });
       if (this.lastState) conn.send({ t: 'state', state: this.lastState, sentAt: Date.now() });
-      this.callViewer(v);
+      v.out.set(this.streams);
       this.emit('viewers', this.viewers.size);
     });
     conn.on('data', (m) => { if (m?.t === 'ping') conn.send({ t: 'pong', a: m.a, b: Date.now() }); });
-    conn.on('close', () => { this.drop(conn.peer); });
+    conn.on('close', () => { if (this.viewers.get(conn.peer)?.conn === conn) this.drop(conn.peer); });
   }
 
   drop(peerId) {
     const v = this.viewers.get(peerId);
     if (!v) return;
-    for (const c of v.calls.values()) { try { c.call.close(); } catch { /* egal */ } }
+    v.out.close();
     this.viewers.delete(peerId);
     this.emit('viewers', this.viewers.size);
   }
 
-  callViewer(v) {
-    const want = new Map(this.streams.map((s) => [s.id, s]));
-    for (const [id, c] of v.calls) if (!want.has(id) || want.get(id).stream !== c.stream) { try { c.call.close(); } catch { /* egal */ } v.calls.delete(id); }
-    for (const s of this.streams) {
-      if (v.calls.has(s.id)) continue;
-      try {
-        const call = this.peer.call(v.conn.peer, s.stream, { metadata: { camId: s.id, label: s.label, primary: !!s.primary } });
-        v.calls.set(s.id, { call, stream: s.stream });
-        limitVideo(call, s.primary);
-      } catch (e) { console.warn('Zuschauer-Video fehlgeschlagen', e); }
-    }
-  }
-
   setStreams(list) {
     this.streams = (list || []).filter((s) => s?.stream);
-    for (const v of this.viewers.values()) this.callViewer(v);
+    for (const v of this.viewers.values()) v.out.set(this.streams);
   }
 
   /** Spielstand an alle Zuschauer (mit Zeitstempel für die Synchronisation mit dem Video). */
@@ -544,26 +682,41 @@ export class WatchClient extends Emitter {
   constructor(settings) { super(); this.settings = settings; }
 
   async connect(code) {
-    this.peer = makePeer(null, this.settings);
-    await onceOpen(this.peer);
-    this.peer.on('call', (call) => {
-      call.answer();
-      const meta = call.metadata || {};
-      call.on('stream', (s) => this.emit('stream', s, meta, call));
-      call.on('close', () => this.emit('streamEnded', meta));
+    const id = PREFIX + 'watch-' + String(code).toUpperCase();
+    const peer = makePeer(null, this.settings);
+    this.peer = peer;
+    await onceOpen(peer);
+    takeCalls(peer, {
+      from: (call) => call.peer === id,
+      onStream: (s, meta, call) => this.emit('stream', s, meta, call),
+      onEnd: (meta) => this.emit('streamEnded', meta),
     });
-    this.peer.on('error', (err) => this.emit('status', err.type === 'peer-unavailable' ? 'Spiel nicht gefunden – Link abgelaufen?' : `Netzwerkfehler: ${err.type || err.message}`, false));
-    const conn = this.peer.connect(PREFIX + 'watch-' + String(code).toUpperCase(), { reliable: true });
+    peer.on('error', (err) => {
+      if (this.conn?.open) return; // die laufende Übertragung braucht den Vermittlungsserver nicht
+      clearTimeout(timer);
+      this.emit('status', err.type === 'peer-unavailable' ? 'Spiel nicht gefunden – Link abgelaufen?' : errorText(err), false);
+    });
+    keepSignalling(peer, () => this.peer === peer);
+    // PeerJS meldet einen Versuch, der nie zustande kommt, nicht als beendet
+    const timer = setTimeout(() => this.emit('status', 'Keine Verbindung zum Spiel – bitte die Seite neu laden', false), DIAL_MS);
+    const conn = peer.connect(id, { reliable: true });
+    if (!conn) throw netError('Vermittlungsserver nicht erreichbar', 'disconnected');
     this.conn = conn;
-    conn.on('open', () => this.emit('status', 'Verbunden', true));
+    conn.on('open', () => { clearTimeout(timer); this.emit('status', 'Verbunden', true); });
     conn.on('data', (m) => {
       if (!m || typeof m !== 'object') return;
-      if (m.t === 'full') this.emit('status', 'Zu viele Zuschauer – bitte später erneut versuchen', false);
+      if (m.t === 'full') { this.close(); this.emit('status', 'Zu viele Zuschauer – bitte später erneut versuchen', false); }
       if (m.t === 'state') this.emit('state', m.state, m);
       if (m.t === 'event') this.emit('event', m.ev, m);
     });
-    conn.on('close', () => this.emit('closed', 'Übertragung beendet'));
+    conn.on('close', () => { if (this.conn === conn) this.emit('closed', 'Übertragung beendet'); }); // nicht beim eigenen Schließen
   }
 
-  close() { try { this.conn?.close(); } catch { /* egal */ } this.peer?.destroy(); }
+  close() {
+    const { conn, peer } = this;
+    this.conn = null;
+    this.peer = null;
+    try { conn?.close(); } catch { /* egal */ }
+    peer?.destroy();
+  }
 }

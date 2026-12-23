@@ -112,7 +112,7 @@ test('Präparierte Sicherung: kein HTML/kein falscher Typ in Spielerliste und Ve
   assert.deepEqual(pl.players.map((p) => p.id), ['p1']);
   assert.equal(pl.players[0].stats.matches, 3);
   assert.equal('s180' in pl.players[0].stats, false);
-  assert.deepEqual(pl.players[0].stats.training, { c121: { matches: 1, wins: 0, best: 130 } });
+  assert.deepEqual(pl.players[0].stats.training, { c121: { matches: 1, wins: 0, solo: 0, best: 130 } });
   assert.deepEqual(Object.keys(pl.players[0].throws[0]).sort(), ['m', 'n', 's', 'x', 'y']);
   assert.equal(pl.history.length, 1);
   const h = pl.history[0];

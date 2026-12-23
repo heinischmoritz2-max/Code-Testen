@@ -47,3 +47,94 @@ test('Around the Clock im Profil und Verlauf', () => {
   assert.equal(s.average, 0, 'X01-Schnitt unverändert');
   assert.equal(ps.history[0].mode, 'atc');
 });
+
+/** 101 in drei Darts beenden. */
+const win101 = (players, first = 0) => {
+  const g = new X01Game({ startScore: 101, players, firstPlayer: first });
+  for (const f of ['T20', 'S1', 'D20']) g.dart(parseSegment(f));
+  assert.ok(g.state.finished);
+  return g;
+};
+
+test('Allein gespielt zählt als Spiel, aber nicht als Sieg (Siegquote nur gegen andere)', () => {
+  const ps = new PlayerStore({ load: () => null, save: () => {} });
+  const a = ps.create('Anna'), b = ps.create('Ben');
+  ps.recordMatch(win101(['Anna']), [{ profileId: a.id }]);
+  let s = ps.summary(a.id);
+  assert.equal(s.matches, 1);
+  assert.equal(s.wins, 0, 'ohne Gegner kein Sieg');
+  assert.equal(s.soloMatches, 1);
+  assert.equal(s.winRate, null, 'keine Quote ohne Gegner');
+  assert.equal(s.average, 101, 'Werte zählen weiter');
+  ps.recordMatch(win101(['Anna', 'Ben'], 1), [{ profileId: a.id }, { profileId: b.id }]);
+  s = ps.summary(a.id);
+  assert.equal(s.matches, 2);
+  assert.equal(s.wins, 0);
+  assert.equal(s.winRate, 0);
+  ps.recordMatch(win101(['Anna', 'Ben']), [{ profileId: a.id }, { profileId: b.id }]);
+  s = ps.summary(a.id);
+  assert.equal(s.wins, 1);
+  assert.equal(s.winRate, 50, 'ein Sieg aus zwei Spielen gegen andere');
+  assert.equal(ps.summary(b.id).winRate, 50);
+  // Around the Clock allein: ebenfalls kein Sieg
+  const g = new AtcGame({ players: ['Anna'] });
+  for (let n = 1; n <= 20; n++) { g.dart(parseSegment('S' + n)); if (g.state.turn.complete && !g.state.finished) g.next(); }
+  ps.recordMatch(g, [{ profileId: a.id }]);
+  assert.equal(ps.summary(a.id).atcMatches, 1);
+  assert.equal(ps.summary(a.id).atcWins, 0);
+});
+
+test('Ältere Daten: Siege aus Spielen allein werden einmalig anhand des Verlaufs berichtigt', () => {
+  const solo = (id, mode, winner = 0) => ({ id, date: '2026-12-01T10:00:00Z', mode, winner, players: [{ name: 'Anna', profileId: 'p1', legs: 1 }] });
+  const duel = { id: 'd', date: '2026-12-02T10:00:00Z', mode: 'x01', winner: 0, players: [{ name: 'Anna', profileId: 'p1', legs: 1 }, { name: 'Ben', profileId: null, legs: 0 }] };
+  let saved = {
+    players: [{ id: 'p1', name: 'Anna', stats: { matches: 5, wins: 5, x01Matches: 2, atcMatches: 1, atcWins: 1, cricketMatches: 1, cricketWins: 1, darts: 9, points: 303, training: { bobs27: { matches: 1, wins: 1, best: 40 } } } }],
+    history: [solo('a', 'x01'), solo('b', 'atc'), solo('c', 'cricket'), solo('e', 'bobs27'), duel],
+  };
+  const load = () => new PlayerStore({ load: () => JSON.parse(JSON.stringify(saved)), save: (d) => { saved = JSON.parse(JSON.stringify(d)); } });
+  let ps = load();
+  const check = () => {
+    const s = ps.summary('p1');
+    assert.equal(s.matches, 5);
+    assert.equal(s.soloMatches, 4);
+    assert.equal(s.wins, 1, 'nur der Sieg gegen Ben bleibt');
+    assert.equal(s.winRate, 100);
+    assert.equal(s.atcWins, 0);
+    assert.equal(s.cricketWins, 0);
+    assert.deepEqual(s.training.bobs27, { matches: 1, wins: 0, solo: 1, best: 40 });
+    assert.equal(s.average, 101, 'Schnitt unverändert');
+  };
+  check();
+  ps.persist();
+  ps = load(); // zweites Laden darf nichts mehr abziehen
+  check();
+});
+
+test('Letzten Dart zurückgenommen: gespeichertes Spiel wird herausgenommen und neu gespeichert', () => {
+  let saved = null;
+  const ps = new PlayerStore({ load: () => null, save: (d) => { saved = JSON.parse(JSON.stringify(d)); } });
+  const a = ps.create('Anna'), b = ps.create('Ben');
+  const parts = [{ profileId: a.id }, { profileId: b.id }];
+  ps.recordMatch(win101(['Anna', 'Ben']), parts);
+  const g = win101(['Anna', 'Ben']);
+  ps.recordMatch(g, parts);
+  assert.equal(ps.summary(a.id).wins, 2);
+  assert.equal(ps.unrecordMatch('gibt-es-nicht'), false);
+  // D20 war falsch erkannt: zurück, S20 → 20 Rest, dann gewinnt Ben
+  assert.ok(ps.unrecordMatch(g.config.id));
+  assert.equal(ps.unrecordMatch(g.config.id), false, 'nur einmal');
+  assert.equal(ps.summary(a.id).wins, 1);
+  assert.equal(ps.summary(a.id).matches, 1);
+  assert.equal(ps.summary(b.id).matches, 1);
+  assert.equal(ps.history.length, 1);
+  assert.equal(saved.history.length, 1, 'auch gespeichert');
+  g.undo(); g.dart(parseSegment('S20')); g.next();
+  for (const f of ['T20', 'S1', 'D20']) g.dart(parseSegment(f));
+  assert.equal(g.state.winner, 1);
+  assert.ok(ps.recordMatch(g, parts));
+  assert.equal(ps.history.length, 2);
+  assert.equal(ps.history[0].winner, 1);
+  assert.equal(ps.summary(a.id).wins, 1);
+  assert.equal(ps.summary(b.id).wins, 1);
+  assert.equal(ps.summary(b.id).highestCheckout, 101);
+});

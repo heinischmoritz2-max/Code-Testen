@@ -30,8 +30,8 @@ export async function mountBluetooth({ root, store, toast, getCams = () => [], a
     if (seenPress.has(info.pressId)) return; // derselbe Druck nie zweimal
     seenPress.add(info.pressId);
     if (seenPress.size > 100) seenPress.delete(seenPress.values().next().value);
-    if (action === 'recordToggle') m.toggleRecording(info.pressId).then((r) => report(r, 'Aufnahme'));
-    else if (action === 'highlight') m.highlight(info.pressId).then((r) => report(r, 'Highlight'));
+    if (action === 'recordToggle') m.toggleRecording(info.pressId).then((r) => report(r, 'Aufnahme')).catch(() => {});
+    else if (action === 'highlight') m.highlight(info.pressId).then((r) => report(r, 'Highlight')).catch(() => {});
     else actions[action]?.();
   }, { target: win, isBlocked });
 
@@ -53,7 +53,7 @@ export async function mountBluetooth({ root, store, toast, getCams = () => [], a
     <p class="small bt-msg" id="bt-msg" role="status" aria-live="polite"></p>
     <ul class="bt-list" id="bt-list"></ul>`;
   const $ = (s) => root.querySelector(s);
-  const learning = { id: null, action: null };
+  const learning = { id: null, action: null, no: 0 };
   const openDetails = new Set();
 
   function availText(s) {
@@ -184,10 +184,17 @@ export async function mountBluetooth({ root, store, toast, getCams = () => [], a
       else if (act === 'highlight') await cmd('highlight');
       else if (act === 'sleep') await cmd('sleep');
       else if (act === 'refresh') await cmd('refreshStatus');
-      else if (act === 'rename') { m.rename(id, li.querySelector('input[data-field="name"]').value); toast('Name gespeichert'); }
+      else if (act === 'rename') {
+        const field = li.querySelector('input[data-field="name"]'), name = field.value;
+        field.blur(); // solange der Cursor im Feld steht, wird die Liste nicht neu gezeichnet – die Karte behielte den alten Namen
+        m.rename(id, name);
+        toast('Name gespeichert');
+      }
       else if (act === 'learn') {
+        const no = ++learning.no;
         learning.id = id; learning.action = btn.dataset.action; render();
         const code = await pedal.learnKey(id, btn.dataset.action);
+        if (no !== learning.no) return; // inzwischen wird eine andere Taste gelernt – deren Anzeige stehen lassen
         learning.id = learning.action = null; render();
         toast(code ? `Zugeordnet: ${keyLabel(code)}` : 'Zuordnung abgebrochen');
       } else if (act === 'unkey') m.clearHidKey(id, btn.dataset.code);

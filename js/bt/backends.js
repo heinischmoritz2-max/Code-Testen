@@ -85,9 +85,13 @@ export class WebBluetoothBackend {
     dev.__onDisc = onDisconnect;
     const server = await dev.gatt.connect();
     const chars = new Map();
-    const ch = async (svc, c) => {
+    const ch = (svc, c) => {
       const k = `${svc}|${c}`;
-      if (!chars.has(k)) chars.set(k, (await server.getPrimaryService(svc)).getCharacteristic(c));
+      if (!chars.has(k)) {
+        const p = server.getPrimaryService(svc).then((s) => s.getCharacteristic(c));
+        p.catch(() => chars.delete(k)); // einen Fehlschlag nicht merken – beim nächsten Mal neu fragen
+        chars.set(k, p);
+      }
       return chars.get(k);
     };
     return {

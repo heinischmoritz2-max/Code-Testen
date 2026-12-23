@@ -137,7 +137,8 @@ test('Einlösen: abgelaufen, verändert, Speicher kaputt', async () => {
   const late = await redeemAs(token, { store, now: now + 3 * 864e5 });
   assert.equal(late.status, 403);
   assert.match(await late.text(), /abgelaufen/);
-  const bad = await redeemAs(token.slice(0, -3) + 'AAA', { store });
+  const at = token.indexOf('.') + 5; // ein Zeichen der Signatur sicher ändern (am Ende könnte zufällig schon dasselbe stehen)
+  const bad = await redeemAs(token.slice(0, at) + (token[at] === 'x' ? 'y' : 'x') + token.slice(at + 1), { store });
   assert.equal(bad.status, 404);
   assert.match(await bad.text(), /nicht gefunden/);
   assert.equal(bad.headers.get(GATE_HEADER), null, 'ein freigegebenes Gerät mit kaputtem Link behält seine Offline-Kopie');
@@ -327,4 +328,48 @@ test('Verwaltung: Gerät umbenennen (nur Verwalter, Name bereinigt, „ich“ ze
   assert.equal(me.name, 'iPhone');
   // Zugang bleibt bestehen
   assert.equal((await handle(req('/', { cookie: dev }), { secret: SECRET, store, next: APP })).status, 200);
+});
+
+test('Link-Vorschau, HEAD und Vorabladen verbrauchen einen Einmal-Link nicht', async () => {
+  const store = memStore();
+  const { token } = await makeInvite({ role: 'device', name: 'iPhone' }, SECRET);
+  const open = (headers, method = 'GET') => handle(req(`/?freigabe=${token}`, { headers, method }), { secret: SECRET, store, next: APP });
+  const bots = [
+    'WhatsApp/2.24.6.77 i', // auch Signal meldet sich so
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0', // iMessage
+    'TelegramBot (like TwitterBot)', 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)', 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)',
+    'LinkedInBot/1.0 (compatible; Mozilla/5.0)', 'Mozilla/5.0 (Windows NT 6.1; WOW64) SkypeUriPreview Preview/0.5 skype-url-preview@microsoft.com', 'Mozilla/5.0 (compatible; Googlebot/2.1)', 'Mozilla/5.0 (compatible; bingbot/2.0)',
+  ];
+  const tries = [...bots.map((ua) => [{ 'user-agent': ua }]), [{}, 'HEAD'], [{ 'sec-purpose': 'prefetch;prerender' }], [{ purpose: 'prefetch' }], [{ 'x-purpose': 'preview' }]];
+  for (const [headers, method] of tries) {
+    const res = await open(headers, method);
+    const what = JSON.stringify([headers, method]);
+    assert.equal(res.status, 404, what);
+    assert.equal(res.headers.get('set-cookie'), null, what);
+    assert.equal(res.headers.get(GATE_HEADER), null, what);
+  }
+  assert.equal(store.m.size, 0, 'nichts eingelöst, kein Geist-Gerät in der Liste');
+  // danach öffnet das echte Gerät den Link
+  const real = await open({ 'user-agent': 'Mozilla/5.0 (Linux; Android 13; CUBOT X70) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' });
+  assert.equal(real.status, 303);
+  assert.ok(cookieOf(real));
+});
+
+test('Geräteliste: vollständig auch bei vielen Geräten; Speicherfehler wird verständlich gemeldet', async () => {
+  const store = memStore();
+  const { token } = await makeInvite({ role: 'admin', name: 'Chef' }, SECRET);
+  const cookie = cookieOf(await redeemAs(token, { store }));
+  for (let i = 0; i < 260; i++) store.m.set(`geraet/alt-${i}`, { name: `Gerät ${i}`, role: 'device', created: i, ...(i % 2 ? { revoked: 1 } : {}) });
+  let open = 0, max = 0;
+  const get = store.get.bind(store);
+  store.get = async (k) => { max = Math.max(max, ++open); await new Promise((r) => { setTimeout(r, 1); }); open--; return get(k); };
+  const list = () => handle(req('/_zugang/geraete', { cookie, nav: false }), { secret: SECRET, store, next: APP });
+  const { geraete } = await (await list()).json();
+  assert.equal(geraete.length, 261);
+  assert.equal(geraete.at(-1).name, 'Gerät 0', 'neueste zuerst');
+  assert.ok(max > 1 && max <= 25, `gleichzeitig gelesen: ${max}`);
+  store.list = async () => { throw new Error('Speicher weg'); };
+  const res = await list();
+  assert.equal(res.status, 503);
+  assert.match((await res.json()).error, /nicht erreichbar/);
 });

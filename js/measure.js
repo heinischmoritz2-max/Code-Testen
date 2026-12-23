@@ -70,9 +70,8 @@ export class MeasureLog {
   correction(rid, segment, point) {
     const r = this.index.get(rid);
     if (!r) return;
-    r.outcome = segment.name === r.predicted.name ? 'confirmed' : 'corrected';
+    r.outcome = segment.name === r.predicted.name ? 'confirmed' : segment.name === 'Miss' ? 'removed' : 'corrected';
     r.final = { name: segment.name, point: point ? round2(point) : null };
-    if (segment.score === 0 && segment.name === 'Miss') r.outcome = 'removed';
     this.persist();
   }
 

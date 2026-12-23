@@ -7,6 +7,7 @@
 
 import { seg } from './board.js';
 import { X01Game, checkoutRoute } from './game.js';
+import { fmtAvg, fmtPct } from './average.js';
 
 /** Kennungen, Namen und Kurzregeln (für Dialog, Verlauf und Doku). */
 export const TRAINING_MODES = {
@@ -88,7 +89,12 @@ class RoundGame extends X01Game {
     return p.round < this.rounds ? this.roundTarget(p.round) : null;
   }
 
-  targetLabel(i = this.state.current) { return this.targetOf(i)?.label ?? '✓'; }
+  /** Ziel für die Anzeige: „✓“ = alle Runden gespielt, „–“ = kommt nicht mehr dran (Spiel aus oder ausgeschieden). */
+  targetLabel(i = this.state.current) {
+    const p = this.state.players[i];
+    if (p.round >= this.rounds) return '✓';
+    return this.state.finished || p.out ? '–' : this.roundTarget(p.round).label;
+  }
 
   startTurn() {
     super.startTurn();
@@ -231,15 +237,17 @@ class RoundGame extends X01Game {
   }
 
   // ---------- Anzeige ----------
+  /** Runde, in der der Spieler gerade ist – nach dem Spielende oder Ausscheiden die zuletzt gespielte. */
   roundInfo(i) {
     const p = this.state.players[i];
-    return `Runde ${Math.min(p.round + 1, this.rounds)}/${this.rounds}`;
+    const r = this.state.finished || p.out ? Math.max(1, p.round) : p.round + 1;
+    return `Runde ${Math.min(r, this.rounds)}/${this.rounds}`;
   }
 
   chips(i) {
     const p = this.state.players[i];
     const st = this.playerStats(i);
-    return [p.out ? 'ausgeschieden' : this.roundInfo(i), `Ziel ${this.targetLabel(i)}`, `Treffer ${st.hitRate != null ? String(st.hitRate).replace('.', ',') + ' %' : '–'}`, `Darts ${p.darts}`];
+    return [p.out ? 'ausgeschieden' : this.roundInfo(i), `Ziel ${this.targetLabel(i)}`, `Treffer ${fmtPct(st.hitRate)}`, `Darts ${p.darts}`];
   }
 
   dartNote(d) {
@@ -280,7 +288,7 @@ class RoundGame extends X01Game {
         ['Ziel', this.targetLabel(i)],
         ['Runde', this.roundInfo(i).replace('Runde ', '')],
         ['Treffer / Darts', `${st.hits} / ${st.darts}`],
-        ['Trefferquote', st.hitRate != null ? `${String(st.hitRate).replace('.', ',')} %` : '–'],
+        ['Trefferquote', fmtPct(st.hitRate)],
         ['Beste Runde', String(st.bestRound)],
         ['Runden mit Treffer', String(st.roundsHit)],
       ],
@@ -311,7 +319,7 @@ export class HighscoreGame extends RoundGame {
   title() { return `Highscore · ${this.rounds} Aufnahmen`; }
   chips(i) {
     const p = this.state.players[i];
-    return [this.roundInfo(i), `Ø ${p.round ? (p.score / p.round).toFixed(1).replace('.', ',') : '–'} / Aufnahme`, `Beste ${p.best}`, `Darts ${p.darts}`];
+    return [this.roundInfo(i), `Ø ${fmtAvg(p.round ? p.points / p.round : null)} / Aufnahme`, `Beste ${p.best}`, `Darts ${p.darts}`];
   }
   dartNote() { return null; }
   hint(sum) { return sum.finished ? '' : this.roundInfo(sum.turn.player); }
@@ -322,7 +330,7 @@ export class HighscoreGame extends RoundGame {
     const turns = this.state.turns.filter((t) => t.player === i);
     const n = turns.length;
     return {
-      ...st, perTurn: n ? +(st.score / n).toFixed(1) : null,
+      ...st, perTurn: n ? +(this.state.players[i].points / n).toFixed(1) : null, // nur fertige Aufnahmen
       s100: turns.filter((t) => t.score >= 100).length, s140: turns.filter((t) => t.score >= 140).length, s180: turns.filter((t) => t.score === 180).length,
       average: st.darts ? +((st.score / st.darts) * 3).toFixed(2) : null,
     };
@@ -333,7 +341,7 @@ export class HighscoreGame extends RoundGame {
       title: 'Highscore', big: String(st.score), bigLabel: 'Punkte',
       cells: [
         ['Aufnahme', this.roundInfo(i).replace('Runde ', '')],
-        ['Ø pro Aufnahme', st.perTurn != null ? String(st.perTurn).replace('.', ',') : '–'],
+        ['Ø pro Aufnahme', fmtAvg(st.perTurn)],
         ['Beste Aufnahme', String(st.bestRound)],
         ['100+ / 140+', `${st.s100} / ${st.s140}`],
         ['180er', String(st.s180)],
@@ -495,6 +503,9 @@ export class Checkout121Game extends X01Game {
   get rounds() { return Math.min(50, Math.max(1, Number(this.config.coRounds) || 10)); }
   get visits() { return Math.min(5, Math.max(1, Number(this.config.coVisits) || 3)); }
 
+  /** Hat der Spieler alle Versuche hinter sich? */
+  playerDone(p) { return p.round >= this.rounds; }
+
   /** Ziel des ersten Versuchs. */
   firstTarget() { return this.config.coStart; }
   /** Ziel nach einem beendeten Versuch (p.round ist schon weitergezählt). */
@@ -567,11 +578,14 @@ export class Checkout121Game extends X01Game {
       p.attempts.push({ target: p.target, ok: !!t.checkout, darts: p.darts - p.attemptStart });
       p.attemptStart = p.darts;
       p.round++;
-      p.target = this.nextTarget(p, !!t.checkout);
-      p.score = p.target;
-      p.visits = 0;
+      // Nach dem letzten Versuch gibt es kein neues Ziel – Ziel und Rest des letzten Versuchs bleiben stehen
+      if (!this.playerDone(p)) {
+        p.target = this.nextTarget(p, !!t.checkout);
+        p.score = p.target;
+        p.visits = 0;
+      }
     }
-    if (s.players.every((q) => q.round >= this.rounds)) {
+    if (s.players.every((q) => this.playerDone(q))) {
       s.finished = true;
       const order = s.players.map((_, i) => i).sort((a, b) => {
         const A = s.players[a], B = s.players[b];
@@ -584,7 +598,7 @@ export class Checkout121Game extends X01Game {
     }
     for (let k = 1; k <= s.players.length; k++) {
       const j = (s.current + k) % s.players.length;
-      if (s.players[j].round < this.rounds) { s.current = j; break; }
+      if (!this.playerDone(s.players[j])) { s.current = j; break; }
     }
     this.startTurn();
   }
@@ -623,6 +637,7 @@ export class Checkout121Game extends X01Game {
   // ---------- Anzeige ----------
   dartsLeft(i = this.state.current) {
     const p = this.state.players[i];
+    if (this.playerDone(p)) return 0;
     const t = this.state.turn;
     const inTurn = t.player === i && !t.recorded ? t.darts.length : 0;
     return (this.visits - p.visits) * 3 - inTurn;
@@ -646,18 +661,21 @@ export class Checkout121Game extends X01Game {
     const st = this.playerStats(i);
     const p = this.state.players[i];
     return {
-      title: '121 Checkout', big: String(p.target), bigLabel: 'aktuelles Ziel',
+      title: '121 Checkout', big: String(p.target), bigLabel: this.playerDone(p) ? 'letztes Ziel' : 'aktuelles Ziel',
       cells: [
         ['Rest', String(p.score)],
         ['Darts übrig', String(Math.max(0, this.dartsLeft(i)))],
         ['Geschafft / Versuche', `${st.successes} / ${st.attempts}`],
-        ['Erfolgsquote', st.successRate != null ? `${String(st.successRate).replace('.', ',')} %` : '–'],
+        ['Erfolgsquote', fmtPct(st.successRate)],
         ['Höchstes geschafft', st.highest ? String(st.highest) : '–'],
         ['Darts aufs Doppel', String(st.dartsAtDouble)],
       ],
     };
   }
-  speech() { return null; } // übliche X01-Ansage (Punkte, Überworfen, Checkout)
+  speech(sum, lang) {
+    if (this.state.turn.checkout) return lang === 'en' ? 'Checkout' : 'Geschafft'; // ein Versuch ist kein Leg
+    return null; // sonst übliche X01-Ansage (Punkte, Überworfen)
+  }
   static describe(cfg) { return `121 Checkout (Start ${Number(cfg.coStart) || 121})`; }
 }
 
@@ -733,7 +751,7 @@ export class CheckoutTrainerGame extends Checkout121Game {
   chips(i) {
     const p = this.state.players[i];
     const st = this.playerStats(i);
-    return [`Finish ${p.target}`, `Versuch ${Math.min(p.round + 1, this.rounds)}/${this.rounds}`, `Geschafft ${p.successes}${st.successRate != null ? ` (${String(st.successRate).replace('.', ',')} %)` : ''}`, `Darts übrig ${Math.max(0, this.dartsLeft(i))}`];
+    return [`Finish ${p.target}`, `Versuch ${Math.min(p.round + 1, this.rounds)}/${this.rounds}`, `Geschafft ${p.successes}${st.successRate != null ? ` (${fmtPct(st.successRate)})` : ''}`, `Darts übrig ${Math.max(0, this.dartsLeft(i))}`];
   }
   turnInfo(sum) { return { value: String(sum.turn.score), label: this.visits > 1 ? `Aufnahme ${this.state.turn.attemptVisit || 1}/${this.visits}` : 'Aufnahme' }; }
   hint(sum) {
@@ -750,13 +768,13 @@ export class CheckoutTrainerGame extends Checkout121Game {
     const st = this.playerStats(i);
     const p = this.state.players[i];
     return {
-      title: 'Checkout-Trainer', big: String(p.target), bigLabel: 'aktuelles Finish',
+      title: 'Checkout-Trainer', big: String(p.target), bigLabel: this.playerDone(p) ? 'letztes Finish' : 'aktuelles Finish',
       cells: [
         ['Rest', String(p.score)],
         ['Darts übrig', String(Math.max(0, this.dartsLeft(i)))],
         ['Geschafft / Versuche', `${st.successes} / ${st.attempts}`],
-        ['Erfolgsquote', st.successRate != null ? `${String(st.successRate).replace('.', ',')} %` : '–'],
-        ['Ø Darts je Checkout', st.dartsPerCheckout != null ? String(st.dartsPerCheckout).replace('.', ',') : '–'],
+        ['Erfolgsquote', fmtPct(st.successRate)],
+        ['Ø Darts je Checkout', fmtAvg(st.dartsPerCheckout)],
         ['Höchstes geschafft', st.highest ? String(st.highest) : '–'],
       ],
     };

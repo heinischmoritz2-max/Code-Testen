@@ -242,3 +242,66 @@ test('„Weiter“ mit weniger als 3 Darts: fehlende Darts zählen als 0 (Schnit
   g.undo(); g.undo();
   assert.equal(g.state.players[0].darts, 2);
 });
+
+test('Checkout-Wege: machbar genau dann, wenn es mit so vielen Darts geht (alle Regeln)', () => {
+  const all = [];
+  for (let n = 1; n <= 20; n++) for (const m of [1, 2, 3]) all.push([n * m, m]);
+  all.push([25, 1], [50, 2]);
+  const scores = new Set(all.map((x) => x[0]));
+  for (const out of ['double', 'master', 'single']) {
+    const fin = new Set(all.filter(([, m]) => (out === 'double' ? m === 2 : out === 'master' ? m >= 2 : true)).map((x) => x[0]));
+    const can = { 1: fin };
+    for (const d of [2, 3]) { can[d] = new Set(can[d - 1]); for (const a of scores) for (const b of can[d - 1]) can[d].add(a + b); }
+    for (const d of [1, 2, 3]) for (let s = 0; s <= 181; s++) {
+      const r = checkoutRoute(s, d, out);
+      assert.equal(!!r, can[d].has(s), `${out}, Rest ${s}, ${d} Darts`);
+      if (!r) continue;
+      const segs = r.map(parseSegment);
+      assert.ok(segs.length <= d);
+      assert.equal(segs.reduce((x, y) => x + y.score, 0), s);
+      if (out === 'double') assert.equal(segs.at(-1).multiplier, 2);
+      if (out === 'master') assert.ok(segs.at(-1).multiplier >= 2);
+    }
+  }
+});
+
+test('Checkout-Wege wie auf üblichen Checkout-Tafeln', () => {
+  const way = (s, d = 3, out = 'double') => checkoutRoute(s, d, out).join(' ');
+  // zwei Darts: Triple + gerades Doppel, nicht zwei Doppel hintereinander
+  for (const [s, r] of Object.entries({
+    62: 'T10 D16', 66: 'T14 D12', 68: 'T12 D16', 72: 'T16 D12', 74: 'T14 D16', 78: 'T18 D12', 80: 'T20 D10', 81: 'T19 D12', 84: 'T20 D12', 90: 'T18 D18', 96: 'T20 D18',
+  })) assert.equal(way(s, 2), r);
+  for (const [s, r] of Object.entries({
+    121: 'T20 T15 D8', 130: 'T20 T18 D8', 132: 'T20 T16 D12', 138: 'T20 T18 D12', 140: 'T20 T20 D10', 148: 'T20 T16 D20', 150: 'T20 T18 D18', 160: 'T20 T20 D20', 167: 'T20 T19 Bull',
+  })) assert.equal(way(s), r);
+  // Bull als letzter Dart nur, wenn es nicht anders geht
+  for (const s of [50, 101, 104, 107, 110]) assert.ok(!way(s, 3).includes('Bull'), `${s} mit drei Darts ohne Bull: ${way(s, 3)}`);
+  assert.equal(way(50, 2), 'S10 D20');
+  assert.equal(way(50, 1), 'Bull');
+  assert.equal(way(110, 2), 'T20 Bull');
+  // Gestellt wird mit Einzelfeldern
+  for (let s = 41; s <= 60; s++) assert.match(way(s, 2), /^S\d+ D(20|16)$/, `${s}: ${way(s, 2)}`);
+});
+
+test('Checkout-Wege Single Out: Einzelfelder statt Doppel und Triple', () => {
+  for (let n = 1; n <= 20; n++) for (const d of [1, 2, 3]) assert.deepEqual(checkoutRoute(n, d, 'single'), [`S${n}`]);
+  assert.deepEqual(checkoutRoute(25, 3, 'single'), ['25']);
+  assert.deepEqual(checkoutRoute(35, 3, 'single'), ['S20', 'S15']);
+  assert.deepEqual(checkoutRoute(60, 1, 'single'), ['T20']);
+});
+
+test('Summen-Aufnahme lässt sich nicht als „nicht erkannt“ markieren; nach Spielende kein „Weiter“ mehr', () => {
+  const g = new X01Game({ players: ['A', 'B'] });
+  g.total(60);
+  assert.equal(g.flag(0, 'abgeprallt?'), false);
+  assert.equal(g.state.players[0].score, 441);
+  assert.equal(g.actions.length, 1);
+  const f = new X01Game({ startScore: 40, players: ['A', 'B'] });
+  f.dart(parseSegment('D20'));
+  assert.ok(f.state.finished);
+  const again = new X01Game(f.config, [...f.actions, { type: 'next' }]); // z. B. aus fehlerhaften Online-Daten
+  assert.ok(again.state.finished);
+  assert.equal(again.state.winner, 0);
+  assert.equal(again.state.legNo, 1);
+  assert.equal(again.summary().legWinner, 0);
+});

@@ -126,7 +126,7 @@ const ok = (n, c, i = '') => { results.push(`${c ? 'OK    ' : 'FEHLER'} ${n}${i 
   ok('Zeitraum: letzte 20', c.dots === 20, JSON.stringify(c));
   await p.selectOption('#pg-metric', 'cotrain');
   c = await chart();
-  ok('Checkout-Trainer: 1 Punkt, keine Linie, Legende nur Spiel', c.dots === 1 && !c.line && c.legend === 1 && /Bestwert\s*70,0 %/.test(c.tiles.join()), JSON.stringify(c));
+  ok('Checkout-Trainer: 1 Punkt, keine Linie, Legende nur Spiel', c.dots === 1 && !c.line && c.legend === 1 && /Bestwert\s*70\.0 %/.test(c.tiles.join()), JSON.stringify(c));
   await p.selectOption('#pg-metric', 'x01avg');
   await p.selectOption('#pg-range', 'all');
   await p.click('.pg details summary');

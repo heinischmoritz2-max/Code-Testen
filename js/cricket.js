@@ -98,18 +98,33 @@ export class CricketGame extends X01Game {
       p.marksTotal += dart.marks;
       p.legMarks += dart.marks;
       turn.marks += dart.marks;
-      if (this.checkWin(i)) {
-        turn.checkout = true;
+      const w = this.findWinner(i);
+      if (w >= 0) {
+        const win = s.players[w];
+        turn.checkout = true; // diese Aufnahme hat das Leg beendet
         turn.complete = true;
         this.finishTurn();
-        p.legs++;
-        p.legsDarts.push(p.legDarts);
+        win.legs++;
+        win.legsDarts.push(win.legDarts);
         s.legOver = true;
-        if (p.legs >= cfg.legsToWin) { s.finished = true; s.winner = i; }
+        s.legWinner = w;
+        if (win.legs >= cfg.legsToWin) { s.finished = true; s.winner = w; }
         return;
       }
     }
     if (turn.darts.length >= 3) turn.complete = true;
+  }
+
+  /**
+   * Wer hat das Leg nach diesem Dart gewonnen? Zuerst wird der Werfer geprüft, dann die anderen in Wurfreihenfolge:
+   * Beim Cut-Throat mit drei und mehr Spielern kann ein Wurf die Punkte eines Gegners so erhöhen, dass ein Dritter
+   * (alles geschlossen, jetzt am wenigsten Punkte) gewonnen hat.
+   * @returns {number} Spielerindex oder -1
+   */
+  findWinner(thrower) {
+    const n = this.state.players.length;
+    for (let k = 0; k < n; k++) { const j = (thrower + k) % n; if (this.checkWin(j)) return j; }
+    return -1;
   }
 
   checkWin(i) {
@@ -138,6 +153,7 @@ export class CricketGame extends X01Game {
     const s = this.state;
     s.legNo++;
     s.legOver = false;
+    s.legWinner = null;
     s.legStarter = (s.legStarter + 1) % s.players.length;
     s.current = s.legStarter;
     for (const p of s.players) {

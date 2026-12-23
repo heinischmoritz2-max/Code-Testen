@@ -291,7 +291,7 @@ export function refineCalibration(gray, w, h, points, { minFeatures = 60, lens =
   const fixed = refineOnce(gray, w, h, points, { minFeatures, lens: fitLens ? null : lens, fitLens: false });
   if (!fitLens) return fixed;
   const free = refineOnce(gray, w, h, points, { minFeatures, lens, fitLens: true });
-  if (!hasLens(free.lens)) return fixed;
+  if (!free.ok || !hasLens(free.lens)) return fixed;
   const a = fixed.residualPx, b = free.residualPx;
   if (Number.isFinite(a) && !(a > b * 1.25)) return fixed;
   return free;

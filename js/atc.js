@@ -109,6 +109,7 @@ export class AtcGame extends X01Game {
         p.legs++;
         p.legsDarts.push(p.legDarts);
         s.legOver = true;
+        s.legWinner = s.current;
         if (p.legs >= cfg.legsToWin) { s.finished = true; s.winner = s.current; }
         return;
       }
@@ -126,6 +127,7 @@ export class AtcGame extends X01Game {
     const s = this.state;
     s.legNo++;
     s.legOver = false;
+    s.legWinner = null;
     s.legStarter = (s.legStarter + 1) % s.players.length;
     s.current = s.legStarter;
     for (const p of s.players) {

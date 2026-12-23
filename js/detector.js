@@ -390,7 +390,8 @@ export function refineTip(ref, cur, W, H, tip, tail, threshold = 22, pxPerMm = 0
     return c / Math.max(1, (t1 - t0) / 0.7);
   };
   const endWidth = widthAt(tEndStrong - 6, tEndStrong + 1);
-  const tMin = Math.min(...ts);
+  let tMin = Infinity; // Schleife statt Math.min(...ts): Bei 4K sind es über 65 536 Werte, daran bricht Safari ab
+  for (const t of ts) if (t < tMin) tMin = t;
   const midWidth = widthAt(tMin + (tEndStrong - tMin) * 0.35, tMin + (tEndStrong - tMin) * 0.65);
 
   // 3) Spitzenverfolgung entlang der Achse (schwaches, aber durchgehendes Signal)

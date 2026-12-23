@@ -9,11 +9,11 @@ import { densityGrid, analyzeThrows } from './heatmap.js';
 import { createBackup, parseBackup, mergeData, replaceData } from './backup.js';
 import { MeasureLog } from './measure.js';
 import { BoardView } from './boardview.js';
-import { CameraNode } from './camera.js';
+import { CameraNode, START_CANCELLED, cameraErrorText } from './camera.js';
 import { LocalCamSet } from './localcams.js';
 import { calibrate } from './calibration.js';
 import { FusionCollector, setWireRule, WIRE_RULES } from './fusion.js';
-import { DeviceHub, CameraLink, OnlineMatch, WatchHub, WatchClient, MAX_VIEWERS, parseIceServers } from './net.js';
+import { DeviceHub, CameraLink, OnlineMatch, WatchHub, WatchClient, MAX_VIEWERS, parseIceServers, randomCode } from './net.js';
 import { TARGETS, adapterFor } from './integrations.js';
 import { VideoWall } from './videowall.js';
 import { estimateVideoDelay, connectionQuality, DelayedQueue, isFrozen } from './videosync.js';
@@ -23,7 +23,7 @@ import { CommitManager } from './commit.js';
 import { BOT_LEVELS, botLevel, botName, botDart, bullThrow } from './bot.js';
 import { BullOff } from './bulloff.js';
 import { PlayerStore } from './players.js';
-import { liveAverages, threeDartAvg, dartsNeeded, fmtAvg, speakAvg } from './average.js';
+import { liveAverages, threeDartAvg, dartsNeeded, fmtAvg, fmtPct, fmtStat, speakAvg } from './average.js';
 import { availableMetrics, seriesFor, compareFirstLast, movingAverage, fmtMetric, renderProgressChart } from './progress.js';
 import { assessView } from './setupcheck.js';
 import { makeMapping, lensText } from './lens.js';
@@ -44,7 +44,10 @@ const store = {
   get(key, fallback) {
     try { const v = localStorage.getItem('dartcam.' + key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; }
   },
+  /** true, solange eine Sicherung eingespielt wird: der alte Stand im Speicher darf nichts mehr überschreiben. */
+  locked: false,
   set(key, value) {
+    if (store.locked) return false;
     try { localStorage.setItem('dartcam.' + key, JSON.stringify(value)); return true; } catch {
       // Privater Modus oder Speicher voll: nicht still verlieren, sondern einmal deutlich melden
       if (!store.warned) {
@@ -54,7 +57,7 @@ const store = {
       return false;
     }
   },
-  remove(key) { try { localStorage.removeItem('dartcam.' + key); } catch { /* privat-Modus */ } },
+  remove(key) { if (store.locked) return; try { localStorage.removeItem('dartcam.' + key); } catch { /* privat-Modus */ } },
 };
 
 const DEFAULT_SETTINGS = {
@@ -77,30 +80,67 @@ const DEFAULT_SETTINGS = {
     participants: [{ name: 'Player 1' }, { name: 'Player 2' }], starter: 'bull',
   },
 };
-const storedSettings = store.get('settings', {});
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+// Standardnamen heißen jetzt „Player 1“, „Player 2“ … statt „Spieler 1“ … (selbst gewählte Namen bleiben)
+const playerName = (n) => (typeof n === 'string' ? n.replace(/^Spieler(?= \d+$)|^Spieler$/, 'Player') : n);
+
+/**
+ * Spiel-Einstellungen prüfen – aus dem Speicher, einer Sicherung oder über die Schnittstelle. Falsche Typen
+ * (z. B. players als Text) dürfen die App nie am Start hindern: Unbrauchbares wird durch den Standard ersetzt.
+ */
+function cleanGame(g) {
+  const base = DEFAULT_SETTINGS.game;
+  const out = { ...base, ...(isObj(g) ? g : {}) };
+  const name = (n) => (typeof n === 'string' || typeof n === 'number' ? playerName(String(n)).trim().slice(0, 20) : '');
+  const given = isObj(g) && Array.isArray(g.players) ? g.players.map(name).filter(Boolean) : [];
+  const parts = (Array.isArray(out.participants) ? out.participants : []).filter((p) => isObj(p) && name(p.name)).map((p) => ({ ...p, name: name(p.name) }));
+  out.participants = (isObj(g) && Array.isArray(g.participants) && parts.length ? parts : given.length ? given.map((n) => ({ name: n })) : parts).slice(0, 8);
+  if (!out.participants.length) out.participants = base.participants.map((p) => ({ ...p }));
+  out.players = out.participants.map((p) => p.name);
+  for (const k of ['startScore', 'legsToWin', 'setsToWin', 'coStart', 'coRounds', 'coVisits', 'ctRounds', 'ctVisits', 'shRounds', 'hsRounds']) {
+    if (out[k] === undefined) continue;
+    const v = Number(out[k]);
+    if (Number.isInteger(v) && v >= 1 && v <= 10000) out[k] = v; else if (k in base) out[k] = base[k]; else delete out[k];
+  }
+  if (!['double', 'master', 'single'].includes(out.outMode)) out.outMode = base.outMode;
+  if (!['single', 'double'].includes(out.inMode)) out.inMode = base.inMode;
+  return out;
+}
+
+const storedRaw = store.get('settings', {});
+const storedSettings = isObj(storedRaw) ? storedRaw : {};
 const settings = { ...DEFAULT_SETTINGS, ...storedSettings };
 // Ansagen sind jetzt standardmäßig Englisch – einmalig auch auf Geräten mit älteren Einstellungen.
 // Wer danach in den Einstellungen Deutsch wählt, behält Deutsch.
 if (storedSettings.speechLangV !== 2) { settings.speechLang = 'en'; settings.speechLangV = 2; }
-settings.game = { ...DEFAULT_SETTINGS.game, ...settings.game };
+settings.game = cleanGame(settings.game);
 setWireRule(settings.wireRule);
-if (!settings.game.participants) settings.game.participants = settings.game.players.map((name) => ({ name }));
-// Standardnamen heißen jetzt „Player 1“, „Player 2“ … statt „Spieler 1“ … (selbst gewählte Namen bleiben)
-const playerName = (n) => (typeof n === 'string' ? n.replace(/^Spieler(?= \d+$)|^Spieler$/, 'Player') : n);
-settings.game.players = (settings.game.players || []).map(playerName);
-if (settings.game.participants) settings.game.participants = settings.game.participants.map((p) => ({ ...p, name: playerName(p.name) }));
 settings.myName = playerName(settings.myName);
 const saveSettings = () => store.set('settings', settings);
+
+/** true im ersten offenen Fenster der App, false in jedem weiteren (die Sperre gilt, bis das Fenster geschlossen wird). */
+function firstWindow() {
+  return new Promise((resolve) => {
+    if (!navigator.locks) { resolve(true); return; } // alter Browser
+    const ctl = new AbortController();
+    setTimeout(() => ctl.abort(), 1500); // beim Neuladen gibt die alte Seite die Sperre evtl. erst etwas später frei
+    navigator.locks.request('dartcam-hub', { signal: ctl.signal }, () => { resolve(true); return new Promise(() => {}); }).catch(() => resolve(false));
+  });
+}
 
 let deviceId = store.get('deviceId', null);
 if (!deviceId) { deviceId = Math.random().toString(36).slice(2, 10); store.set('deviceId', deviceId); }
 
 const calibKey = (camDeviceId) => `calib.${camDeviceId || 'default'}`;
-/** Kalibrierung laden: {points, ref?}. Ältere Versionen speicherten nur das Punkte-Array. */
+/**
+ * Kalibrierung laden: {points, ref?}. Ältere Versionen speicherten nur das Punkte-Array. Unbrauchbares (z. B. aus einer
+ * beschädigten Sicherung) gilt als nicht kalibriert – sonst ließe sich die Kamera gar nicht mehr starten.
+ */
 function loadCalib(key) {
   const v = store.get(key, null);
-  if (!v) return null;
-  return Array.isArray(v) ? { points: v } : v;
+  const rec = Array.isArray(v) ? { points: v } : v;
+  const p = rec?.points;
+  return Array.isArray(p) && p.length === 4 && p.every((q) => Number.isFinite(q?.x) && Number.isFinite(q?.y)) ? rec : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -116,14 +156,27 @@ function toast(text, ms = 2500) {
 
 const speaker = new Speaker(() => settings);
 
-let wakeLock = null;
+// Bildschirm anlassen, solange eine Kamera läuft. Starten/stoppen mehrere Kameras kurz nacheinander, gilt der
+// letzte Wunsch – und es gibt nie eine zweite Sperre, die niemand mehr freigibt (sonst bliebe das Display dauernd an).
+let wakeLock = null, wakeWanted = false, wakeBusy = false;
 async function keepAwake(on) {
+  wakeWanted = !!on;
+  if (wakeBusy || !('wakeLock' in navigator)) return;
+  wakeBusy = true;
   try {
-    if (on && 'wakeLock' in navigator && !wakeLock) {
-      wakeLock = await navigator.wakeLock.request('screen');
-      wakeLock.addEventListener('release', () => { wakeLock = null; });
-    } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
-  } catch { /* nicht unterstützt */ }
+    while (wakeWanted !== !!wakeLock) {
+      if (wakeWanted) {
+        const lock = await navigator.wakeLock.request('screen');
+        wakeLock = lock;
+        lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+      } else {
+        const lock = wakeLock;
+        wakeLock = null;
+        await lock.release();
+      }
+    }
+  } catch { /* nicht unterstützt oder Seite gerade nicht sichtbar – beim Zurückkehren neuer Versuch */ }
+  wakeBusy = false;
 }
 document.addEventListener('visibilitychange', () => {
   const visible = document.visibilityState === 'visible';
@@ -180,12 +233,58 @@ function resLabel(res) {
   return `${long >= 3800 ? '4K' : long >= 1900 ? 'Full HD' : long >= 1270 ? 'HD' : 'klein'} (${res})`;
 }
 
+/**
+ * Auswahlfeld mit den Kameras füllen. Die gespeicherte Wahl (current) steht sofort und immer darin, auch wenn der Browser
+ * sie (noch) nicht nennt – Safari verbirgt Kennung und Namen nach jedem Öffnen der Seite, bis eine Kamera lief. Sonst
+ * startete still die Standardkamera. Gibt es die gespeicherte Kamera wirklich nicht mehr, meldet das der Start.
+ */
 function fillCameraSelect(select, current) {
-  return CameraNode.listCameras().then((cams) => {
-    select.replaceChildren(new Option('Rückkamera (Standard)', ''));
-    cams.forEach((c, i) => select.appendChild(new Option(c.label || `Kamera ${i + 1}`, c.deviceId)));
-    if (current) select.value = current;
-  }).catch(() => {});
+  const show = (all) => {
+    const cams = all.filter((c) => c.deviceId);
+    const options = [new Option('Rückkamera (Standard)', ''), ...cams.map((c, i) => new Option(c.label || `Kamera ${i + 1}`, c.deviceId))];
+    if (current && !cams.some((c) => c.deviceId === current)) options.push(new Option('Gespeicherte Kamera', current));
+    select.replaceChildren(...options);
+    select.value = current || '';
+  };
+  if (select.value !== (current || '')) show([]);
+  return CameraNode.listCameras().then(show).catch(() => {});
+}
+
+/** Zahl aus einem Eingabefeld, in den erlaubten Bereich gebracht (min/max des Feldes). Leer oder unlesbar → Vorgabewert. */
+function fieldNumber(el) {
+  const typed = el.value.trim() === '' ? NaN : Number(el.value);
+  const n = Number.isFinite(typed) ? typed : Number(el.defaultValue) || Number(el.min);
+  return Math.min(Number(el.max), Math.max(Number(el.min), el.inputMode === 'decimal' ? n : Math.round(n)));
+}
+
+/**
+ * Eingabefelder in Dialogen. Enter (die blaue Taste der iPad-Tastatur) beendet nur die Eingabe – sonst drückt der Browser den
+ * ersten Knopf des Formulars, also „Abbrechen“, und alles Eingetragene ist weg. In einem Namensfeld mit „Speichern“ daneben
+ * speichert Enter den Namen. Unmögliche Zahlen springen beim Verlassen des Feldes sichtbar auf den nächsten erlaubten Wert,
+ * statt später „Spiel starten“ oder „Schließen“ zu blockieren.
+ */
+function initDialogInputs() {
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.defaultPrevented) return;
+    const save = e.target.matches?.('input') && e.target.nextElementSibling?.matches('[data-dlg=name], [data-usb=rename], [data-act=rename]') ? e.target.nextElementSibling : null;
+    if (!save && !e.target.matches?.('dialog form input')) return;
+    e.preventDefault();
+    save?.click();
+    e.target.blur();
+  });
+  document.addEventListener('change', (e) => {
+    const el = e.target;
+    if (!el.matches?.('dialog input[type=number]')) return;
+    const v = String(fieldNumber(el));
+    if (v !== el.value) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }
+  });
+}
+
+/** Kalibrier-Ansicht für eine Kamera öffnen → Ergebnis oder null (abgebrochen). Ohne Kamerabild gäbe es nichts zum Ausrichten. */
+async function openCalibration(cam) {
+  const image = cam.snapshot();
+  if (!image) { toast('Die Kamera liefert noch kein Bild – bitte gleich noch einmal tippen', 4000); return null; }
+  return calibrate(image, cam.calibration, cam.lens);
 }
 
 /** Zeichnet Kalibrier-Ringe und letzten Treffer über das Live-Video. */
@@ -367,23 +466,42 @@ const master = {
     this.playMode = mode;
     store.set('playMode', mode);
     if (!this.inited) return true; // Rest erledigt init()
-    if (mode === 'manual') {
-      this.suspendCams();
-      if (this.mode === 'detect') { this.mode = 'local'; this.detectTurn = []; this.restoreLocalGame(); }
-    } else {
-      if (this.mode === 'local' && settings.detectOnly) { this.mode = 'detect'; this.detectTurn = []; }
+    if (mode === 'manual') this.suspendCams();
+    this.syncBaseMode();
+    if (mode === 'camera') {
       if (this.camServicesOn) this.resumeCams();
       else this.initCameraServices();
     }
     this.applyPlayMode();
     this.render();
+    this.maybeBot(); // nach dem Wechsel aus „nur erkennen“ kann der Bot am Wurf sein
     toast(mode === 'manual' ? 'Manueller Dartmodus – Punkte über das Tastenfeld' : 'Kameramodus');
     return true;
   },
 
+  /**
+   * Zwischen „lokal zählen“ und „nur erkennen“ wechseln, passend zu Einstellung und Modus. Ein Weg für Moduswechsel,
+   * Einstellungen und Schnittstelle: Das laufende lokale Spiel bleibt gespeichert und wird danach fortgesetzt.
+   */
+  syncBaseMode() {
+    const mode = this.baseMode();
+    if (this.mode === 'online' || mode === this.mode) return;
+    this.commits.flush();
+    clearTimeout(this.botTimer); this.botTimer = null;
+    clearTimeout(this.bullStartTimer);
+    clearTimeout(this.bullRethrowTimer);
+    this.mode = mode;
+    this.detectTurn = [];
+    this.selected = -1;
+    if (mode === 'local') { this.restoreLocalGame(); return; }
+    this.commits.reset();
+    this.phase = 'game';
+    this.bull = null;
+  },
+
   /** Kameras dieses Geräts anhalten; die Auswahl („soll laufen“) bleibt gespeichert (für den manuellen Modus). */
   suspendCams() {
-    if (this.localCam?.running) {
+    if (this.mainCamOn()) {
       const want = store.get('mainCamWant', false);
       this.stopLocalCam();
       store.set('mainCamWant', want);
@@ -394,7 +512,7 @@ const master = {
 
   /** Zurück im Kameramodus: was vorher lief, wieder starten (Kameraerlaubnis ist dann schon erteilt). */
   resumeCams() {
-    if (store.get('mainCamWant', false) && this.registry.prefs(this.mainCamId()).enabled && !this.localCam?.running) this.startLocalCam();
+    if (store.get('mainCamWant', false) && this.registry.prefs(this.mainCamId()).enabled && !this.mainCamOn()) this.startLocalCam();
     this.usbCams?.resume();
   },
 
@@ -423,7 +541,7 @@ const master = {
           this.render();
         },
         unregister: (s) => { if (this.cams.delete(camId(s))) { this.updateStreams(); this.render(); } },
-        calibrate: (node) => calibrate(node.snapshot(), node.calibration, node.lens),
+        calibrate: (node) => openCalibration(node),
         loadCalib: (k) => loadCalib(calibKey(k)),
         saveCalib: (k, rec) => store.set(calibKey(k), rec),
         removeCalib: (k) => store.remove(calibKey(k)),
@@ -484,7 +602,7 @@ const master = {
     // Kamera dieses Geräts wie beim letzten Mal wieder starten – nur mit bereits erteilter Kameraerlaubnis
     if (store.get('mainCamWant', false) && this.registry.prefs(this.mainCamId()).enabled && navigator.mediaDevices?.getUserMedia) {
       Promise.resolve(navigator.permissions?.query({ name: 'camera' })).then((p) => {
-        if (p?.state === 'granted' && !this.localCam?.running) this.startLocalCam();
+        if (p?.state === 'granted' && this.playMode === 'camera' && !this.mainCamOn()) this.startLocalCam();
       }).catch(() => {});
     }
   },
@@ -503,7 +621,7 @@ const master = {
     const mcal = loadCalib(calibKey($('#local-cam-select').value || 'local'));
     out.push({
       id: mid, kind: 'main', name: mc?.defaultName || `${deviceLabel()} (dieses Gerät)`,
-      present: !!n, running: !!n, starting: !!this.mainStarting, stopped: !n,
+      present: !!n, running: !!n, starting: !!this.localCam?.starting, stopped: !n,
       video: !!n?.stream, stream: n?.stream || null, frames: null, fps: n?.fps || 0, lastFrameAge: frameAge(n),
       calibrated: n ? !!mc?.calibrated : !!mcal, moved: !!(n && mc?.moved), calib: calMeta(mcal), resChanged: resChanged(mcal, n),
       resText: n ? resLabel(n.resolutionText) : '',
@@ -581,17 +699,17 @@ const master = {
         break;
       case 'start':
         if (!this.registry.prefs(id).enabled) throw new Error('Kamera ist in der App deaktiviert');
-        if (kind === 'main') { if (!this.localCam?.running && await this.startLocalCam()) store.set('mainCamWant', true); }
+        if (kind === 'main') { if (!this.mainCamOn()) await this.startLocalCam(); }
         else if (kind === 'usb') await this.usbCams.start(slot.id);
         else { this.compStopped.delete(id); this.sendCompanion(id, 'resume'); }
         break;
       case 'stop':
-        if (kind === 'main') { if (this.localCam?.running) this.stopLocalCam(); }
+        if (kind === 'main') { if (this.mainCamOn()) this.stopLocalCam(); }
         else if (kind === 'usb') this.usbCams.stop(slot.id);
         else { this.compStopped.add(id); if (present) this.sendCompanion(id, 'pause'); }
         break;
       case 'res':
-        if (kind === 'main') { this.localCam?.setResolution(this.resFor(id)); if (this.localCam?.running) await this.startLocalCam(); }
+        if (kind === 'main') { this.localCam?.setResolution(this.resFor(id)); if (this.mainCamOn()) await this.startLocalCam(); }
         else if (kind === 'usb') { const r = this.usbCams.run(slot.id); r.node?.setResolution(this.resFor(id)); if (r.state === 'running') await this.usbCams.start(slot.id); }
         else if (arg) this.sendCompanion(id, 'res', arg);
         break;
@@ -640,8 +758,11 @@ const master = {
   },
 
   async rescanCams() {
+    // Vom Nutzer angetippt: Hier darf der Browser nach der Kameraerlaubnis fragen – ohne sie bleiben die Namen verborgen
+    const problem = await this.usbCams?.prepare(false);
+    if (problem) toast(cameraErrorText(problem), 4000);
     fillCameraSelect($('#local-cam-select'), store.get('localCamId', ''));
-    if (this.usbCams) { await this.usbCams.listDevices(); this.usbCams.onDeviceChange(); }
+    this.usbCams?.onDeviceChange();
     this.hub?.broadcast({ t: 'ping', a: Date.now() });
   },
 
@@ -651,10 +772,18 @@ const master = {
     if (s) { await this.usbCams.start(s.id); this.camCenter?.render(); }
   },
 
+  /** Soll diese Kamera laut Nutzer gerade laufen? Selbst gestoppt oder manueller Modus = kein Ausfall, keine Warnung. */
+  camWanted(id) {
+    if (this.playMode === 'manual') return false;
+    if (id === this.mainCamId()) return !!store.get('mainCamWant', false);
+    const slot = this.usbSlotOf(id);
+    return slot ? !!slot.want : !this.compStopped.has(id);
+  },
+
   /** Alle 2 s: Status aktualisieren und warnen, wenn eine Wertungskamera kein Bild mehr liefert. */
   camTick() {
     const list = this.camEntries();
-    const now = new Map(list.map((e) => [e.id, { name: this.registry.prefs(e.id).name || e.name, ok: e.used === 'score', wanted: this.registry.scoring(e.id) === 'score' }]));
+    const now = new Map(list.map((e) => [e.id, { name: this.registry.prefs(e.id).name || e.name, ok: e.used === 'score', wanted: this.registry.scoring(e.id) === 'score' && this.camWanted(e.id) }]));
     const lost = lostScorers(this.scorerState, now);
     this.scorerState = now;
     let changed = false;
@@ -760,11 +889,20 @@ const master = {
   },
 
   // ---------- Ziel-Plattform (Adapter) und Statusanzeigen ----------
+  /** Das Spiel nur mit gewerteten Aufnahmen: ohne die laufende, noch nicht gewertete. */
+  settledGame() {
+    if (this.commits.isCommitted(this.turnView())) return this.game;
+    const j = this.game.toJSON();
+    return gameFromJSON({ ...j, actions: j.actions.slice(0, j.actions.map((a) => a.type).lastIndexOf('next') + 1) });
+  },
   setTarget(t) {
     settings.target = TARGETS.some((x) => x.id === t) ? t : 'internal';
+    this.integration?.dispose?.();
+    const stateOf = (g) => ({ matchId: g.config.id, players: g.summary().players.map((p) => ({ name: p.name, score: p.score })) });
     this.integration = adapterFor(settings.target, {
       transport: this.api,
-      getState: () => (this.mode === 'detect' || !this.game ? null : { matchId: this.game.config.id, players: this.game.summary().players.map((p) => ({ name: p.name, score: p.score })) }),
+      getState: () => (this.mode === 'detect' || !this.game ? null : stateOf(this.game)),
+      getSettled: () => (this.mode === 'detect' || !this.game ? null : stateOf(this.settledGame())),
       log: (l) => this.logApi(l),
       onChange: () => this.renderStatus(),
     });
@@ -785,7 +923,8 @@ const master = {
     const cams = [...this.cams.values()];
     const calibrated = cams.filter((c) => c.calibrated && !c.moved);
     const remote = cams.filter((c) => !c.local);
-    if (!cams.length) row('cam', 'off', 'Keine Kamera aktiv');
+    if (this.scorerLost?.size) row('cam', 'warn', `Wertungskamera ohne Bild: ${[...this.scorerLost.keys()].join(', ')} – ihre Treffer fehlen`);
+    else if (!cams.length) row('cam', 'off', 'Keine Kamera aktiv');
     else if (!calibrated.length) row('cam', 'warn', cams.some((c) => c.moved) ? 'Kamera verschoben – neu kalibrieren' : 'Kamera nicht kalibriert');
     else {
       const parts = ['Kamerasystem bereit', 'Dart-Erkennung aktiv'];
@@ -804,7 +943,7 @@ const master = {
     const streams = this.streamList();
     const sending = (this.online?.calls?.size || 0) + (this.watch?.viewers?.size ? streams.length : 0);
     if (sending) row('video', 'ok', `Live-Übertragung aktiv · ${streams.length} Perspektive${streams.length === 1 ? '' : 'n'}${streams.length > 1 ? ' · Zweite Perspektive verfügbar' : ''}`);
-    else row('video', streams.length ? 'off' : 'off', streams.length > 1 ? 'Live-Übertragung aus · Zweite Perspektive verfügbar' : 'Live-Übertragung aus');
+    else row('video', 'off', streams.length > 1 ? 'Live-Übertragung aus · Zweite Perspektive verfügbar' : 'Live-Übertragung aus');
     // 5) Gegner
     if (this.mode === 'online' && this.online?.connected) row('opponent', 'ok', `Verbunden mit ${this.online.remoteName || 'Gegner'}`);
     else if (this.opponentLost) row('opponent', 'error', 'Verbindung zum Gegner unterbrochen');
@@ -844,9 +983,14 @@ const master = {
     };
     $('#btn-keypad').onclick = () => {
       if (this.isBotTurn()) return toast('Der Bot ist am Wurf');
-      keypad.open(this.selected >= 0 ? `Dart ${this.selected + 1} korrigieren` : 'Dart eintragen', (s) => this.manualDart(s), {
-        allowTotal: this.selected < 0 && this.allowsTotal(),
-        remaining: () => this.game.currentPlayer.score,
+      // Im manuellen Modus steht das Feld für einzelne Darts schon auf dem Bildschirm → hier nur die Summe
+      const onlyTotal = this.playMode === 'manual' && this.allowsTotal();
+      if (onlyTotal && this.selected >= 0) { this.selected = -1; this.render(); }
+      const fix = this.selected >= 0;
+      keypad.open(onlyTotal ? 'Besuch als Summe eintragen' : fix ? `Dart ${this.selected + 1} korrigieren` : 'Dart eintragen', (s) => this.manualDart(s), {
+        allowTotal: !fix && this.allowsTotal(),
+        onlyTotal,
+        remaining: () => this.totalRest(),
         minCheckoutDarts: (score) => this.game.minCheckoutDarts(score),
         onTotal: (t, d) => this.enterTotal(t, d),
       });
@@ -862,11 +1006,9 @@ const master = {
     });
     const padWrap = $('#dart-pad-wrap');
     padWrap.open = store.get('dartPadOpen', true) !== false;
-    padWrap.ontoggle = () => store.set('dartPadOpen', padWrap.open);
-    $('#btn-undo').onclick = () => {
-      if (this.isBotTurn() && this.phase === 'game') return toast('Der Bot ist am Wurf – Rückgängig nach seinem Zug');
-      this.action({ kind: 'undo' });
-    };
+    // Auf-/zugeklappt nur im Kameramodus merken – im manuellen Modus ist das Tastenfeld immer offen
+    padWrap.ontoggle = () => { if (this.playMode === 'camera') store.set('dartPadOpen', padWrap.open); };
+    $('#btn-undo').onclick = () => this.undoLast();
     $('#btn-new-game').onclick = () => this.openNewGame();
     $('#btn-settings').onclick = () => openSettings();
     $('#btn-zugang').onclick = () => openZugangDialog({ renderQr, toast });
@@ -881,7 +1023,7 @@ const master = {
     $$('[data-backup]').forEach((b) => { b.onclick = () => (b.dataset.backup === 'save' ? saveBackup() : $('#backup-file').click()); });
     $('#backup-file').onchange = (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) loadBackup(f); };
     $('#btn-bull-miss').onclick = () => { if (!this.isBotTurn()) this.bullRecord({ point: null, source: 'manual' }); };
-    $('#btn-bull-undo').onclick = () => { clearTimeout(this.bullStartTimer); if (this.bull?.undo()) this.afterChange(); };
+    $('#btn-bull-undo').onclick = () => this.undoLast();
     $('#btn-bull-again').onclick = () => this.bullRethrow();
     $('#btn-bull-manual').onclick = () => {
       const box = $('#bulloff-choose');
@@ -958,7 +1100,7 @@ const master = {
     $('#btn-reref').onclick = () => this.resetCameras(true);
     $('#local-cam-select').onchange = (e) => {
       store.set('localCamId', e.target.value);
-      if (this.localCam?.running) this.startLocalCam();
+      if (this.mainCamOn()) this.startLocalCam();
     };
 
     // Online
@@ -985,7 +1127,7 @@ const master = {
     $('#btn-bg-ok').onclick = () => { $('#bg-warning').hidden = true; this.bgLimited = false; this.renderStatus(); };
     $('#btn-bg-restart').onclick = async () => {
       // ein Tipp startet alles neu, was vorher lief: Hauptkamera und die Kameras am USB-Hub
-      const mainOk = this.localCam && this.cams.has(this.localCam.camId) ? await this.startLocalCam() : true; // lief vorher (Eintrag bleibt beim Anhalten durch iOS)
+      const mainOk = store.get('mainCamWant', false) && this.registry.prefs(this.mainCamId()).enabled ? await this.startLocalCam() : true;
       if (this.usbCams?.slots.some((sl) => sl.want)) await this.usbCams.startAll();
       const usbOk = !this.usbCams || this.usbCams.slots.every((sl) => !sl.want || this.usbCams.run(sl.id).state === 'running');
       if (mainOk && usbOk) { $('#bg-warning').hidden = true; this.bgLimited = false; this.renderStatus(); }
@@ -1009,8 +1151,8 @@ const master = {
       settings.detectOnly = $('#api-detect-only').checked;
       saveSettings();
       this.api.configure({ wsUrl: settings.wsUrl, webhookUrl: settings.webhookUrl, token: settings.token }, deviceId);
-      if (this.mode !== 'online') { this.mode = settings.detectOnly ? 'detect' : 'local'; this.detectTurn = []; }
-      this.render();
+      this.syncBaseMode();
+      this.afterChange();
       toast('Schnittstelle übernommen');
     };
   },
@@ -1034,7 +1176,7 @@ const master = {
         ? `Around the Clock · ${ATC_HIT_LABEL[sum.config.atcHit] || ''}${sum.config.atcBull ? ' · mit Bull' : ''}${sum.config.atcJump ? ' · Springen' : ''} · Leg ${sum.legNo}`
         : `${sum.config.startScore} · ${{ double: 'Double Out', master: 'Master Out', single: 'Single Out' }[sum.config.outMode]} · ${sum.setsToWin > 1 ? `Satz ${sum.setNo} · ` : ''}Leg ${sum.legNo}`;
       playersEl.innerHTML = sum.players.map((p, i) => `
-        <div class="player ${i === sum.current && !sum.finished ? 'active' : ''} ${sum.winner === i ? 'winner' : ''}${p.out ? ' out' : ''}">
+        <div class="player ${i === sum.current && !sum.finished ? 'active' : ''} ${sum.winner === i && sum.players.length > 1 ? 'winner' : ''}${p.out ? ' out' : ''}">
           <div class="p-name">${escapeHtml(p.name)}${this.mode === 'online' && i === this.myIndex ? ' <small>(du)</small>' : ''}${this.participant(i)?.bot ? ` <span class="bot">🤖 Ø ~${botLevel(this.participant(i).bot).average}</span>` : ''}</div>
           <div class="p-score-row"><div class="p-score">${escapeHtml(p.display ?? p.score)}</div>${this.lastRoundsHtml(i)}</div>
           <div class="p-stats">${this.isTraining()
@@ -1090,10 +1232,10 @@ const master = {
     let msg = '';
     if (this.scorerLost?.size) msg = `⚠️ Wertungskamera ohne Bild: ${[...this.scorerLost.keys()].map(escapeHtml).join(', ')} – ihre Treffer fehlen (es wird nicht auf eine andere Kamera umgestellt). Kamera prüfen oder unter „Alle Kameras“ deaktivieren. `;
     if (movedCams.length) msg += `⚠️ Kamera verschoben (${movedCams.map((c) => escapeHtml(c.name)).join(', ')}) – bitte neu kalibrieren. `;
-    if (sum.finished && sum.tie) msg += `🤝 Punktgleich – ${escapeHtml(sum.players[sum.winner].name)} gewinnt nach Treffern/Darts`;
-    else if (sum.finished) msg += `🏆 ${escapeHtml(sum.players[sum.winner].name)} gewinnt das Spiel!`;
-    else if (sum.setOver) msg += `🏅 Satz an ${escapeHtml(sum.players[sum.current].name)} – „Weiter“ für den nächsten Satz`;
-    else if (sum.legOver) msg += `🎯 Leg an ${escapeHtml(sum.players[sum.current].name)} – „Weiter“ für das nächste Leg`;
+    const legWinner = escapeHtml(sum.players[sum.legWinner ?? sum.current]?.name || '');
+    if (sum.finished) msg += this.finishText(sum);
+    else if (sum.setOver) msg += `🏅 Satz an ${legWinner} – „Weiter“ für den nächsten Satz`;
+    else if (sum.legOver) msg += `🎯 Leg an ${legWinner} – „Weiter“ für das nächste Leg`;
     else if (ui >= 0) msg += `Dart ${ui + 1} nicht erkannt – bitte eintragen, sonst geht es nicht weiter`;
     else if (sum.turn.bust) msg += '💥 Überworfen (Bust) – Darts ziehen';
     else if (sum.turn.checkout && (sum.mode === 'c121' || sum.mode === 'cotrain')) msg += `✅ ${escapeHtml(sum.players[sum.turn.player].name)} hat ${escapeHtml(sum.target)} geschafft – Darts ziehen`;
@@ -1110,7 +1252,8 @@ const master = {
       : sum.checkout ? `Checkout: ${sum.checkout.join(' · ')}` : '';
 
     if (sum.turn.total != null) $('#turn-darts .dart-box').innerHTML = `${sum.turn.total}<em>Summe</em>`;
-    this.board.setDarts(darts.map((d) => ({ ...d, uncertain: d.unknown, point: d.point || (d.unknown ? null : centerOf(d.number, d.multiplier)) })), this.selected);
+    // Eingetippter Dart: Punkt in der Mitte des Feldes. Ein „Miss“ hat kein Feld – ohne bekannte Stelle kein Punkt
+    this.board.setDarts(darts.map((d) => ({ ...d, uncertain: d.unknown, point: d.point || (d.unknown || !d.multiplier ? null : centerOf(d.number, d.multiplier)) })), this.selected);
     this.renderCamHints(darts);
     const trTarget = this.isTraining() && this.phase !== 'bulloff' ? this.game.boardTarget() : null;
     if (trTarget) this.board.setTarget(trTarget.number, trTarget.hit);
@@ -1118,6 +1261,8 @@ const master = {
     this.renderBullOff();
     this.renderMatchStats();
     $('#btn-next').textContent = this.canContinueMatch() ? 'Weiter spielen ›' : 'Weiter ›';
+    // Im manuellen Modus dient der Knopf nur der Summe – einzelne Darts hat dort das große Tastenfeld
+    $('#btn-keypad').hidden = this.playMode === 'manual' && !this.allowsTotal();
     this.renderAverage(sum);
     this.renderCricket(sum);
 
@@ -1162,6 +1307,23 @@ const master = {
     if (!st.paused) this.countdownTimer = setInterval(draw, 200);
   },
 
+  /** Meldung am Spielende. Wer allein spielt, hat niemanden besiegt – und ist bei Bob's 27 vielleicht ausgeschieden. */
+  finishText(sum) {
+    if (sum.players.length < 2) {
+      const p = sum.players[0];
+      const name = escapeHtml(p.name);
+      if (p.out) return `💥 ${name} ist raus – Spiel beendet`;
+      return this.isTraining() ? `🏁 ${name} – Spiel beendet` : `🏁 ${name} hat es geschafft – Spiel beendet`;
+    }
+    const winner = escapeHtml(sum.players[sum.winner].name);
+    return sum.tie ? `🤝 Punktgleich – ${winner} gewinnt nach Treffern/Darts` : `🏆 ${winner} gewinnt das Spiel!`;
+  },
+
+  /** Eingabe nach dem Spielende: sagen, wie es weitergeht, statt still nichts zu tun. */
+  finishedHint() {
+    return this.mode === 'online' ? 'Das Spiel ist beendet – der Gastgeber startet mit „Neues Spiel“ das nächste' : 'Das Spiel ist beendet – „Weiter spielen“ startet das nächste';
+  },
+
   canEditTurn() {
     return this.mode !== 'online' || this.game.state.turn.player === this.myIndex;
   },
@@ -1182,14 +1344,17 @@ const master = {
     const t = sum.turn;
     const key = `${sum.matchId}:${t.seq}`;
     const detect = this.mode === 'detect';
-    const player = detect ? null : { id: t.player, name: sum.players[t.player]?.name };
+    const who = (i) => ({ id: i, name: sum.players[i]?.name });
+    const player = detect ? null : who(t.player);
     const extra = [];
     if (t.bust) extra.push(['bust_detected', { player, score: sum.players[t.player]?.score }]);
     // Trainingsspiele haben keine Legs: ein Checkout bei 121 beendet nur einen Versuch
     if (t.checkout && !(this.isTraining() && !sum.finished)) {
-      extra.push(['leg_completed', { winner: player, legNo: sum.legNo, legs: sum.players.map((p) => p.legs) }]);
-      if (sum.setOver) extra.push(['set_completed', { winner: player, setNo: sum.setNo, sets: sum.players.map((p) => p.sets) }]);
-      if (sum.finished) extra.push(['match_completed', { winner: player, players: sum.players }]);
+      // Gewonnen hat nicht immer, wer gerade geworfen hat (Cricket Cut-Throat: Punkte gehen an die anderen)
+      const winner = who(sum.legWinner ?? sum.winner ?? t.player);
+      extra.push(['leg_completed', { winner, legNo: sum.legNo, legs: sum.players.map((p) => p.legs) }]);
+      if (sum.setOver) extra.push(['set_completed', { winner, setNo: sum.setNo, sets: sum.players.map((p) => p.sets) }]);
+      if (sum.finished) extra.push(['match_completed', { winner: who(sum.winner ?? t.player), players: sum.players }]);
     }
     return {
       key,
@@ -1405,7 +1570,8 @@ const master = {
       return;
     }
     if (!this.game.canThrow()) {
-      if (meta.source === 'camera') toast('Aufnahme beendet – bitte Darts ziehen');
+      if (this.game.state.finished) toast(this.finishedHint());
+      else if (meta.source === 'camera') toast('Aufnahme beendet – bitte Darts ziehen');
       return;
     }
     const common = { p: meta.point, src: meta.source, rid, c: meta.confidence, e: meta.errMm, k: meta.cams?.length, why: meta.reasons, meta };
@@ -1430,6 +1596,7 @@ const master = {
    */
   emitDartEvents(beforeDarts, afterDarts, player, turnKey) {
     const payload = (d, i, extra = {}) => ({
+      dartId: this.dartKey(turnKey, d, i), // bleibt gleich, auch nach einer Korrektur – Empfänger ordnen darüber zu
       dartNumber: i + 1,
       player,
       segment: d.unknown ? null : { name: d.name, number: d.number, multiplier: d.multiplier, score: d.score },
@@ -1488,6 +1655,15 @@ const master = {
    * @param {{kind:'dart'|'unknown'|'next'|'undo'|'correct'|'flag', n?, m?, p?, index?}} a
    */
   action(a, from = 'me') {
+    // Beim Ausbullen läuft noch kein Spiel: „Weiter“ wirft nach einem Gleichstand neu, alles andere hat keine Wirkung
+    if (this.phase === 'bulloff' && this.mode === 'local') {
+      if (a.kind === 'next') this.bullRethrow();
+      return;
+    }
+    if (a.kind === 'next' && from === 'me' && this.isBotTurn() && !this.game.state.turn.complete && !this.game.state.legOver) {
+      toast('Der Bot wirft noch'); // sonst würde seine Aufnahme mit weniger als 3 Darts enden
+      return;
+    }
     // Doppeltes „Weiter“ (Knopf + automatisch, iPhone, Pedal …) würde den nächsten Spieler mit 0 überspringen
     if (a.kind === 'next' && from === 'me') {
       const st = this.mode === 'detect' ? null : this.game.state;
@@ -1502,14 +1678,15 @@ const master = {
     if (from === 'me' && this.mode !== 'detect') this.measureAction(a);
     if (this.mode === 'detect') { if (a.kind === 'next') this.lastNextAt = Date.now(); return this.detectAction(a); }
 
-    if (a.kind === 'next' && from === 'me' && !this.game.state.legOver) {
+    if (a.kind === 'next' && from === 'me') {
       const view = this.turnView();
       if (view.hasUnknown) {
         toast('Erst den nicht erkannten Dart eintragen – es wird nichts geraten', 4000);
         this.speaker.phrase('enterDart');
         return;
       }
-      // „Weiter“ heißt: Werte stimmen → sofort werten (Korrekturfenster überspringen)
+      // „Weiter“ heißt: Werte stimmen → sofort werten (Korrekturfenster überspringen). Auch am Leg-Ende noch vor
+      // dem nächsten Leg, sonst gäbe es den Leg-Schnitt für die Ansage nicht mehr.
       if (view.mine) this.commits.commitNow(view, { advance: false });
     }
 
@@ -1540,7 +1717,7 @@ const master = {
       ok = g.next();
       if (ok) this.lastNextAt = Date.now();
     } else if (a.kind === 'undo') {
-      if (this.mode === 'online' && !g.state.turn.darts.length) { if (from === 'me') toast('Nur Darts der laufenden Aufnahme können zurückgenommen werden'); return; }
+      if (this.mode === 'online' && !g.state.turn.darts.length && g.state.turn.total == null) { if (from === 'me') toast('Nur Darts der laufenden Aufnahme können zurückgenommen werden'); return; }
       ok = g.undo();
     } else if (a.kind === 'correct') {
       ok = g.correct(a.index, seg(a.n, a.m), a.p);
@@ -1550,6 +1727,30 @@ const master = {
     if (!ok) return;
     this.afterGameChange(before);
     if (this.mode === 'online') this.online.send({ t: 'game', game: g.toJSON(), by: from === 'remote' ? 'guest' : 'host' });
+  },
+
+  /**
+   * „Rückgängig“ – ein Weg für Knopf, iPhone, Pedal und Schnittstelle.
+   * Gegen den Bot geht es bis zur letzten eigenen Aufnahme zurück: Bliebe das Spiel in seiner Aufnahme stehen,
+   * würde er sofort weiterspielen und die eigene Aufnahme wäre nie mehr erreichbar.
+   */
+  undoLast() {
+    if (this.phase === 'bulloff') { this.bullUndo(); return; }
+    if (this.isBotTurn()) { toast('Der Bot ist am Wurf – Rückgängig nach seinem Zug'); return; }
+    const bots = this.mode === 'local' && this.participants?.some((p) => p.bot);
+    if (bots && !this.humanHasThrown()) { toast('Noch kein eigener Wurf zum Zurücknehmen'); return; }
+    this.action({ kind: 'undo' });
+    if (!bots) return;
+    while (this.participant()?.bot && this.game.actions.length) this.action({ kind: 'undo' });
+    clearTimeout(this.botTimer); this.botTimer = null;
+    this.maybeBot();
+  },
+
+  /** Hat ein Mensch in diesem Spiel schon etwas eingetragen? */
+  humanHasThrown() {
+    const st = this.game.state;
+    const human = (i) => !this.participants[i]?.bot;
+    return st.turns.some((t) => human(t.player)) || (human(st.turn.player) && (st.turn.darts.length > 0 || st.turn.total != null));
   },
 
   /** Messprotokoll für eigene Aktionen (vor der Ausführung, solange der alte Stand bekannt ist). */
@@ -1624,6 +1825,12 @@ const master = {
   /** Ansagen, Ereignisse und Wertung aus dem Vergleich vorher/nachher. */
   afterGameChange(before) {
     const after = this.game.summary();
+    // Letzter Dart zurückgenommen oder korrigiert: das schon gespeicherte Spiel aus Statistik und Verlauf nehmen –
+    // beim (erneuten) Spielende wird es neu gespeichert, sonst bliebe das falsche Ergebnis stehen
+    if (before.finished) {
+      if (this.mode === 'local' && this.playerStore.unrecordMatch(before.matchId)) this.matchRecorded = false;
+      if (!after.finished && this.matchEndSent === before.matchId) this.matchEndSent = null;
+    }
     const playerInfo = (sum, i) => (sum.players[i] ? { id: i, name: sum.players[i].name } : null);
     const sameTurn = before.turn.seq === after.turn.seq;
     if (sameTurn) {
@@ -1631,8 +1838,12 @@ const master = {
     } else {
       // Aufnahme verlassen: noch nicht gewertete (z. B. die des Online-Gegners) jetzt werten –
       // nur vorwärts. Rückgängig in die vorige Aufnahme ist kein „gewertet“.
-      if (after.turn.seq > before.turn.seq) { this.commits.turnLeft(this.turnView(before)); this.startPullWindow(); }
-      if (after.turn.darts.length) this.emitDartEvents([], after.turn.darts, playerInfo(after, after.turn.player), this.turnView(after).key);
+      // Seine Darts sind schon gemeldet und angesagt – nur beim Vorwärtsgehen sind Darts der neuen Aufnahme neu.
+      if (after.turn.seq > before.turn.seq) {
+        this.commits.turnLeft(this.turnView(before));
+        this.startPullWindow();
+        if (after.turn.darts.length) this.emitDartEvents([], after.turn.darts, playerInfo(after, after.turn.player), this.turnView(after).key);
+      }
     }
     // Spiele, die mit „Weiter“ enden (letzte Runde/letzter Versuch der Trainingsspiele), haben keinen Checkout-Dart,
     // an dem die Wertung das Spielende meldet → hier melden (einmal je Spiel-ID)
@@ -1781,7 +1992,7 @@ const master = {
     this.lastTakeout = now;
     this.fusion.flush();
     if (this.phase === 'bulloff') {
-      if (this.bull?.result && !this.bull.result.decided) this.bullRethrow();
+      this.bullRethrow(); // nur nach einem Gleichstand
       return;
     }
     if (this.isBotTurn()) return;
@@ -1879,11 +2090,12 @@ const master = {
   isBotTurn() {
     if (this.mode !== 'local') return false;
     if (this.phase === 'bulloff') return this.bull?.current != null && !!this.participants[this.bull.current]?.bot;
-    return !!this.participant()?.bot;
+    return !!this.participant()?.bot && !this.game.state.finished;
   },
 
   /** Neues lokales Spiel mit Teilnehmern; optional mit Ausbullen. */
   startMatch(cfg, participants, starter = 'order', { series = null } = {}) {
+    this.commits.flush(); // letzte Aufnahme des bisherigen Spiels noch werten – mit dessen Spielern und Spielstand
     clearTimeout(this.botTimer); this.botTimer = null;
     this.series = series; // Gesamtstand über mehrere Matches („Weiter spielen“)
     this.rematchLegs = null;
@@ -1963,6 +2175,20 @@ const master = {
     this.startPullWindow(); // die Bull-Darts werden jetzt gezogen
     toast(`${this.participants[winner].name} beginnt`);
     this.afterChange();
+  },
+
+  /** Letzten Wurf zurücknehmen; Bot-Würfe mit, sonst würfe er sofort wieder und der eigene Wurf bliebe unerreichbar. */
+  bullUndo() {
+    clearTimeout(this.bullStartTimer);
+    clearTimeout(this.bullRethrowTimer);
+    clearTimeout(this.botTimer); this.botTimer = null;
+    let ok = false;
+    while (this.bull?.undo()) {
+      ok = true;
+      if (!this.isBotTurn()) break;
+    }
+    if (ok) this.afterChange();
+    else this.maybeBot();
   },
 
   bullRethrow() {
@@ -2137,7 +2363,7 @@ const master = {
     const names = this.game.state.players.map((p) => p.name);
     // Gesamtstand über alle Matches dieser Runde (das gerade beendete eingerechnet)
     const won = this.seriesWith(this.game.state.winner);
-    const series = won.reduce((a, b) => a + b, 0) > 1
+    const series = names.length > 1 && won.reduce((a, b) => a + b, 0) > 1
       ? `<div class="rematch-series">Gesamtstand: ${names.map((n, i) => `${escapeHtml(n)} <b>${won[i]}</b>`).join(' · ')}</div>` : '';
     const span = names.length === 2 && legs > 1 ? ` (höchstens ${2 * legs - 1} Legs)` : '';
     if (this.isTraining()) {
@@ -2180,11 +2406,19 @@ const master = {
     toast(`${this.isTraining() ? 'Neues Spiel' : 'Neues Match'} – ${this.participants[this.game.config.firstPlayer]?.name} beginnt`);
   },
 
+  /** Rest des Spielers, für den die nächste Summe gilt: Nach einer vollen Aufnahme ist das schon der nächste. */
+  totalRest() {
+    const { config, state: st } = this.game;
+    if (st.legOver) return config.startScore;
+    return st.players[st.turn.complete ? (st.current + 1) % st.players.length : st.current].score;
+  },
+
   /** Aufnahme als Summe eintragen (Tastenfeld „Aufnahme“). */
   enterTotal(total, checkoutDarts) {
     const g = this.game;
     if (this.mode === 'detect') return toast('Im Modus „Nur Erkennung“ nicht möglich');
     if (!this.allowsTotal()) return toast('In diesem Spielmodus jeden Dart einzeln eintragen');
+    if (g.state.finished) return toast(this.finishedHint());
     const check = () => {
       if (this.isBotTurn()) return 'Der Bot ist am Wurf';
       if (!this.isMyTurn()) return 'Der Gegner ist am Wurf';
@@ -2192,12 +2426,14 @@ const master = {
     };
     let err = check();
     if (err) return toast(err);
-    const seqBefore = g.state.turn.seq;
-    if (g.state.turn.complete && !g.state.finished && !g.state.legOver) this.action({ kind: 'next' });
-    // Nach dem Weiterschalten erneut prüfen – die Summe darf nie beim nächsten Spieler (oder Bot) landen
-    err = check();
-    if (err) return toast(err);
-    if (g.state.turn.seq !== seqBefore && this.mode === 'online') return;
+    if (g.state.turn.complete || g.state.legOver) {
+      // Online landete die Summe sonst beim Gegner
+      if (this.mode === 'online') return toast('Aufnahme vollständig – erst „Weiter“, dann die nächste eintragen');
+      this.action({ kind: 'next' });
+      // Nach dem Weiterschalten erneut prüfen – die Summe darf nie beim Bot landen
+      err = check();
+      if (err) return toast(err);
+    }
     if (g.state.turn.darts.length) return toast('In dieser Aufnahme sind schon Darts eingetragen');
     this.action({ kind: 'total', s: total, d: checkoutDarts });
   },
@@ -2373,6 +2609,7 @@ const master = {
         if (tile.stream) tile.video.play().catch(() => {});
         tile.hint.hidden = !!tile.stream;
       }
+      tile.hint.textContent = c.active === false ? 'Kamera ist angehalten' : 'Warte auf Live-Bild …';
     }
   },
 
@@ -2603,12 +2840,12 @@ const master = {
       const cfg = {
         mode,
         startScore: Number(f.startScore.value), outMode: f.outMode.value, inMode: f.inMode.value,
-        legsToWin: isTrainingMode(mode) ? 1 : Math.max(1, Number(legsInput.value) || 1),
+        legsToWin: isTrainingMode(mode) ? 1 : fieldNumber(legsInput),
         setsToWin: mode === 'x01' ? Math.min(13, Math.max(1, Number(f.setsToWin.value) || 1)) : 1,
         atcHit: f.atcHit.value, atcBull: f.atcBull.checked, atcJump: f.atcJump.checked,
         cricketVariant: f.cricketVariant.value === 'cutthroat' ? 'cutthroat' : 'standard',
         coStart: Math.min(170, Math.max(2, Number(f.coStart.value) || 121)),
-        coRounds: Math.min(50, Math.max(1, Number(f.coRounds.value) || 10)),
+        coRounds: fieldNumber(f.coRounds),
         coVisits: Math.min(5, Math.max(1, Number(f.coVisits.value) || 3)),
         coFail: f.coFail.value === 'reset' ? 'reset' : 'stay',
         ctRange: ['all', 'low', 'mid', 'high'].includes(f.ctRange.value) ? f.ctRange.value : 'all',
@@ -2623,6 +2860,7 @@ const master = {
         // Nur die Spielregeln merken – die Spielerliste der lokalen Spiele bleibt unverändert
         settings.game = { ...settings.game, ...cfg };
         saveSettings();
+        this.commits.flush();
         this.newLocalGame({ ...cfg, players: this.game.config.players });
         this.online.send({ t: 'game', game: this.game.toJSON() });
         this.resetCameras(false);
@@ -2636,6 +2874,7 @@ const master = {
       saveSettings();
       this.startMatch(cfg, this.ngParts, starter);
     };
+    dlg.returnValue = ''; // sonst gälte beim Abbrechen die Wahl vom letzten Mal
     dlg.showModal();
   },
 
@@ -2686,6 +2925,7 @@ const master = {
       $('#ng-guest').value = '';
       this.renderNgParts();
     };
+    $('#ng-guest').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#ng-add-guest').click(); } };
     $('#ng-add-bot').onclick = () => {
       const lvl = Number($('#ng-bot').value);
       this.ngParts.push({ name: uniqueName(botName(lvl)), bot: lvl });
@@ -2764,7 +3004,7 @@ const master = {
     const modeName = (h) => this.historyModeName(h);
     $('#pl-history').innerHTML = '<tr><th>Datum</th><th>Modus</th><th>Spieler (Average bzw. Trefferquote, Legs)</th><th>Sieger</th></tr>'
       + (this.playerStore.history.slice(0, 30).map((h) => `<tr><td>${new Date(h.date).toLocaleDateString('de-DE')} ${new Date(h.date).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</td><td>${modeName(h)}</td>
-        <td>${h.players.map((p) => `${escapeHtml(p.name)} (${isTrainingMode(h.mode) ? (h.mode === 'c121' ? `${p.successes ?? 0}× geschafft, bis ${p.result || '–'}` : h.mode === 'cotrain' ? `${p.result ?? '–'} % · ${p.successes ?? 0}/${p.attempts ?? '–'}` : `${p.result ?? '–'} Pkt.`) : h.mode === 'cricket' ? `${p.mpr != null ? p.mpr.toFixed(2) : '–'} MPR` : h.mode === 'atc' ? `${fmtAvg(p.hitRate)} %` : fmtAvg(p.average)}, ${p.legs})`).join(' · ')}</td><td>${escapeHtml(h.players[h.winner]?.name || '–')}</td></tr>`).join('')
+        <td>${h.players.map((p) => `${escapeHtml(p.name)} (${isTrainingMode(h.mode) ? (h.mode === 'c121' ? `${p.successes ?? 0}× geschafft, bis ${p.result || '–'}` : h.mode === 'cotrain' ? `${fmtPct(p.result)} · ${p.successes ?? 0}/${p.attempts ?? '–'}` : `${p.result ?? '–'} Pkt.`) : h.mode === 'cricket' ? `${p.mpr != null ? p.mpr.toFixed(2) : '–'} MPR` : h.mode === 'atc' ? `${fmtAvg(p.hitRate)} %` : fmtAvg(p.average)}, ${p.legs})`).join(' · ')}</td><td>${escapeHtml((h.players.length > 1 && h.players[h.winner]?.name) || '–')}</td></tr>`).join('')
         || '<tr><td colspan="4" class="muted">Noch keine abgeschlossenen Spiele.</td></tr>');
   },
 
@@ -2796,7 +3036,10 @@ const master = {
         if (name == null) return;
         try { this.playerStore.rename(id, name); $('#pl-error').textContent = ''; } catch (err) { $('#pl-error').textContent = err.message; }
       }
-      if (b.dataset.pl === 'delete' && confirm(`Spieler „${p.name}“ und seine Gesamtstatistik löschen? (Der Spielverlauf bleibt erhalten.)`)) this.playerStore.remove(id);
+      if (b.dataset.pl === 'delete' && confirm(`Spieler „${p.name}“ und seine Gesamtstatistik löschen? (Der Spielverlauf bleibt erhalten.)`)) {
+        this.playerStore.remove(id);
+        if ($('#pl-detail').dataset.id === id) $('#pl-detail').hidden = true;
+      }
       if (b.dataset.pl === 'heat') {
         this.openHeatmap({ title: `Treffer-Heatmap – ${p.name}`, profileId: id });
         return;
@@ -2805,6 +3048,7 @@ const master = {
         const s = this.playerStore.summary(id);
         const d = $('#pl-detail');
         d.hidden = false;
+        d.dataset.id = id;
         d.innerHTML = `<h4>${escapeHtml(s.name)}</h4>
           <p class="small">Spiele ${s.matches} · Siege ${s.wins}${s.winRate != null ? ` (${s.winRate} %)` : ''} · Legs gewonnen ${s.legsWon} · Average ${fmtAvg(s.average)} · bester Spiel-Average ${fmtAvg(s.bestAverage)} · First 9 ${fmtAvg(s.first9)} · 180er ${s.s180} · 140+ ${s.s140} · 100+ ${s.s100} · Höchstes Checkout ${s.highestCheckout || '–'} · Checkout-% ${s.checkoutPct != null ? fmtAvg(s.checkoutPct) + ' %' : '–'} (${s.checkouts}/${s.dartsAtDouble} Darts aufs Finish)</p>
           <p class="small">Cricket: Spiele ${s.cricketMatches} · Siege ${s.cricketWins} · MPR ${s.cricketMpr != null ? s.cricketMpr.toFixed(2) : '–'}</p>
@@ -2827,21 +3071,31 @@ const master = {
     if (this.localCam?.running) { this.stopLocalCam(); return; }
     // Start über den Knopf = ausdrücklich gewollt → in der App aktiviert
     if (!this.registry.prefs(this.mainCamId()).enabled) this.registry.set(this.mainCamId(), { enabled: true });
-    if (await this.startLocalCam()) store.set('mainCamWant', true);
+    await this.startLocalCam();
   },
 
+  /** Läuft die Kamera dieses Geräts – oder startet sie gerade? */
+  mainCamOn() { return !!(this.localCam?.running || this.localCam?.starting); },
+
   stopLocalCam() {
-    this.usbCams?.noteStopped(this.localCam.track); // selbst gestoppt – kein Zeichen für die Ein-Kamera-Grenze
-    this.localCam.stop();
-    this.cams.delete(this.localCam.camId);
+    if (this.localCam) {
+      this.usbCams?.noteStopped(this.localCam.track); // selbst gestoppt – kein Zeichen für die Ein-Kamera-Grenze
+      this.localCam.stop(); // bricht auch einen gerade laufenden Start ab
+    }
     store.set('mainCamWant', false);
+    this.mainCamOff();
+    if (this.usbCams?.limit) this.usbCams.startQueued(null); // Ein-Kamera-Gerät: wartende USB-Kamera übernimmt
+    this.render();
+  },
+
+  /** Kamera dieses Geräts läuft nicht (mehr): bei der Auswertung abmelden, Knöpfe zurücksetzen. */
+  mainCamOff() {
+    this.cams.delete(this.mainCamId());
     $('#btn-local-cam').textContent = 'Kamera starten';
     $('#btn-local-calib').disabled = true;
     $('#local-hint').hidden = false;
     if (!this.usbCams?.anyRunning()) keepAwake(false);
-    if (this.usbCams?.limit) this.usbCams.startQueued(null); // Ein-Kamera-Gerät: wartende USB-Kamera übernimmt
     this.updateStreams();
-    this.render();
   },
 
   async startLocalCam() {
@@ -2852,9 +3106,10 @@ const master = {
     }
     try {
       let sel = $('#local-cam-select').value;
-      this.mainStarting = true;
       this.localCam.setResolution(this.resFor(this.mainCamId()));
+      this.usbCams?.noteStopped(this.localCam.track); // ein Neustart beendet die bisherige Spur selbst
       const stream = await this.localCam.start(sel || undefined);
+      store.set('mainCamWant', true); // läuft → soll laufen, egal über welchen Weg sie gestartet wurde
       if (this.localCam.usedFallback) { sel = ''; $('#local-cam-select').value = ''; store.set('localCamId', ''); toast('Gespeicherte Kamera nicht gefunden – Standardkamera wird benutzt', 4000); }
       this.localCam.setSensitivity(settings.sensitivity);
       const calib = loadCalib(calibKey(sel || 'local'));
@@ -2875,12 +3130,14 @@ const master = {
       this.render();
       return !!stream;
     } catch (e) {
+      // Inzwischen gestoppt oder neu gestartet: Anzeige und Meldung gehören dem neueren Vorgang
+      if (e?.name === START_CANCELLED) return false;
+      this.localCam.stop();
+      this.mainCamOff();
       // iOS verweigert den Neustart nach dem Hintergrund oft ohne Antippen (NotAllowedError):
       // dann einen Knopf anbieten – ein Tipp darauf gilt als Nutzeraktion.
       if (e?.name === 'NotAllowedError' && this.reviving) this.showBackgroundWarning('Die Kamera wurde von iOS angehalten und kann nur nach einem Tipp wieder starten.', true);
-      else toast(e.message || 'Kamera konnte nicht gestartet werden', 4000);
-    } finally {
-      this.mainStarting = false;
+      else toast(cameraErrorText(e), 4000);
     }
     this.render();
     return false;
@@ -2901,11 +3158,15 @@ const master = {
     const cam = this.localCam;
     if (!cam?.running) return;
     const sel = $('#local-cam-select').value || 'local';
-    const res = await calibrate(cam.snapshot(), cam.calibration, cam.lens);
+    const res = await openCalibration(cam);
     if (!res) return;
     store.set(calibKey(sel), { points: res.points, lens: res.lens, at: Date.now(), size: { w: cam.vw, h: cam.vh } }); // Bild der leeren Scheibe folgt mit dem nächsten ruhigen Bild
-    cam.setCalibration(res.points, null, res.lens);
-    Object.assign(this.cams.get(cam.camId), { calibrated: true, moved: false });
+    // Kamera inzwischen gestoppt? Dann wird die Kalibrierung beim nächsten Start geladen.
+    const c = this.cams.get(cam.camId);
+    if (cam.running && c) {
+      cam.setCalibration(res.points, null, res.lens);
+      Object.assign(c, { calibrated: true, moved: false });
+    }
     toast('Kalibrierung gespeichert');
     this.render();
   },
@@ -2928,9 +3189,10 @@ const master = {
 
   async openHub() {
     this.hub = new DeviceHub(settings);
+    let first = true; // ist das hier das erste offene Fenster der App?
     this.hub.on('open', (code) => {
       $('#pair-code').textContent = code;
-      store.set('pairCode', code);
+      if (first) store.set('pairCode', code);
       const url = `${location.origin}${location.pathname}?join=${code}#camera`;
       renderQr($('#pair-qr'), url);
       // neuer Code → Freigabe-QR bei Bedarf neu erstellen lassen
@@ -2983,7 +3245,7 @@ const master = {
           if (typeof msg.active === 'boolean') c.active = msg.active;
         }
       }
-      else if (msg.t === 'note') toast(`${this.cams.get(camId)?.name || 'Zusatzkamera'}: ${String(msg.text || '').slice(0, 120)}`, 4000)
+      else if (msg.t === 'note') toast(`${this.cams.get(camId)?.name || 'Zusatzkamera'}: ${String(msg.text || '').slice(0, 120)}`, 4000);
       else if (msg.t === 'pong' && Number.isFinite(msg.a) && Number.isFinite(msg.b)) {
         // Uhrabgleich wie bei NTP: Kamerauhr − iPad-Uhr, Mittelwert über die letzten Messungen
         const now = Date.now();
@@ -3000,15 +3262,24 @@ const master = {
       }
       else if (msg.t === 'cmd') {
         if (msg.cmd === 'next') this.action({ kind: 'next' });
-        if (msg.cmd === 'undo') this.action({ kind: 'undo' });
+        if (msg.cmd === 'undo') this.undoLast();
       }
     });
-    try {
-      await this.hub.open(store.get('pairCode', null));
-    } catch (e) {
-      $('#pair-code').textContent = 'offline';
-      this.logApi(`Kopplung nicht möglich: ${e.message || e.type}`);
-    }
+    first = await firstWindow();
+    // Schlüssel zum Kopplungscode merken: Nach einem Netzausfall behält das Gerät damit seinen Code (siehe net.js).
+    // Ein zweites Fenster bekommt einen eigenen, vorübergehenden Code – sonst nähme es dem ersten die Kameras weg.
+    let token = store.get('pairToken', null);
+    if (typeof token !== 'string') { token = randomCode(16); store.set('pairToken', token); }
+    let told = false;
+    const connect = async () => {
+      try { await (first ? this.hub.open(store.get('pairCode', null), token) : this.hub.open()); } catch (e) {
+        $('#pair-code').textContent = 'offline';
+        if (!told) this.logApi(`Kopplung nicht möglich: ${e.message || e.type} – neuer Versuch alle 10 s`);
+        told = true;
+        setTimeout(connect, 10000); // z. B. WLAN beim Start noch nicht da
+      }
+    };
+    await connect();
     setInterval(() => { this.render(); this.hub.broadcast({ t: 'ping', a: Date.now() }); }, 4000);
   },
 
@@ -3024,11 +3295,12 @@ const master = {
     $('#online-idle').hidden = true;
     $('#online-active').hidden = false;
     $('#chat').replaceChildren();
-    om.on('status', (s) => { $('#online-status').textContent = s; });
-    om.on('connected', ({ role, remoteName }) => this.onOnlineConnected(role, remoteName));
-    om.on('message', (msg) => this.onOnlineMessage(msg));
-    om.on('closed', (reason) => {
-      if (this.online !== om) return;
+    // Meldungen einer schon beendeten oder ersetzten Verbindung nicht mehr anwenden
+    const on = (ev, fn) => om.on(ev, (...args) => { if (this.online === om) fn(...args); });
+    on('status', (s) => { $('#online-status').textContent = s; });
+    on('connected', ({ role, remoteName }) => this.onOnlineConnected(role, remoteName));
+    on('message', (msg) => this.onOnlineMessage(msg));
+    on('closed', (reason) => {
       this.api.send('connection_lost', { component: 'online', reason });
       toast(reason, 4000);
       $('#online-status').textContent = reason;
@@ -3039,27 +3311,31 @@ const master = {
       this.renderStatus();
     });
     // Alle Perspektiven des Gegners (Hauptkamera + Zusatzkameras)
-    om.on('remoteStream', (stream, meta) => { this.remoteWall.set(meta.camId || 'gegner', stream, { label: meta.label || 'Kamera des Gegners', primary: !!meta.primary }); this.renderStatus(); });
-    om.on('remoteStreamEnded', (meta) => { this.remoteWall.remove(meta.camId || 'gegner'); });
-    om.on('streaming', () => this.renderStatus());
+    on('remoteStream', (stream, meta) => { this.remoteWall.set(meta.camId || 'gegner', stream, { label: meta.label || 'Kamera des Gegners', primary: !!meta.primary }); this.renderStatus(); });
+    on('remoteStreamEnded', (meta) => { this.remoteWall.remove(meta.camId || 'gegner'); });
+    on('streaming', () => this.renderStatus());
     this.opponentLost = false;
     om.setStreams(this.streamList());
     try {
-      if (kind === 'host') { const c = await om.host(); $('#online-status').innerHTML = `Code für deinen Gegner: <b class="code">${c}</b>`; }
+      if (kind === 'host') { const c = await om.host(); if (this.online === om) $('#online-status').innerHTML = `Code für deinen Gegner: <b class="code">${c}</b>`; }
       else if (kind === 'join') await om.join(code);
       else await om.quickMatch(lobbyKey(settings.game));
       if (kind === 'join' && !om.connected) throw new Error('Spiel nicht gefunden – Code prüfen');
     } catch (e) {
+      if (this.online !== om) return; // selbst abgebrochen
       toast(e.message || String(e.type || e), 4000);
       this.leaveOnline();
     }
   },
 
   onOnlineConnected(role, remoteName) {
+    this.commits.flush(); // letzte Aufnahme des lokalen Spiels noch werten
+    this.commits.reset();
     clearTimeout(this.botTimer); this.botTimer = null;
     this.mode = 'online';
     this.phase = 'game';
     this.bull = null;
+    this.selected = -1;
     this.myIndex = role === 'host' ? 0 : 1;
     $('#chip-online').hidden = false;
     $('#chip-online').classList.add('ok');
@@ -3068,7 +3344,6 @@ const master = {
     if (role === 'host') {
       const cfg = { ...settings.game, players: [settings.myName || 'Player 1', remoteName] };
       this.newLocalGame(cfg);
-      this.prevTurnCount = 0;
       this.online.send({ t: 'game', game: this.game.toJSON() });
     }
     this.api.send('online_status', { status: 'connected', role, opponent: remoteName });
@@ -3083,12 +3358,16 @@ const master = {
       return;
     }
     if (msg.t === 'game' && this.online.role === 'guest') {
-      const before = this.game ? this.game.summary() : null;
-      const turnsBefore = this.game ? this.game.state.turns.length : 0;
-      this.game = gameFromJSON(msg.game);
-      this.prevTurnCount = turnsBefore;
-      if (before && before.config.id === this.game.config.id) this.afterGameChange(before);
-      else { this.prevTurnCount = this.game.state.turns.length; this.afterChange(); }
+      const next = gameFromJSON(msg.game);
+      const before = this.game?.config.id === next.config.id ? this.game.summary() : null;
+      if (!before) {
+        // Der Gastgeber hat ein neues Spiel gestartet: die eigene letzte Aufnahme noch zum alten werten
+        this.commits.flush();
+        this.commits.reset();
+        this.selected = -1;
+      }
+      this.game = next;
+      if (before) this.afterGameChange(before); else this.afterChange();
     }
   },
 
@@ -3099,9 +3378,10 @@ const master = {
   },
 
   leaveOnline(silent) {
-    if (this.online) {
-      this.online.close();
-      this.online = null;
+    const om = this.online;
+    if (om) {
+      this.online = null; // zuerst: Das eigene Schließen ist kein Verbindungsabbruch
+      om.close();
       if (!silent) this.api.send('online_status', { status: 'left' });
     }
     $('#online-idle').hidden = false;
@@ -3116,6 +3396,7 @@ const master = {
   /** Online-Spiel ist vorbei: lokales Spiel (Teilnehmer und Spielerliste passend) wiederherstellen. */
   endOnlineGame() {
     if (this.mode !== 'online') return;
+    this.commits.flush(); // solange es noch das Online-Spiel ist
     this.mode = this.baseMode();
     this.restoreLocalGame();
     this.afterChange();
@@ -3128,30 +3409,41 @@ const master = {
     switch (cmd.cmd) {
       case 'getState': this.publishState(); break;
       case 'dart': {
-        const s = cmd.segment ? parseSegment(cmd.segment) : (Number.isInteger(cmd.number) ? seg(cmd.number, cmd.multiplier ?? 1) : null);
+        const n = cmd.number, m = n === 0 ? 0 : cmd.multiplier ?? 1;
+        const s = cmd.segment ? parseSegment(cmd.segment) : validSeg(n, m) ? seg(n, m) : null;
         if (s) this.addDart(s, { source: 'api' });
+        else this.logApi('ungültiger Dart – ignoriert');
         break;
       }
       case 'next': this.action({ kind: 'next' }); break;
-      case 'commit': this.commits.commitNow(this.turnView()); break;
-      case 'undo': this.action({ kind: 'undo' }); break;
+      case 'commit': {
+        // Nur eine eigene Aufnahme, in der etwas steht – sonst würde eine leere mit 0 Punkten gewertet
+        const view = this.turnView();
+        if (view.mine && (view.dartKeys.length || view.payload.total != null)) this.commits.commitNow(view);
+        break;
+      }
+      case 'undo': this.undoLast(); break;
       case 'correct': {
         const s = parseSegment(cmd.segment);
         if (s && Number.isInteger(cmd.index)) this.action({ kind: 'correct', index: cmd.index, n: s.number, m: s.multiplier });
         break;
       }
-      case 'newGame':
+      case 'newGame': {
         if (this.mode === 'online') break;
-        settings.game = { ...settings.game, ...(cmd.config || {}) };
-        if (cmd.config?.players) settings.game.participants = settings.game.players.map((name) => ({ name: String(name).slice(0, 20) }));
+        const c = isObj(cmd.config) ? cmd.config : {};
+        // Neue Namen ersetzen die bisherige Teilnehmerliste (sonst bliebe sie mit den alten Namen stehen)
+        settings.game = cleanGame({ ...settings.game, ...c, participants: c.participants ?? (c.players ? undefined : settings.game.participants) });
+        if (this.mode === 'detect') { settings.detectOnly = false; $('#api-detect-only').checked = false; }
         saveSettings();
         this.startMatch(settings.game, settings.game.participants, cmd.starter || 'order');
         break;
+      }
       case 'setMode':
         if (this.mode === 'online') break;
-        this.mode = cmd.mode === 'detect' ? 'detect' : 'local';
-        settings.detectOnly = this.mode === 'detect';
+        settings.detectOnly = cmd.mode === 'detect';
+        $('#api-detect-only').checked = settings.detectOnly;
         saveSettings();
+        this.syncBaseMode();
         this.afterChange();
         break;
       case 'resetReference': this.resetCameras(true); break;
@@ -3193,8 +3485,8 @@ const camView = {
       toast(locked.length ? 'Kamera-Einstellungen gesperrt' : 'Dieser Browser erlaubt kein Sperren – Helligkeitsausgleich ist aktiv', 4000);
     };
     $('#cam-sens').oninput = (e) => { const v = Number(e.target.value); this.cam.setSensitivity(v); store.set('camSens', v); };
-    $('#cam-select').onchange = (e) => { store.set('camDeviceSel', e.target.value); if (this.cam.running) this.startCam(); };
-    $('#cam-res').onchange = (e) => { store.set('camRes', e.target.value); this.cam.setResolution(e.target.value); if (this.cam.running) this.startCam(); };
+    $('#cam-select').onchange = (e) => { store.set('camDeviceSel', e.target.value); if (this.camOn()) this.startCam(); };
+    $('#cam-res').onchange = (e) => { store.set('camRes', e.target.value); this.cam.setResolution(e.target.value); if (this.camOn()) this.startCam(); };
     const loop = () => { if (this.cam.running) drawOverlay($('#cam-overlay'), $('#cam-video'), this.cam); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
     setInterval(() => this.sendStatus(), 3000);
@@ -3206,14 +3498,17 @@ const camView = {
     if (!code) return toast('Code vom Hauptgerät eingeben');
     store.set('camJoinCode', code);
     this.link?.close();
-    this.link = new CameraLink(settings, { camId: this.cam.camId, name: deviceLabel(), calibrated: !!this.cam.H, calib: this.cam.calibration, lens: this.cam.lens, size: this.cam.vw ? { w: this.cam.vw, h: this.cam.vh } : null });
+    const rec = this.cam.H ? loadCalib(this.calibKey()) : null; // Kamera läuft schon: Datum und Bildgröße der Kalibrierung mitmelden
+    this.link = new CameraLink(settings, { camId: this.cam.camId, name: deviceLabel(), calibrated: !!this.cam.H, calib: this.cam.calibration, lens: this.cam.lens, size: this.cam.vw ? { w: this.cam.vw, h: this.cam.vh } : null, calibAt: rec?.at || null, calibSize: rec?.size || null });
     this.link.on('status', (text, ok) => { $('#cam-conn').textContent = text; $('#cam-conn').classList.toggle('ok', ok); });
     this.link.on('message', (msg) => {
       if (msg.t === 'cmd') this.onMasterCmd(msg);
       if (msg.t === 'ping') this.link.send({ t: 'pong', a: msg.a, b: Date.now() }); // Uhrabgleich
       if (msg.t === 'state') this.renderState(msg.state);
     });
-    try { await this.link.connect(code); } catch (e) { toast(e.message || 'Verbindung fehlgeschlagen'); }
+    const link = this.link;
+    try { await link.connect(code); } catch (e) { toast(e.message || 'Verbindung fehlgeschlagen'); }
+    if (this.link !== link) return; // inzwischen neu verbunden
     if (this.pausedByMaster) this.sendStatus();
     else if (!this.cam.running) await this.startCam();
     else this.link.setPreviewStream(this.cam.stream);
@@ -3230,7 +3525,7 @@ const camView = {
       case 'reset': this.cam.resetReference(); break;
       case 'pause':
         this.pausedByMaster = true;
-        if (this.cam.running) this.stopCam();
+        this.stopCam(); // bricht auch einen gerade laufenden Start ab
         $('#cam-paused').hidden = false;
         break;
       case 'resume':
@@ -3243,7 +3538,7 @@ const camView = {
         $('#cam-res').value = msg.value;
         store.set('camRes', msg.value);
         this.cam.setResolution(msg.value);
-        if (this.cam.running) await this.startCam();
+        if (this.camOn()) await this.startCam();
         break;
       case 'lock': {
         const locked = this.cam.running ? await this.cam.lockCameraSettings() : null;
@@ -3256,8 +3551,15 @@ const camView = {
     this.sendStatus();
   },
 
+  /** Läuft die Kamera – oder startet sie gerade? */
+  camOn() { return this.cam.running || this.cam.starting; },
+
+  /** Speicherplatz der Kalibrierung für die gewählte Kamera. */
+  calibKey() { return calibKey('cam-' + ($('#cam-select').value || 'default')); },
+
   stopCam() {
     this.cam.stop();
+    this.link?.setPreviewStream(null); // sonst sähen iPad und Zuschauer ein stehendes Bild
     $('#btn-cam-start').textContent = 'Kamera starten';
     $('#btn-cam-calib').disabled = true;
     $('#cam-hint').hidden = false;
@@ -3284,7 +3586,7 @@ const camView = {
       if (this.cam.usedFallback) { sel = ''; $('#cam-select').value = ''; store.set('camDeviceSel', ''); toast('Gespeicherte Kamera nicht gefunden – Standardkamera wird benutzt', 4000); }
       this.cam.setSensitivity(Number($('#cam-sens').value));
       $('#cam-res-info').textContent = `Kamerabild: ${resLabel(this.cam.resolutionText)}${this.cam.resolution === '4k' && this.cam.vw < 3000 ? ' – mehr gibt dieses Gerät im Browser nicht her' : ''}`;
-      const calib = loadCalib(calibKey('cam-' + (sel || 'default')));
+      const calib = loadCalib(this.calibKey());
       this.cam.setCalibration(calib?.points || null, calib?.ref || null, calib?.lens || null);
       $('#btn-cam-start').textContent = 'Kamera stoppen';
       $('#btn-cam-calib').disabled = false;
@@ -3295,7 +3597,9 @@ const camView = {
       fillCameraSelect($('#cam-select'), sel);
       if (!calib && !this.cam.usedFallback) toast('Bitte jetzt kalibrieren');
     } catch (e) {
-      toast(e.message || 'Kamera konnte nicht gestartet werden', 4000);
+      if (e?.name === START_CANCELLED) return; // inzwischen gestoppt oder neu gestartet
+      this.stopCam();
+      toast(cameraErrorText(e), 4000);
     }
   },
 
@@ -3314,10 +3618,11 @@ const camView = {
   },
 
   async calibrate() {
-    const res = await calibrate(this.cam.snapshot(), this.cam.calibration, this.cam.lens);
+    const key = this.calibKey();
+    const res = await openCalibration(this.cam);
     if (!res) return;
     const meta = { at: Date.now(), size: { w: this.cam.vw, h: this.cam.vh } };
-    store.set(calibKey('cam-' + ($('#cam-select').value || 'default')), { points: res.points, lens: res.lens, ...meta });
+    store.set(key, { points: res.points, lens: res.lens, ...meta });
     this.cam.setCalibration(res.points, null, res.lens);
     this.link?.updateInfo({ calibrated: true, moved: false, calib: res.points, lens: res.lens, size: meta.size, calibAt: meta.at, calibSize: meta.size });
     toast('Kalibrierung gespeichert');
@@ -3335,7 +3640,7 @@ const camView = {
     } else if (ev.type === 'ended') {
       this.reviveCam();
     } else if (ev.type === 'calibRef') {
-      const key = calibKey('cam-' + ($('#cam-select').value || 'default'));
+      const key = this.calibKey();
       const rec = loadCalib(key);
       if (rec) store.set(key, { ...rec, ref: ev.image });
     } else if (ev.type === 'moved') {
@@ -3350,16 +3655,15 @@ const camView = {
   renderState(st) {
     if (!st) return;
     const el = $('#remote-score');
+    const turn = `<div class="rs-turn">${st.turn.darts.map((d) => escapeHtml(d.name)).join(' · ') || '–'} <b>${escapeHtml(st.turn.score)}</b></div>`;
     if (st.mode === 'detect') {
-      el.innerHTML = `<div class="rs-turn">${st.turn.darts.map((d) => d.name).join(' · ') || '–'} <b>${st.turn.score}</b></div>`;
+      el.innerHTML = turn;
       return;
     }
-    const p = st.players[st.current];
     el.innerHTML = `
       <div class="rs-players">${st.players.map((q, i) => `<span class="${i === st.current ? 'active' : ''}">${escapeHtml(q.name)} <b>${escapeHtml(q.display ?? q.score)}</b></span>`).join('')}</div>
-      <div class="rs-turn">${st.turn.darts.map((d) => d.name).join(' · ') || '–'} <b>${st.turn.score}</b></div>
-      ${st.checkout ? `<div class="rs-co">${st.checkout.join(' · ')}</div>` : ''}
-      ${p ? '' : ''}`;
+      ${turn}
+      ${st.checkout ? `<div class="rs-co">${st.checkout.map(escapeHtml).join(' · ')}</div>` : ''}`;
   },
 };
 
@@ -3381,7 +3685,7 @@ const watchView = {
     const c = new WatchClient(settings);
     this.client = c;
     c.on('status', (text, ok) => { $('#watch-conn').textContent = text; $('#watch-conn').classList.toggle('ok', !!ok); });
-    c.on('closed', (reason) => { $('#watch-conn').textContent = reason; $('#watch-conn').classList.remove('ok'); this.warn('Verbindung unterbrochen – die Übertragung wurde beendet oder das Netz ist weg.'); });
+    c.on('closed', (reason) => { this.ended = true; $('#watch-conn').textContent = reason; $('#watch-conn').classList.remove('ok'); this.warn('Verbindung unterbrochen – die Übertragung wurde beendet oder das Netz ist weg. Zum erneuten Verbinden die Seite neu laden.'); });
     c.on('stream', (stream, meta, call) => { this.wall.set(meta.camId || 'kamera', stream, { label: meta.label || 'Kamera', primary: !!meta.primary }); this.calls.set(meta.camId || 'kamera', call); });
     c.on('streamEnded', (meta) => { this.wall.remove(meta.camId || 'kamera'); this.calls.delete(meta.camId || 'kamera'); });
     // Spielstand erst anzeigen, wenn das Video so weit ist (Video steckt im Puffer, Daten sind schneller)
@@ -3403,6 +3707,7 @@ const watchView = {
     const n = this.wall.count;
     $('#watch-stream').textContent = n ? `Live · ${n} Perspektive${n === 1 ? '' : 'n'}` : 'Kein Video';
     $('#watch-stream').classList.toggle('ok', n > 0);
+    if (this.ended) return; // Hinweis „Verbindung unterbrochen“ stehen lassen
     // Verzögerung und Qualität aus der WebRTC-Statistik der Hauptperspektive
     const call = this.calls.get(this.wall.mainId) || this.calls.values().next().value;
     const pc = call?.peerConnection;
@@ -3429,13 +3734,15 @@ const watchView = {
   renderState(st) {
     if (!st) return;
     this.state = st;
-    const players = st.players.map((p, i) => `<div class="w-player${i === st.current && !st.finished ? ' active' : ''}${st.winner === i ? ' winner' : ''}"><span>${escapeHtml(p.name)}</span><b>${escapeHtml(p.score)}</b><small>Legs ${p.legs ?? 0}</small></div>`).join('');
+    const solo = st.players.length < 2;
+    const players = st.players.map((p, i) => `<div class="w-player${i === st.current && !st.finished ? ' active' : ''}${st.winner === i && !solo ? ' winner' : ''}"><span>${escapeHtml(p.name)}</span><b>${escapeHtml(p.score)}</b><small>Legs ${escapeHtml(p.legs ?? 0)}</small></div>`).join('');
     const cur = st.players[st.current];
+    const last = st.lastThree || [];
     $('#watch-score').innerHTML = `
       <div class="w-title">${escapeHtml(st.title || '')}</div>
       <div class="w-players">${players}</div>
-      <div class="w-turn">${st.finished ? `🏆 ${escapeHtml(st.players[st.winner]?.name || '')} gewinnt` : `Am Wurf: <b>${escapeHtml(cur?.name || '–')}</b>`}</div>
-      <div class="w-last"><small>Letzte Darts</small> ${st.lastThree.length ? st.lastThree.map((d) => `<span class="w-dart">${escapeHtml(d)}</span>`).join('') : '–'}</div>
+      <div class="w-turn">${st.finished ? (solo ? '🏁 Spiel beendet' : `🏆 ${escapeHtml(st.players[st.winner]?.name || '')} gewinnt`) : `Am Wurf: <b>${escapeHtml(cur?.name || '–')}</b>`}</div>
+      <div class="w-last"><small>Letzte Darts</small> ${last.length ? last.map((d) => `<span class="w-dart">${escapeHtml(d)}</span>`).join('') : '–'}</div>
       ${st.checkout ? `<div class="w-co">Checkout: ${st.checkout.map(escapeHtml).join(' · ')}</div>` : ''}`;
   },
 
@@ -3456,7 +3763,8 @@ const keypad = {
   /**
    * @param {string} title
    * @param {(s)=>void} cb Einzel-Dart
-   * @param {{allowTotal?:boolean, remaining?:()=>number, minCheckoutDarts?:(n)=>number|null, onTotal?:(t,d)=>void}} opts
+   * @param {{allowTotal?:boolean, onlyTotal?:boolean, remaining?:()=>number, minCheckoutDarts?:(n)=>number|null, onTotal?:(t,d)=>void}} opts
+   *   onlyTotal: gleich die Summen-Eingabe zeigen (manueller Modus), ohne Umschalter
    */
   open(title, cb, opts = {}) {
     const dlg = $('#dlg-keypad');
@@ -3466,8 +3774,8 @@ const keypad = {
     this.opts = opts;
     this.setMult(1);
     if (!this.built) this.build(dlg);
-    $('#keypad-mode').hidden = !opts.allowTotal;
-    this.setMode(opts.allowTotal && store.get('keypadMode', 'dart') === 'total' ? 'total' : 'dart');
+    $('#keypad-mode').hidden = !opts.allowTotal || !!opts.onlyTotal;
+    this.setMode(opts.allowTotal && (opts.onlyTotal || store.get('keypadMode', 'dart') === 'total') ? 'total' : 'dart');
     this.setTotal('');
     dlg.showModal();
   },
@@ -3571,7 +3879,7 @@ function openSettings() {
     settings.speechLang = f.speechLang.value === 'en' ? 'en' : 'de';
     settings.commitDelay = f.commitDelay.checked;
     settings.avgSpeech = ['off', 'leg', 'turn'].includes(f.avgSpeech.value) ? f.avgSpeech.value : 'leg';
-    settings.commitSeconds = Math.min(30, Math.max(1, Math.round(Number(f.commitSeconds.value) || 5)));
+    settings.commitSeconds = fieldNumber(f.commitSeconds);
     settings.fillMiss = f.fillMiss.checked;
     settings.sensitivity = Number(f.sensitivity.value);
     const resChanged = settings.camRes !== f.camRes.value;
@@ -3589,6 +3897,7 @@ function openSettings() {
     for (const s of master.usbCams?.slots || []) master.usbCams.run(s.id).node?.setResolution(master.resFor(master.usbCamId(s)));
     toast(resChanged && master.localCam?.running ? 'Gespeichert – neue Auflösung ab dem nächsten Kamerastart' : 'Gespeichert');
   };
+  dlg.returnValue = '';
   dlg.showModal();
 }
 
@@ -3687,16 +3996,30 @@ async function loadBackup(file) {
     if (!['merge', 'replace'].includes(dlg.returnValue)) return;
     const current = readAllData();
     const result = dlg.returnValue === 'merge' ? mergeData(current, parsed.backup.data) : replaceData(current, parsed.backup.data);
+    // Bis zum Neustart nichts mehr speichern: Der alte Stand im Speicher (Spieler, Einstellungen, Spiel) überschriebe sonst die Sicherung
+    store.locked = true;
     try {
       writeAllData(result, { clear: dlg.returnValue === 'replace' });
     } catch (e) {
-      toast(`Speichern fehlgeschlagen: ${e.message}`, 5000);
+      // Speicher voll: nichts halb Eingespieltes zurücklassen, sondern den vorherigen Stand
+      let back = 'die bisherigen Daten sind unverändert';
+      try { writeAllData(current, { clear: true }); } catch { back = 'bitte die App neu laden und die Daten prüfen'; }
+      store.locked = false;
+      toast(`Sicherung passt nicht in den Speicher (${e.message}) – ${back}`, 6000);
       return;
     }
     toast('Sicherung geladen – App startet neu');
     setTimeout(() => location.reload(), 900);
   };
+  dlg.returnValue = '';
   dlg.showModal();
+}
+
+/** Gibt es dieses Feld? 1–20 einfach/doppelt/dreifach, Bull einfach/doppelt, 0 = daneben. */
+function validSeg(n, m) {
+  if (n === 0) return m === 0;
+  if (n === 25) return m === 1 || m === 2;
+  return Number.isInteger(n) && n >= 1 && n <= 20 && [1, 2, 3].includes(m);
 }
 
 /** Prüft Aktionen des Online-Gegners, bevor der Gastgeber sie anwendet. */
@@ -3711,8 +4034,7 @@ function sanitizeRemoteAction(a) {
     return out;
   }
   if (a.kind === 'dart' || a.kind === 'correct') {
-    const validSeg = (a.n === 25 && (a.m === 1 || a.m === 2)) || (a.n === 0 && a.m === 0) || (Number.isInteger(a.n) && a.n >= 1 && a.n <= 20 && [1, 2, 3].includes(a.m));
-    if (!validSeg) return null;
+    if (!validSeg(a.n, a.m)) return null;
     out.n = a.n; out.m = a.m;
   }
   if (['correct', 'flag'].includes(a.kind)) {
@@ -3735,14 +4057,6 @@ function sanitizeRemoteAction(a) {
   return out;
 }
 
-/** Kennzahlen einheitlich formatieren (Averages und Quoten mit einer Nachkommastelle). */
-function fmtStat(key, v) {
-  if (v == null || v === '') return '–';
-  if (key === 'mpr') return Number(v).toFixed(2);
-  if (['average', 'first9', 'checkoutPct', 'bestAverage', 'hitRate', 'dartsPerTarget'].includes(key)) return Number(v).toFixed(1) + (key === 'checkoutPct' || key === 'hitRate' ? ' %' : '');
-  return String(v);
-}
-
 function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -3759,6 +4073,7 @@ function boot() {
   document.addEventListener('touchend', unlock, true);
   document.addEventListener('click', unlock, true);
   $$('[data-go]').forEach((b) => { b.addEventListener('click', () => showView(b.dataset.go)); });
+  initDialogInputs();
   // Beim Eintippen bleibt die Seite stehen: das angetippte Bedienfeld behält seine Lage,
   // auch wenn darüber Leisten erscheinen oder verschwinden (Safari hat keine Scroll-Verankerung).
   installScrollAnchor({

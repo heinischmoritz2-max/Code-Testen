@@ -161,6 +161,11 @@ export class BluetoothManager {
     if (!this.backend) { this.setConn(id, 'unsupported', MSG.noWebBluetooth); return { ok: false, reason: 'browser' }; }
     const rt = this.runtime(id);
     if (rt.conn === 'connected' || rt.connecting) return { ok: rt.conn === 'connected' };
+    // Nummer des Versuchs: „Abbrechen“ und „Vergessen“ erhöhen sie – ein überholter Versuch ändert dann nichts mehr
+    const no = rt.connectNo = (rt.connectNo || 0) + 1;
+    const stale = () => rt.connectNo !== no;
+    const check = () => { if (stale()) throw new Error('abgebrochen'); };
+    let link = null, drv = null, gone = false;
     rt.connecting = true;
     rt.userDisconnect = false;
     if (!auto) this.cancelReconnect(id);
@@ -171,12 +176,21 @@ export class BluetoothManager {
         rt.handle = known.find((h) => h.id === id) || null;
         if (!rt.handle) throw Object.assign(new Error('Der Browser hat die Erlaubnis für dieses Gerät nicht behalten. Bitte erneut suchen und das Gerät auswählen.'), { name: 'PermissionLost' });
       }
-      const link = await this.backend.connect(rt.handle, () => this.onDisconnected(id));
+      check();
+      link = await this.backend.connect(rt.handle, () => {
+        gone = true;
+        if (stale()) return;
+        if (rt.connecting) drv?.close(); // Abriss beim Einrichten: offene Anfragen beenden, den Rest macht dieser Versuch
+        else this.onDisconnected(id);
+      });
+      check();
       rt.link = link;
       const Drv = this.driverFor(d);
-      const drv = new Drv(link, (u) => this.onUpdate(id, u), { keepAlive: d.config?.keepAlive !== false, timers: this.timers });
+      drv = new Drv(link, (u) => { if (!stale()) this.onUpdate(id, u); }, { keepAlive: d.config?.keepAlive !== false, timers: this.timers });
       rt.driver = drv;
       const meta = await drv.init();
+      check();
+      if (gone) throw Object.assign(new Error('Das Gerät hat die Verbindung wieder getrennt'), { code: 'lost' });
       Object.assign(d, { model: meta?.model || d.model || null, firmware: meta?.firmware || d.firmware || null, serial: meta?.serial || d.serial || null, features: drv.features, lastConnectedAt: this.now() });
       rt.features = drv.features;
       rt.attempts = 0;
@@ -185,17 +199,23 @@ export class BluetoothManager {
       this.setConn(id, 'connected', '');
       return { ok: true };
     } catch (e) {
+      try { drv?.close(); } catch { /* egal */ }
+      // Nicht trennen, wenn schon ein neuerer Versuch dasselbe Gerät benutzt
+      const cur = this.rt.get(id);
+      const inUse = stale() && (cur?.connecting || cur?.conn === 'connected');
+      if (!inUse) { try { link?.disconnect(); } catch { /* egal */ } }
+      if (stale()) return { ok: false, reason: 'aborted' };
       rt.connecting = false;
       const c = classifyError(e);
-      try { rt.driver?.close(); } catch { /* egal */ }
-      try { rt.link?.disconnect(); } catch { /* egal */ }
       rt.driver = null; rt.link = null;
       if (c === 'pairing') { this.setConn(id, 'pairing', d.driver === 'gopro' ? MSG.pairingHintGoPro : MSG.pairingHint); return { ok: false, reason: c }; }
       if (e?.name === 'PermissionLost') { rt.handle = null; this.setConn(id, 'disconnected', e.message); return { ok: false, reason: 'permission' }; }
       if (c === 'denied') { this.setConn(id, 'disconnected', MSG.denied); return { ok: false, reason: c }; }
       if (c === 'unavailable') { this.available = { ok: false, reason: 'adapter' }; this.setConn(id, 'disconnected', MSG.adapterOff); return { ok: false, reason: c }; }
-      // nicht in Reichweite / Verbindung abgelehnt: beim automatischen Versuch weiter „Verbindung verloren“
-      this.setConn(id, auto ? 'lost' : 'disconnected', auto ? '' : `Verbindung fehlgeschlagen: ${e?.message || e}`);
+      // nicht in Reichweite / Verbindung abgelehnt: beim automatischen Versuch weiter „Verbindung verloren“ –
+      // ebenso, wenn sie schon stand und beim Einrichten abriss (kommt beim ersten Koppeln vor)
+      this.setConn(id, auto || gone ? 'lost' : 'disconnected', auto || gone ? '' : `Verbindung fehlgeschlagen: ${e?.message || e}`);
+      if (gone && d.config?.autoReconnect !== false) this.scheduleReconnect(id);
       return { ok: false, reason: c };
     }
   }
@@ -231,19 +251,24 @@ export class BluetoothManager {
       this.setConn(id, rt.conn === 'connected' ? 'connected' : 'disconnected', 'Automatisches Wiederverbinden beendet – Gerät außer Reichweite oder ausgeschaltet. „Neu verbinden“ tippen.');
       return;
     }
+    const no = rt.reconnectNo || 0;
+    // inzwischen getrennt, vergessen, von Hand verbunden oder automatisches Wiederverbinden abgeschaltet
+    const off = () => (rt.reconnectNo || 0) !== no || !this.devices.has(id) || rt.userDisconnect || rt.connecting || rt.conn === 'connected';
     rt.timer = this.timers.setTimeout(async () => {
       rt.timer = null;
-      if (!this.devices.has(id) || rt.userDisconnect || rt.conn === 'connected') return;
+      if (off()) return;
       if (this.isHidden()) { this.scheduleReconnect(id, 5000); return; } // im Hintergrund nicht funken
       rt.attempts = n + 1;
       const startup = rt.startup; rt.startup = false;
-      const giveUpAtStart = () => { rt.attempts = 0; this.setConn(id, 'disconnected', 'Beim Start nicht erreichbar – „Verbinden“ tippen, sobald das Gerät eingeschaltet und in der Nähe ist.'); };
+      const giveUpAtStart = () => { this.cancelReconnect(id); this.setConn(id, 'disconnected', 'Beim Start nicht erreichbar – „Verbinden“ tippen, sobald das Gerät eingeschaltet und in der Nähe ist.'); };
       if (this.backend?.seen && rt.handle) {
         const s = await this.backend.seen(rt.handle).catch(() => ({ supported: false }));
+        if (off()) return;
         if (s.supported && !s.inRange) { if (startup) giveUpAtStart(); else { this.changed(); this.scheduleReconnect(id); } return; }
         if (Number.isFinite(s.rssi)) rt.rssi = s.rssi;
       }
       const res = await this.connect(id, { auto: true });
+      if (res.reason === 'aborted') return; // vom Nutzer abgebrochen
       if (!res.ok && startup && rt.conn !== 'pairing') { giveUpAtStart(); return; }
       if (!res.ok && ['network', 'timeout', 'error', 'lost', 'cancelled'].includes(res.reason)) this.scheduleReconnect(id);
     }, delay ?? RECONNECT_DELAYS_MS[n]);
@@ -255,11 +280,14 @@ export class BluetoothManager {
     if (rt.timer) this.timers.clearTimeout(rt.timer);
     rt.timer = null;
     rt.attempts = 0;
+    rt.reconnectNo = (rt.reconnectNo || 0) + 1; // auch einen gerade laufenden Versuch beenden
   }
 
   /** Vom Nutzer getrennt: kein automatisches Wiederverbinden. */
   disconnect(id) {
     const rt = this.runtime(id);
+    rt.connectNo = (rt.connectNo || 0) + 1; // ein laufender Verbindungsversuch gilt nicht mehr
+    rt.connecting = false;
     rt.userDisconnect = true;
     this.cancelReconnect(id);
     try { rt.driver?.close(); } catch { /* egal */ }
@@ -309,6 +337,7 @@ export class BluetoothManager {
       const drv = this.runtime(id).driver;
       patch.keepAlive ? drv.startKeepAlive() : drv.stopKeepAlive();
     }
+    if (patch.autoReconnect === false) this.cancelReconnect(id); // laufende Versuche sofort beenden
     this.persist(); this.changed();
     return true;
   }

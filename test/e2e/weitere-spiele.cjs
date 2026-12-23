@@ -72,7 +72,7 @@ const ok = (n, c, i = '') => { results.push(`${c ? 'OK    ' : 'FEHLER'} ${n}${i 
   await p.screenshot({ path: path.join(OUT, 'spiele-dialog.png') });
   await p.click('#ng-start');
   await p.waitForTimeout(300);
-  ok('121: Kopfzeile und Hinweis', /121 Checkout · Start 121 · 2 Versuche · 9 Darts/.test(await text(p, '#leg-label')) && /Ziel 121 · noch 9 Darts · Weg: T20 · T7 · D20/.test(await text(p, '#checkout')), `${await text(p, '#leg-label')} | ${await text(p, '#checkout')}`);
+  ok('121: Kopfzeile und Hinweis', /121 Checkout · Start 121 · 2 Versuche · 9 Darts/.test(await text(p, '#leg-label')) && /Ziel 121 · noch 9 Darts · Weg: T20 · T15 · D8/.test(await text(p, '#checkout')), `${await text(p, '#leg-label')} | ${await text(p, '#checkout')}`);
   await play(p, 'T20', 'T11', 'D14');
   let g = await game(p);
   ok('121: Checkout erkannt', g.players[0].successes === 1);
@@ -92,12 +92,12 @@ const ok = (n, c, i = '') => { results.push(`${c ? 'OK    ' : 'FEHLER'} ${n}${i 
   }
   ok('121: Spiel endet nach 2 Versuchen je Spieler', g.finished, JSON.stringify(g.players));
   const stats = await text(p, '#match-stats');
-  ok('121: Statistik mit Geschafft/Erfolgsquote/Höchstes', /Geschafft/.test(stats) && /Erfolgsquote/.test(stats) && /Höchstes geschafft/.test(stats), stats.slice(0, 160));
+  ok('121: Statistik mit Geschafft/Erfolgsquote (in %)/Höchstes', /Geschafft/.test(stats) && /Erfolgsquote\s*\d+\.\d %/.test(stats) && /Höchstes geschafft/.test(stats), stats.slice(0, 160));
   ok('121: „Nochmal spielen“ ohne Legs-Auswahl', /Nochmal spielen/.test(stats) && !(await p.$('#match-stats [data-rlegs]')));
   await p.click('#btn-players');
   await p.click('#pl-table [data-pl=show]');
   const prof = await text(p, '#pl-detail');
-  ok('121: Profil zählt das Spiel', /121 Checkout \(höchstes Ziel\): 1 Spiele/.test(prof), prof.slice(0, 200));
+  ok('121: Profil zählt das Spiel', /121 Checkout \(höchstes Ziel\): 1 Spiel · 1 Sieg · Bestwert 122/.test(prof), prof.slice(0, 200));
   const hist = await text(p, '#pl-history');
   ok('121: Verlauf zeigt Modus und Ergebnis', /121 Checkout \(Start 121\)/.test(hist) && /2× geschafft, bis 122/.test(hist), hist.slice(0, 200));
   await p.keyboard.press('Escape');

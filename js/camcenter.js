@@ -133,7 +133,12 @@ export class CamCenter {
     for (const e of list) this.renderCard(e);
     // Reihenfolge: dieses Gerät, USB, Zusatzgeräte
     const order = { main: 0, usb: 1, companion: 2 };
-    [...list].sort((a, b) => order[a.kind] - order[b.kind]).forEach((e) => this.grid.appendChild(this.cards.get(e.id).el));
+    // Nur Karten verschieben, die falsch liegen: Wird eine Karte zwischen Drücken und Loslassen neu eingehängt, geht der Tipp verloren
+    [...list].sort((a, b) => order[a.kind] - order[b.kind]).forEach((e, i) => {
+      const { el } = this.cards.get(e.id);
+      const at = this.grid.children[i] || null;
+      if (at !== el) this.grid.insertBefore(el, at);
+    });
     const on = list.filter((e) => e.prefs.enabled).length;
     const ok = list.filter((e) => e.st.tone === 'ok').length;
     const scoring = list.filter((e) => e.used === 'score').length;
@@ -329,7 +334,12 @@ export class CamCenter {
       // nacheinander (manche Geräte vertragen keinen gleichzeitigen Kamerastart) – und erst, wenn für diese
       // Kamera kein anderer Befehl mehr läuft: eine Alle-Aktion überspringt nie still eine Kamera
       await this.whenIdle(p.id);
-      if (!(await this.run(p.id, p.op))) failedNames.push(this.entry(p.id)?.name || p.id);
+      const done = await this.run(p.id, p.op);
+      // „Erledigt“ heißt bei den Kameras dieses Geräts: Sie läuft wirklich. Ein Start kann auch ohne Ausnahme scheitern
+      // (Zugriff verweigert, nur eine Kamera gleichzeitig möglich) – die Karte zeigt dann den Grund.
+      const e = this.entry(p.id);
+      const dead = ['start', 'enable'].includes(p.op) && e && e.kind !== 'companion' && !e.present;
+      if (!done || dead) failedNames.push(e?.label || p.id);
     }
     const failed = failedNames.length;
     const skipped = list.filter((c) => c.exclude).length;
@@ -404,7 +414,7 @@ export class CamCenter {
     else if (t.id === 'cc-exclude') this.reg.set(id, { exclude: t.checked });
     else if (t.id === 'cc-res') { this.reg.set(id, { res: t.value }); await this.run(id, 'res', t.value || null); }
     else return;
-    await this.src.act(id, 'prefsChanged');
+    try { await this.src.act(id, 'prefsChanged'); } catch (err) { this.toast(err.message, 4000); } // Kamera inzwischen entfernt
     this.render();
   }
 

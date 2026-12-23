@@ -54,6 +54,7 @@ export class BullOff {
     const thrown = this.order.filter((i) => this.throws.has(i));
     if (!thrown.length) return false;
     this.throws.delete(thrown[thrown.length - 1]);
+    if (this.result) this.rounds.pop(); // die Auswertung dieser Runde gilt nicht mehr
     this.result = null;
     return true;
   }

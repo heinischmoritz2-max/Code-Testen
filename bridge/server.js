@@ -25,6 +25,11 @@ const PORT = Number(process.env.PORT) || 8787;
 const TOKEN = process.env.DARTCAM_TOKEN || '';
 const SERVE_APP = process.argv.includes('--serve-app');
 const APP_ROOT = path.resolve(here, '..');
+const MAX_BYTES = 1e6; // größte Nachricht (REST und WebSocket)
+// --serve-app liefert nur die Dateien der App aus (gleiche Auswahl wie scripts/build-web.mjs) – nie .git, den
+// Zertifikatsschlüssel im Bridge-Ordner oder andere Dateien, die zufällig neben der App liegen
+const APP_FILES = new Set(['index.html', 'styles.css', 'manifest.webmanifest', 'sw.js', 'robots.txt', path.join('bridge', 'userscript.user.js')]);
+const APP_DIRS = new Set(['js', 'vendor', 'icons', 'docs']);
 
 let lastState = null;
 const throws = [];
@@ -47,6 +52,14 @@ function authorized(url, headers = {}) {
   return url.searchParams.get('token') === TOKEN || auth === `Bearer ${TOKEN}`;
 }
 
+/** Datei der App zur Adresse /app/… oder null, wenn sie nicht zur App gehört. */
+function appFile(pathname) {
+  const rel = path.relative(APP_ROOT, path.resolve(APP_ROOT, decodeURIComponent(pathname.replace(/^\/app\/?/, '')) || 'index.html'));
+  const parts = rel.split(path.sep);
+  if (parts.some((x) => x.startsWith('.'))) return null; // versteckte Dateien und „..“
+  return APP_FILES.has(rel) || (parts.length > 1 && APP_DIRS.has(parts[0])) ? path.join(APP_ROOT, rel) : null;
+}
+
 function log(...a) { console.log(new Date().toISOString().slice(11, 19), ...a); }
 
 // ---------------------------------------------------------------------------
@@ -59,25 +72,36 @@ function handleEvent(msg, from) {
   // erkennen Doppelte selbst an der eventId und bestätigen erneut.
   if (msg.eventId && alreadySeen(`${msg.eventId}#${msg.attempt || 1}`)) return;
   if (msg.type === 'score_updated' || msg.type === 'state') lastState = msg.payload;
-  if (msg.type === 'dart_confirmed') {
-    throws.push({ ts: msg.ts, eventId: msg.eventId, matchId: msg.matchId, ...msg.payload });
-    if (throws.length > 200) throws.shift();
-  }
-  const sameDart = (x) => x.matchId === msg.matchId && x.dartNumber === msg.payload?.dartNumber && x.player?.id === msg.payload?.player?.id;
-  if (msg.type === 'dart_corrected') {
-    const t = [...throws].reverse().find(sameDart);
-    if (t) Object.assign(t, msg.payload);
-  }
-  if (msg.type === 'dart_removed') {
-    // Rückgängig nach der Bestätigung: Dart auch aus der Wurfliste nehmen
-    for (let i = throws.length - 1; i >= 0; i--) if (sameDart(throws[i])) { throws.splice(i, 1); break; }
-  }
+  updateThrows(msg);
   if (msg.type !== 'score_updated') log('Ereignis', msg.type, msg.payload?.segment?.name ?? msg.payload?.score ?? '');
   const json = JSON.stringify(msg);
   for (const c of wss.clients) {
     if (c !== from && c.role === 'client' && c.readyState === 1) c.send(json);
   }
   for (const res of sseClients) res.write(`event: ${msg.type}\ndata: ${json}\n\n`);
+}
+
+/**
+ * Wurfliste (GET /api/throws): nur bestätigte Darts, mit späteren Korrekturen. Zugeordnet wird über die dartId –
+ * eine Korrektur VOR der Bestätigung betrifft keinen Eintrag (sonst träfe sie den Dart der vorigen Aufnahme).
+ * Ältere App-Stände senden keine dartId: dort zählen Spieler und Dart-Nummer.
+ */
+function updateThrows(msg) {
+  const p = msg.payload || {};
+  const same = (x) => x.matchId === msg.matchId && (p.dartId ? x.dartId === p.dartId : !x.dartId && x.dartNumber === p.dartNumber && x.player?.id === p.player?.id);
+  const find = () => { for (let i = throws.length - 1; i >= 0; i--) if (same(throws[i])) return i; return -1; };
+  if (msg.type === 'dart_confirmed') {
+    const entry = { ts: msg.ts, eventId: msg.eventId, matchId: msg.matchId, ...p };
+    const i = p.dartId ? find() : -1;
+    if (i >= 0) throws[i] = entry; // erneut bestätigt (z. B. zwischendurch „nicht sicher“): kein zweiter Eintrag
+    else if (throws.push(entry) > 200) throws.shift();
+  } else if (msg.type === 'dart_corrected') {
+    const i = find();
+    if (i >= 0) Object.assign(throws[i], p);
+  } else if (msg.type === 'dart_removed') {
+    const i = find();
+    if (i >= 0) throws.splice(i, 1);
+  }
 }
 
 function sendCommand(cmd) {
@@ -102,9 +126,11 @@ const MIME = {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = '';
-    req.on('data', (c) => { data += c; if (data.length > 1e6) req.destroy(); });
+    req.setEncoding('utf8'); // Umlaute auch dann richtig, wenn sie auf zwei Pakete verteilt ankommen
+    req.on('data', (c) => { data += c; if (data.length > MAX_BYTES) { reject(new Error('zu groß')); req.destroy(); } });
     req.on('end', () => resolve(data));
     req.on('error', reject);
+    req.on('close', () => reject(new Error('abgebrochen'))); // nach „end“ ohne Wirkung
   });
 }
 
@@ -155,9 +181,8 @@ async function handleRequest(req, res) {
   if (url.pathname === '/userscript.user.js') return serveFile(res, path.join(here, 'userscript.user.js'));
   if (SERVE_APP && (url.pathname === '/' || url.pathname.startsWith('/app'))) {
     if (url.pathname === '/' || url.pathname === '/app') { res.writeHead(302, { Location: '/app/' }); return res.end(); }
-    const rel = decodeURIComponent(url.pathname.replace(/^\/app\/?/, '')) || 'index.html';
-    const file = path.resolve(APP_ROOT, rel);
-    if (!file.startsWith(APP_ROOT + path.sep) || file.includes(`${path.sep}node_modules${path.sep}`)) { res.writeHead(403); return res.end(); }
+    const file = appFile(url.pathname);
+    if (!file) { res.writeHead(404); return res.end('Nicht gefunden'); }
     return serveFile(res, file);
   }
 
@@ -173,7 +198,8 @@ async function handleRequest(req, res) {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'Access-Control-Allow-Origin': '*',
     });
-    res.write(`event: score_updated\ndata: ${JSON.stringify({ type: 'score_updated', payload: lastState })}\n\n`);
+    res.write(lastState ? `event: score_updated\ndata: ${JSON.stringify({ type: 'score_updated', payload: lastState })}\n\n` : ': verbunden\n\n');
+    res.on('error', () => {});
     sseClients.add(res);
     const ping = setInterval(() => res.write(': ping\n\n'), 25000);
     req.on('close', () => { clearInterval(ping); sseClients.delete(res); });
@@ -203,27 +229,32 @@ const server = tls ? https.createServer(tls, onRequest) : http.createServer(onRe
 // ---------------------------------------------------------------------------
 // WebSocket
 // ---------------------------------------------------------------------------
-const wss = new WebSocketServer({ noServer: true });
+// Fehler einer einzelnen Verbindung (abgerissen, ungültiges Paket) dürfen die Bridge nie beenden – deshalb hat jede
+// Verbindung einen eigenen Fehler-Empfänger
+const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_BYTES });
 server.on('upgrade', (req, socket, head) => {
+  socket.on('error', () => socket.destroy());
   const url = parseUrl(req.url);
-  if (!url || url.pathname !== '/ws' || !authorized(url, req.headers)) {
-    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-    return socket.destroy();
-  }
+  if (!url || url.pathname !== '/ws' || !authorized(url, req.headers)) return socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
   wss.handleUpgrade(req, socket, head, (ws) => {
     ws.role = url.searchParams.get('role') === 'scorer' ? 'scorer' : 'client';
     log(`${ws.role === 'scorer' ? 'DartKamm' : 'Client'} verbunden (${req.socket.remoteAddress})`);
     if (ws.role === 'client' && lastState) ws.send(JSON.stringify({ dartcam: true, v: 2, type: 'score_updated', ts: new Date().toISOString(), payload: lastState }));
+    ws.on('error', (e) => log('Verbindungsfehler:', e.message));
     ws.on('message', (raw) => {
       let msg;
       try { msg = JSON.parse(raw.toString()); } catch { return; }
       if (ws.role === 'scorer') handleEvent(msg, ws);
-      else if (typeof msg.cmd === 'string') sendCommand(msg);
+      else if (typeof msg?.cmd === 'string') sendCommand(msg); // auch „null“ ist gültiges JSON
     });
     ws.on('close', () => log(`${ws.role === 'scorer' ? 'DartKamm' : 'Client'} getrennt`));
   });
 });
 
+server.on('error', (e) => {
+  log(e.code === 'EADDRINUSE' ? `Port ${PORT} ist schon belegt – läuft die Bridge bereits? Anderer Port: PORT=8788 npm start` : `Start fehlgeschlagen: ${e.message}`);
+  process.exit(1);
+});
 server.listen(PORT, () => {
   const proto = tls ? 'https' : 'http';
   log(`DartKamm Bridge auf ${proto}://0.0.0.0:${PORT}  (WebSocket: ${tls ? 'wss' : 'ws'}://<IP>:${PORT}/ws)`);

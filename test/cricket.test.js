@@ -88,3 +88,45 @@ test('Bot spielt Cricket zu Ende; Profi hat höhere MPR als Anfänger', () => {
   const pro = mpr(6), beg = mpr(1);
   assert.ok(pro > beg, `Profi ${pro}, Anfänger ${beg}`);
 });
+
+test('Cut-Throat zu dritt: ein Wurf entscheidet das Spiel für einen anderen (ganzer Spielverlauf, Rückgängig)', () => {
+  const g = new CricketGame({ players: ['A', 'B', 'C'], cricketVariant: 'cutthroat' });
+  const play = (...names) => { d(g, ...names); assert.ok(g.next(), names.join(' ')); };
+  const miss = ['S1', 'S1', 'S1'];
+  play(...miss); play('T20', 'T20', 'S1'); play(...miss);      // B schließt 20: je 60 Strafpunkte für A und C
+  play('T20', 'T19', 'T18'); play(...miss); play(...miss);
+  play('T17', 'T16', 'T15'); play(...miss); play(...miss);
+  play('Bull', '25', 'S1');                                     // A hat alles zu – aber B hat mit 0 weniger Punkte
+  assert.deepEqual(g.state.players.map((p) => p.score), [60, 0, 60]);
+  play(...miss); play('T19', 'T19', 'S1');                      // C schließt 19 und gibt B 57
+  play(...miss); play(...miss);
+  d(g, 'T19');                                                  // C gibt B noch 57 → A hat jetzt am wenigsten
+  assert.deepEqual(g.state.players.map((p) => p.score), [60, 114, 60]);
+  assert.ok(g.state.finished);
+  assert.equal(g.state.winner, 0, 'A gewinnt, obwohl C geworfen hat');
+  assert.equal(g.summary().legWinner, 0);
+  g.undo();
+  assert.equal(g.state.finished, false);
+  assert.equal(g.summary().legWinner, null);
+});
+
+test('Cut-Throat zu dritt: Sieger ist nicht der Werfer (Leg, Statistik, Übersicht)', () => {
+  // Stand direkt aufbauen: A hat alles geschlossen, 60 Punkte; B offen, 57 Punkte; C offen, 60 Punkte
+  const g = new CricketGame({ players: ['A', 'B', 'C'], cricketVariant: 'cutthroat', legsToWin: 2, firstPlayer: 2 });
+  const [A, B, C] = g.state.players;
+  for (const n of Object.keys(A.marks)) A.marks[n] = 3;
+  A.score = 60; A.legDarts = 21; B.score = 57; C.score = 60; C.marks[19] = 3;
+  d(g, 'T19');                               // C trifft: 57 für B (offen), A ist zu
+  assert.equal(B.score, 114);
+  assert.equal(g.state.legOver, true, 'A hat alles zu und jetzt am wenigsten Punkte');
+  assert.equal(g.state.legWinner, 0);
+  assert.deepEqual([A.legs, B.legs, C.legs], [1, 0, 0]);
+  assert.deepEqual(A.legsDarts, [21]);
+  const sum = g.summary();
+  assert.equal(sum.legWinner, 0);
+  assert.equal(sum.turn.player, 2, 'geworfen hat C');
+  assert.equal(sum.turn.checkout, true);
+  g.next();
+  assert.equal(g.state.legWinner, null);
+  assert.equal(g.state.legNo, 2);
+});

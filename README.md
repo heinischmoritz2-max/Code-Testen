@@ -75,7 +75,8 @@ Auf dem Startbildschirm wählst du, wie gezählt wird. Beide Modi nutzen **diese
     * **Highscore:** 5–20 Aufnahmen, alle Punkte zählen; Summen-Eingabe möglich.
     Das Ziel leuchtet auf der Scheibe (bei „beliebiges Doppel/Triple“ der ganze Ring), jeder Dart zeigt
     „✓ +Punkte“ oder „kein Treffer“. Bot, Ausbullen, Kamera, Korrekturzeit, Rückgängig, nicht erkannte Darts und
-    Online-Spiel funktionieren wie bei X01. Spielerprofile zählen je Modus Spiele, Siege und Bestwert.
+    Online-Spiel funktionieren wie bei X01. Spielerprofile zählen je Modus Spiele, Siege und Bestwert
+    (wer allein spielt, sammelt Spiele und Bestwerte, aber keine Siege).
   * **Entwicklung über die Zeit** (Spieler → Spieler anklicken): Liniendiagramm je Kennzahl (X01-Average,
     First 9, Checkout-%, ATC-Trefferquote, Cricket-MPR, Checkout-Trainer-Quote, Trainingsergebnisse) mit
     Punkt je Spiel und gleitendem Schnitt über 5 Spiele, Vergleich der ersten mit den letzten 10 Spielen und
@@ -100,7 +101,7 @@ Auf dem Startbildschirm wählst du, wie gezählt wird. Beide Modi nutzen **diese
 * **Datensicherung** (⚙︎ oder 👥): Alle DartKamm-Daten – Spieler, Statistik, Heatmaps, Verlauf,
   Kalibrierungen, Einstellungen, Messprotokoll – als Datei speichern und wieder laden. Beim Laden:
   **Zusammenführen** (Vorhandenes bleibt, Neues kommt dazu; Namensdoppel werden als „… (Import)“
-  übernommen) oder **Ersetzen**. Die Geräte-ID wird nie überschrieben.
+  übernommen) oder **Ersetzen**. Die Geräte-ID und der Kopplungscode werden nie überschrieben.
 * **Schnitt-Rechner** live während des Spiels (für den Spieler am Wurf): 3-Dart-Schnitt im Spiel und
   im Leg, First 9, Schnitt der letzten 5 Aufnahmen, Punkte pro Dart, Darts im Leg/Spiel und eine
   Prognose „bei diesem Schnitt noch ≈ N Aufnahmen“. Die laufende Aufnahme zählt sofort mit, nicht
@@ -217,14 +218,11 @@ sieht nur „Seite nicht gefunden“ (Status 404) – ohne App-Namen, ohne Schlo
 
 Safari gibt die Kamera nur auf `https://`-Seiten frei. Möglichkeiten:
 
-**A) GitHub Pages (empfohlen, kostenlos)**
-Im Repository unter *Settings → Pages → Source* „**GitHub Actions**“ wählen. Der Workflow
-`.github/workflows/pages.yml` testet und veröffentlicht die App bei jedem Push auf `main`.
-Die Adresse lautet dann `https://<benutzername>.github.io/<repo>/`.
-(Bei privaten Repositories setzt GitHub Pages ein kostenpflichtiges Konto voraus – alternativ B.)
+**A) Netlify (so läuft die Live-Version)** – die einzige Möglichkeit mit Zugangsschutz. `netlify.toml` enthält alle Einstellungen.
 
-**B) Netlify / Cloudflare Pages / beliebiger Webspace** – einfach den Ordner (ohne `bridge/node_modules`)
-hochladen. Es gibt keinen Build-Schritt.
+**B) Anderer Webspace (z. B. Cloudflare Pages, GitHub Pages)** – `npm run build:web` ausführen und den Inhalt von `dist/` hochladen.
+**Achtung:** Dort gibt es keinen Zugangsschutz – jeder mit der Adresse kann die App öffnen. Der GitHub-Workflow
+`.github/workflows/tests.yml` führt deshalb nur die Tests aus und veröffentlicht nichts.
 
 **C) Im eigenen WLAN über die Bridge** – siehe Abschnitt *Bridge mit HTTPS* unten (`--serve-app`).
 
@@ -235,17 +233,20 @@ hochladen. Es gibt keinen Build-Schritt.
            ┌───────────┐
            │     20    │
    iPad ◣  │ 11  ◎   6 │  ◢ iPhone
-  (links,  │     3     │   (rechts,
-  ~40 cm)  └───────────┘    ~40 cm)
+           │     3     │
+           └───────────┘
+   links und rechts auf Bullhöhe, je ≈ 37 cm neben dem Bull, ≈ 53 cm vor der Scheibe
 ```
 
-* iPad und iPhone **seitlich neben** der Scheibe befestigen (Stativ/Halterung), etwa 30–50 cm
-  Abstand, leicht schräg auf die Scheibe gerichtet. Am besten etwa 90° zueinander versetzt –
-  z. B. iPad unten links, iPhone oben rechts.
-* **Mit 3 oder mehr Kameras** (weitere Geräte über *Zusatzkamera* mit demselben Code koppeln) die
-  Kameras gleichmäßig um die Scheibe verteilen – bei 3 alle 120° (oben, unten links, unten rechts),
-  bei 4 in die vier Ecken. Die App zeigt die Empfehlung für 1–6 Kameras mit Zentimeter-Angaben unter
-  **Kameras → „Wo stelle ich die Kameras hin?“**.
+* iPad und iPhone **links und rechts** der Scheibe auf Bullhöhe befestigen (Stativ/Halterung), schräg auf das
+  Bull gerichtet. Viele Anfänger am Board? Dann beide **unten links und unten rechts** – dort treffen Fehlwürfe
+  seltener.
+* **Keine Kamera über der Scheibe:** Darts fliegen im Bogen, dort treffen Fehlwürfe am häufigsten. Auch nicht von
+  vorne: Dort steht der Werfer im Bild.
+* **Mit 3 oder mehr Kameras** (weitere Geräte über *Zusatzkamera* mit demselben Code koppeln) die Kameras auf den
+  **unteren Halbkreis** verteilen – bei 3: unten links, direkt unter der Scheibe, unten rechts; bei 4: links und rechts
+  etwas tiefer als das Bull, dazu zwei darunter. Die App zeigt die Empfehlung für 1–6 Kameras mit Zentimeter-Angaben
+  unter **Kameraverwaltung → „Wo stelle ich die Kameras hin?“**.
 * **Ergebnis des Kamera-Simulators** (virtuelle Spiele, [Details](docs/KAMERA-PLATZIERUNG.md)):
   mindestens **2** Kameras (mit einer bleibt ≈ 1 Fehlwertung pro 1000 Darts durch unbemerkt verdeckte
   Spitzen), **3–4** sind der beste Kompromiss, ab 5 kaum noch Gewinn. Blickwinkel **35–45°** zur Senkrechten
@@ -342,6 +343,7 @@ Andere Programme bekommen die Würfe dann über `ws://<pc>:8787/ws?role=client`,
 **Sicherheit:** Ohne `DARTCAM_TOKEN` nimmt die Bridge Befehle von jedem Gerät im Netz und von jeder Webseite an, die im
 Browser auf diesem PC offen ist, und jeder kann die Würfe mitlesen. Für den Dauerbetrieb deshalb immer einen Token setzen
 (`DARTCAM_TOKEN=… npm start`) und ihn in der App und in eigenen Programmen eintragen.
+Chrome und Edge fragen beim ersten Verbinden nach dem Zugriff auf das lokale Netzwerk – das muss erlaubt werden.
 
 Für **eigene Web-Seiten** gibt es das Userscript `http://<pc>:8787/userscript.user.js`
 (Tampermonkey/Violentmonkey). Es trägt jede bestätigte Aufnahme in ein Score-Eingabefeld ein.
@@ -361,7 +363,8 @@ TLS_CERT=192.168.1.50+1.pem TLS_KEY=192.168.1.50+1-key.pem DARTCAM_TOKEN=geheim 
 
 Das mkcert-Stammzertifikat (`mkcert -CAROOT`) per AirDrop auf iPad/iPhone installieren und unter
 *Einstellungen → Allgemein → Info → Zertifikatsvertrauenseinstellungen* aktivieren.
-Mit `--serve-app` liefert die Bridge auch die App selbst aus: `https://192.168.1.50:8787/app/`.
+Mit `--serve-app` liefert die Bridge auch die App selbst aus: `https://192.168.1.50:8787/app/` – nur die Dateien der App,
+nicht den Zertifikatsschlüssel oder andere Dateien im Ordner. Diese Kopie hat keinen Zugangsschutz (jeder im selben WLAN kann sie öffnen).
 In der App dann `wss://192.168.1.50:8787/ws` und den Token eintragen.
 
 Alternativ ohne Zertifikat: einen Tunnel nutzen (z. B. `cloudflared tunnel --url http://localhost:8787`)

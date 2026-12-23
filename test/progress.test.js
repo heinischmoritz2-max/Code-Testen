@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { METRICS, seriesFor, availableMetrics, movingAverage, compareFirstLast, niceTicks, yDomain, fmtMetric, metricById } from '../js/progress.js';
+import { METRICS, seriesFor, availableMetrics, movingAverage, compareFirstLast, niceTicks, yDomain, tickDecimals, fmtMetric, metricById } from '../js/progress.js';
 import { PlayerStore } from '../js/players.js';
 import { X01Game, checkoutRoute } from '../js/game.js';
 import { createGame } from '../js/atc.js';
@@ -69,9 +69,9 @@ test('Achsen: schöne Werte, Quoten in 0–100, Einzelwert', () => {
   assert.deepEqual(niceTicks(NaN, 1), { min: 0, max: 1, ticks: [0, 1] });
 });
 
-test('fmtMetric: deutsch mit Einheit', () => {
-  assert.equal(fmtMetric(45.25, metricById('cotrain')), '45,3 %');
-  assert.equal(fmtMetric(2.5, metricById('cricket')), '2,50');
+test('fmtMetric: mit Punkt wie überall in der App, mit Einheit', () => {
+  assert.equal(fmtMetric(45.25, metricById('cotrain')), '45.3 %');
+  assert.equal(fmtMetric(2.5, metricById('cricket')), '2.50');
   assert.equal(fmtMetric(121, metricById('c121')), '121');
   assert.equal(fmtMetric(null, metricById('c121')), '–');
   assert.equal(new Set(METRICS.map((m) => m.id)).size, METRICS.length);
@@ -103,7 +103,7 @@ test('Ende zu Ende: Spiele aufzeichnen → Verlauf → Kennzahlen (X01 + Checkou
   assert.ok(h.players[0].dartsPerCheckout >= 1);
   assert.deepEqual(seriesFor(ps.history, a.id, 'cotrain').map((p) => p.value), [50]);
   assert.deepEqual(seriesFor(ps.history, a.id, 'x01avg').map((p) => p.value), [101]);
-  assert.match(ps.summary(a.id).trainingLine, /Checkout-Trainer \(beste Quote %\): 1 Spiele · 1 Siege · Bestwert 50/);
+  assert.match(ps.summary(a.id).trainingLine, /Checkout-Trainer \(beste Quote %\): 1 Spiel · Bestwert 50/, 'allein gespielt: kein Sieg');
   // Sicherung: Felder bleiben erhalten, Unsinn fällt weg
   const back = sanitizeData({ players: { ...saved, history: [...saved.history, { ...h, id: 'x2', ctRange: '<b>', players: [{ ...h.players[0], attempts: 'viele' }] }] } }).data.players;
   const c = back.history.find((x) => x.id === h.id);
@@ -125,4 +125,16 @@ test('Verlauf hält bis zu 1000 Spiele', () => {
   }
   assert.equal(ps.history.length, 1000);
   assert.equal(seriesFor(ps.history, a.id, 'x01avg').length, 1000);
+});
+
+test('Achsenbeschriftung zeigt jeden Wert genau (0,25 nicht als „0,3“, keine doppelten Werte)', () => {
+  assert.equal(tickDecimals([0, 25, 50]), 0);
+  assert.equal(tickDecimals([0, 0.5, 1]), 1);
+  assert.equal(tickDecimals([2, 2.25, 2.5]), 2);
+  for (const values of [[2.02, 2.11], [2.1, 2.9], [0.4, 1.3], [41.2, 41.3], [5], [27, -30, 400]]) {
+    const { ticks } = yDomain(values, metricById('cricket'));
+    const labels = ticks.map((v) => fmtMetric(v, { decimals: tickDecimals(ticks) }));
+    assert.equal(new Set(labels).size, labels.length, labels.join(' '));
+    labels.forEach((l, i) => assert.ok(Math.abs(Number(l.replace(',', '.')) - ticks[i]) < 1e-9, `${l} statt ${ticks[i]}`));
+  }
 });

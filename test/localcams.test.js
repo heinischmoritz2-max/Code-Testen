@@ -47,8 +47,16 @@ class FakeTrack {
 }
 
 class FakeMedia {
-  constructor(devices, { single = false } = {}) { this.devices = devices; this.single = single; this.live = []; this.l = {}; }
-  async enumerateDevices() { return this.devices.map((d) => ({ ...d })); }
+  constructor(devices, { single = false, hidden = false, deny = false } = {}) { this.devices = devices; this.single = single; this.hidden = hidden; this.deny = deny; this.asked = 0; this.live = []; this.l = {}; }
+  // hidden: wie Safari vor der Kameraerlaubnis – eine Kamera ohne Kennung und Namen
+  async enumerateDevices() { return this.hidden && this.devices.length ? [dev('', '')] : this.devices.map((d) => ({ ...d })); }
+  async getUserMedia() {
+    this.asked++;
+    if (this.deny) { const e = new Error('nein'); e.name = 'NotAllowedError'; throw e; }
+    this.hidden = false;
+    const t = this.open(this.devices[0].deviceId);
+    return { getTracks: () => [t], getVideoTracks: () => [t] };
+  }
   addEventListener(t, f) { (this.l[t] ||= []).push(f); }
   open(deviceId) {
     const d = this.devices.find((x) => x.deviceId === deviceId);
@@ -67,16 +75,21 @@ class FakeMedia {
 }
 
 class FakeNode {
-  constructor(slot, media, onEvent) { this.slot = slot; this.media = media; this.onEvent = onEvent; this.running = false; this.track = null; this.H = null; this.refs = 0; }
+  constructor(slot, media, onEvent) { this.slot = slot; this.media = media; this.onEvent = onEvent; this.running = false; this.track = null; this.H = null; this.refs = 0; this.startNo = 0; this.delay = 0; }
+  // wie CameraNode: ein während des Starts gestoppter Start endet mit einem Fehler und gibt die Kamera frei
   async start(deviceId, { allowFallback }) {
     assert.equal(allowFallback, false, 'USB-Kameras dürfen nicht auf die eingebaute Kamera ausweichen');
     this.stop();
-    this.track = this.media.open(deviceId);
-    this.track.addEventListener('ended', () => { if (this.running) this.onEvent({ type: 'ended', camId: this.camId }); });
+    const no = this.startNo;
+    if (this.delay) await wait(this.delay);
+    if (no !== this.startNo) { const e = new Error('abgebrochen'); e.name = 'StartCancelled'; throw e; }
+    const track = this.media.open(deviceId);
+    this.track = track;
+    track.addEventListener('ended', () => { if (this.running && this.track === track) this.onEvent({ type: 'ended', camId: this.camId }); });
     this.stream = { id: deviceId };
     this.running = true;
   }
-  stop() { this.running = false; this.track?.stop(); }
+  stop() { this.startNo++; this.running = false; this.track?.stop(); }
   setCalibration(p) { this.H = p ? 'H' : null; this.calibration = p; }
   setSensitivity(v) { this.sens = v; }
   setResolution(v) { this.res = v; }
@@ -86,12 +99,13 @@ class FakeNode {
 const created = [];
 afterEach(() => { while (created.length) created.pop().destroy(); });
 
-function setup({ devices, single = false, saved = null, mainTrack = null } = {}) {
+function setup({ devices, single = false, saved = null, mainTrack = null, hidden = false, deny = false, permission = null, delay = 0 } = {}) {
   const data = new Map(saved ? [['usbCams', saved]] : []);
   const store = { get: (k, d) => (data.has(k) ? data.get(k) : d), set: (k, v) => data.set(k, v), remove: (k) => data.delete(k) };
-  const media = new FakeMedia(devices, { single });
+  const media = new FakeMedia(devices, { single, hidden, deny });
   const cams = new Map();
   const toasts = [];
+  const taps = [];
   let set;
   const hooks = {
     camId: (s) => `dev-usb-${s.id}`,
@@ -104,15 +118,18 @@ function setup({ devices, single = false, saved = null, mainTrack = null } = {})
     mainTrack: () => mainTrack,
     mainDeviceId: () => mainTrack?.deviceId || null,
     toast: (m) => toasts.push(m),
+    needsTap: () => taps.push(1),
     settings: () => ({ sensitivity: 3, resolution: 'hd' }),
   };
+  const win = { document: { visibilityState: 'visible' } };
+  if (permission) win.navigator = { permissions: { query: async () => ({ state: permission }) } };
   set = new LocalCamSet({
-    store, hooks, mediaDevices: media, win: { document: { visibilityState: 'visible' } },
+    store, hooks, mediaDevices: media, win,
     limitCheckMs: 5, deviceDebounceMs: 5, retryMs: 20,
-    makeNode: (s) => { const n = new FakeNode(s, media, (ev) => { if (ev.type === 'ended') set.onEnded(ev.camId); }); n.camId = hooks.camId(s); return n; },
+    makeNode: (s) => { const n = new FakeNode(s, media, (ev) => { if (ev.type === 'ended') set.onEnded(ev.camId); }); n.camId = hooks.camId(s); n.delay = delay; return n; },
   });
   created.push(set);
-  return { set, media, cams, store, toasts };
+  return { set, media, cams, store, toasts, taps, hooks };
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -259,6 +276,7 @@ test('Ein-Kamera-Grenze mit mehreren Plätzen: keine Endlosschleife, genau eine 
   // Browser ändert sein Verhalten (z. B. anderes Gerät): ab jetzt beendet jede neue Kamera alle anderen
   media.single = true;
   media.plug([dev('d', 'C920')]);
+  await wait(20); // Anstecken ist verarbeitet
   const s4 = set.add();
   assert.equal(await set.start(s4.id), false);
   await wait(60);
@@ -331,4 +349,164 @@ test('Manueller Dartmodus: suspend hält alle an, merkt die Auswahl, nichts star
   set.resume();
   await wait(20);
   assert.deepEqual([s1, s2].map((s) => set.run(s.id).state), ['running', 'running']);
+});
+
+test('Anstecken und Starten im selben Moment (nur eine Kamera möglich): trotzdem läuft am Ende genau eine', async () => {
+  const { set, media } = setup({ devices: [dev('a', 'C920'), dev('b', 'C920'), dev('c', 'C920')] });
+  [set.add(), set.add(), set.add()];
+  await set.startAll();
+  media.single = true;
+  media.plug([dev('d', 'C920')]);
+  await set.start(set.add().id);
+  await wait(80);
+  assert.equal(set.slots.filter((s) => set.run(s.id).state === 'running').length, 1);
+  assert.equal(set.limit, true);
+  assert.equal(media.live.filter((t) => t.readyState === 'live').length, 1);
+});
+
+test('Hub fällt beim Start einer weiteren Kamera ganz aus → keine falsche Ein-Kamera-Grenze, alle kommen zurück', async () => {
+  const { set, media } = setup({ devices: [dev('a', 'C920'), dev('b', 'C920')] });
+  const A = set.add(); await set.start(A.id);
+  const B = set.add();
+  const starting = set.start(B.id);
+  await wait(2);
+  media.unplug(['a', 'b']); // zu wenig Strom am Hub: beide weg, während die Prüfung noch läuft
+  assert.equal(await starting, false);
+  assert.equal(set.limit, false, 'vorher: „nur eine Kamera gleichzeitig“, obwohl nur der Hub weg war');
+  media.plug([dev('a', 'C920'), dev('b', 'C920')]);
+  await wait(60);
+  assert.deepEqual([A, B].map((s) => set.run(s.id).state), ['running', 'running']);
+});
+
+test('Stoppen, Entfernen oder manueller Modus während „Startet …“: die Kamera läuft danach nicht unsichtbar weiter', async () => {
+  for (const how of ['stop', 'remove', 'suspend']) {
+    const { set, media, cams } = setup({ devices: [dev('a', 'C920')], delay: 10 });
+    const s = set.add();
+    const p = set.start(s.id);
+    await wait(2);
+    assert.equal(set.run(s.id).state, 'starting');
+    if (how === 'stop') set.stop(s.id);
+    else if (how === 'remove') await set.remove(s.id);
+    else set.suspend();
+    assert.equal(await p, false, how);
+    await wait(20);
+    assert.equal(cams.size, 0, `${how}: nicht bei der Auswertung angemeldet`);
+    assert.equal(media.live.filter((t) => t.readyState === 'live').length, 0, `${how}: Kamera ist aus`);
+    if (how !== 'remove') assert.equal(set.run(s.id).state, 'off');
+  }
+});
+
+test('Stoppen und gleich wieder starten: der neue Start gilt, der alte stört nicht', async () => {
+  const { set, media, cams } = setup({ devices: [dev('a', 'C920')], delay: 8 });
+  const s = set.add();
+  const first = set.start(s.id);
+  await wait(2);
+  set.stop(s.id);
+  const second = set.start(s.id);
+  assert.equal(await first, false);
+  assert.equal(await second, true);
+  assert.equal(set.run(s.id).state, 'running');
+  assert.equal(cams.size, 1);
+  assert.equal(media.live.filter((t) => t.readyState === 'live').length, 1);
+});
+
+test('„Alle starten“, dann „Alle trennen“ während des Startens: danach läuft keine Kamera', async () => {
+  const { set, media } = setup({ devices: [dev('a', 'C920'), dev('b', 'C922'), dev('c', 'C925')], delay: 6 });
+  [set.add(), set.add(), set.add()];
+  const p = set.startAll();
+  await wait(2);
+  for (const s of set.slots) set.stop(s.id);
+  await p;
+  await wait(30);
+  assert.deepEqual(set.slots.map((s) => set.run(s.id).state), ['off', 'off', 'off']);
+  assert.equal(media.live.filter((t) => t.readyState === 'live').length, 0);
+});
+
+test('Zwei Kameras schnell nacheinander hinzugefügt: jede bekommt eine eigene', async () => {
+  const { set } = setup({ devices: [dev('a', 'C920'), dev('b', 'C922')], delay: 5 });
+  const A = set.add(), B = set.add();
+  await Promise.all([set.start(A.id), set.start(B.id)]);
+  assert.deepEqual([A, B].map((s) => set.slot(s.id).deviceId).sort(), ['a', 'b']);
+});
+
+test('Kamera während der Kalibrierung getrennt oder entfernt: kein Geister-Eintrag in der Auswertung', async () => {
+  const { set, media, cams, store, hooks } = setup({ devices: [dev('a', 'C920'), dev('b', 'C922')] });
+  const A = set.add(), B = set.add();
+  await set.startAll();
+  let finish;
+  hooks.calibrate = () => new Promise((res) => { finish = () => res({ points: [[1, 2], [3, 4], [5, 6], [7, 8]], lens: null }); });
+  let p = set.calibrate(A.id);
+  media.unplug(['a']);
+  finish(); await p;
+  assert.equal(cams.has(`dev-usb-${A.id}`), false, 'getrennte Kamera bleibt abgemeldet');
+  assert.ok(store.get(`calib.usb.${A.id}`).points, 'Kalibrierung ist trotzdem gespeichert');
+  p = set.calibrate(B.id);
+  await set.remove(B.id);
+  finish(); await p;
+  assert.equal(cams.size, 0);
+  assert.equal(store.get(`calib.usb.${B.id}`, null), null, 'entfernte Kamera hinterlässt keine Kalibrierung');
+});
+
+test('Vor der Kameraerlaubnis nennt der Browser keine Namen: ein Tipp auf „Starten“ holt sie ein', async () => {
+  const { set, media } = setup({ devices: [dev('r', 'Rückkamera'), dev('a', 'C920')], hidden: true });
+  const s = set.add();
+  assert.equal(await set.start(s.id), true, 'vorher: „Keine freie Kamera gefunden“, bis die Hauptkamera einmal lief');
+  assert.equal(set.slot(s.id).deviceId, 'a');
+  assert.equal(media.asked, 1);
+  assert.equal(media.live.filter((t) => t.readyState === 'live').length, 1, 'die Kamera zum Fragen ist wieder aus');
+});
+
+test('Keine Namen und kein Tipp (App geöffnet): nur mit erteilter Erlaubnis von selbst, sonst klarer Hinweis', async () => {
+  const saved = { slots: [{ id: 'k1', name: 'Links', deviceId: 'a', label: 'C920', labelIdx: 0, want: true }] };
+  const ok = setup({ devices: [dev('a', 'C920')], saved, hidden: true, permission: 'granted' });
+  ok.set.revive();
+  await wait(20);
+  assert.equal(ok.set.run('k1').state, 'running');
+  const ask = setup({ devices: [dev('a', 'C920')], saved, hidden: true, permission: 'prompt' });
+  ask.set.revive();
+  await wait(20);
+  assert.equal(ask.media.asked, 0, 'ohne Tipp keine Rückfrage des Browsers');
+  assert.equal(ask.set.run('k1').state, 'error');
+  assert.match(ask.set.run('k1').msg, /tippen/);
+  assert.equal(ask.taps.length, 1);
+  assert.equal(ask.set.slot('k1').want, true, 'Auswahl bleibt');
+  await ask.set.startAll(); // der Tipp
+  assert.equal(ask.set.run('k1').state, 'running');
+});
+
+test('Kameraerlaubnis verweigert: klare Meldung statt endlosem Warten', async () => {
+  const { set } = setup({ devices: [dev('a', 'C920')], hidden: true, deny: true });
+  const s = set.add();
+  assert.equal(await set.start(s.id), false);
+  assert.equal(set.run(s.id).state, 'error');
+  assert.match(set.run(s.id).msg, /nicht erlaubt/);
+});
+
+test('Ein-Kamera-Gerät: nach der Rückkehr in die App startet die gewählte Kamera wieder', async () => {
+  const { set, media } = setup({ devices: [dev('a', 'C920'), dev('b', 'C922')], single: true });
+  const A = set.add(); await set.start(A.id);
+  const B = set.add(); await set.start(B.id);
+  assert.equal(set.limit, true);
+  assert.equal(set.run(A.id).state, 'running');
+  clearTimeout(set.retryTimer); set.retryTimer = null;
+  for (const t of media.live) if (t.readyState === 'live') t.end(); // iOS hält die Kamera im Hintergrund an
+  assert.equal(set.run(A.id).state, 'waiting');
+  set.revive();
+  await wait(10);
+  assert.equal(set.run(A.id).state, 'running', 'vorher: blieb für immer aus');
+  assert.equal(set.anyRunning(), true);
+});
+
+test('Manueller Modus auf einem Ein-Kamera-Gerät: die wartende Kamera startet nicht nachträglich', async () => {
+  const { set, media } = setup({ devices: [dev('a', 'C920'), dev('b', 'C922')], single: true });
+  const A = set.add(); await set.start(A.id);
+  const B = set.add(); await set.start(B.id);
+  await set.start(B.id); // wartet in der Reihe, solange A läuft
+  assert.equal(set.run(B.id).queued, true);
+  // So hält app.js beim Wechsel an: Die Hauptkamera stoppt (die wartende Kamera soll übernehmen), dann alle USB-Kameras
+  set.startQueued(A.id);
+  set.suspend();
+  await wait(40);
+  assert.equal(media.live.filter((t) => t.readyState === 'live').length, 0, 'keine Kamera läuft im manuellen Modus');
+  assert.equal(set.slot(A.id).want, true, 'die gewählte Kamera bleibt für den Kameramodus gemerkt');
 });

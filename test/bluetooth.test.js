@@ -6,6 +6,7 @@ import { BluetoothManager, RECONNECT_DELAYS_MS } from '../js/bt/manager.js';
 import { WebBluetoothBackend, classifyError, requestOptions, detectBackend, NativeBridgeBackend } from '../js/bt/backends.js';
 import { PedalController } from '../js/bt/hid.js';
 import { STATUS, ROLES } from '../js/bt/strings.js';
+import { STD } from '../js/bt/standard.js';
 import { FakeTimers, FakeGoPro, FakeBackend, fakeNavigatorBluetooth, flush } from './bt-fakes.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -55,7 +56,7 @@ test('GoPro-Treiber: verbindet, liest Modell/Firmware/Akku, Aufnahme als Zielzus
   assert.ok(r.ok); assert.equal(cam.encoding, 1); assert.equal(drv.state.recording, true);
   cam.push({ encoding: 0, battery: 76 }); await wait(5);
   assert.equal(drv.state.recording, false); assert.equal(drv.state.battery, 76, 'Push 0x93 wird übernommen');
-  await timers.advance(KEEP_ALIVE_MS * 2 + 10); await wait(10);
+  for (let i = 0; i < 2; i++) { await timers.advance(KEEP_ALIVE_MS + 5); await wait(10); } // die Kamera antwortet in echter Zeit
   assert.ok(cam.keepAlives >= 2, `Wachhalten gesendet: ${cam.keepAlives}`);
   drv.close();
 });
@@ -428,4 +429,114 @@ test('Kamera schlafen legen → gewollt getrennt, keine Wiederverbindungsversuch
   assert.equal(backend.connects, n);
   assert.equal(dev(m).statusText, 'Nicht verbunden'); assert.match(dev(m).error, /schläft/);
   m.destroy();
+});
+
+// ------------------------------------------------------------------ Gesamtkontrolle: Abbrechen, Abriss beim Verbinden
+/** Hält den Verbindungsaufbau an, bis release() aufgerufen wird. */
+function holdConnect(backend) {
+  const orig = backend.connect.bind(backend), waiting = [];
+  backend.connect = (h, cb) => new Promise((resolve, reject) => waiting.push(() => orig(h, cb).then(resolve, reject)));
+  return { release: (i = 0) => waiting.splice(i, 1)[0]?.(), get count() { return waiting.length; }, restore: () => { backend.connect = orig; } };
+}
+const intervals = (timers) => timers.q.filter((x) => x.iv).length;
+
+test('„Abbrechen“ während des Verbindens gilt: Der Versuch verbindet später nicht doch noch', async () => {
+  const { m, backend, cam, timers } = await setup();
+  const hold = holdConnect(backend);
+  backend.nextPick = 'gp1';
+  const p = m.search('gopro');
+  await flush();
+  assert.equal(dev(m).conn, 'connecting');
+  m.disconnect('gp1');
+  assert.equal(dev(m).conn, 'disconnected');
+  hold.release(); await p; await wait(20);
+  assert.equal(dev(m).conn, 'disconnected', 'bleibt getrennt');
+  assert.ok(cam.disconnected, 'die späte Verbindung wird wieder beendet');
+  assert.equal(intervals(timers), 0, 'kein Wachhalten');
+  assert.equal(backend.connects, 1, 'kein automatischer neuer Versuch');
+  m.destroy();
+});
+
+test('Abbrechen und sofort neu verbinden: Der alte Versuch stört die neue Verbindung nicht', async () => {
+  const { m, backend, cam, timers } = await setup();
+  const hold = holdConnect(backend);
+  backend.nextPick = 'gp1';
+  const p1 = m.search('gopro'); await flush();
+  m.disconnect('gp1');
+  const p2 = m.connect('gp1'); await flush();
+  assert.equal(hold.count, 2, 'zweiter Versuch läuft wirklich');
+  hold.release(1); assert.ok((await p2).ok);
+  hold.release(0); await p1; await wait(20);
+  assert.equal(dev(m).conn, 'connected');
+  assert.ok(!cam.disconnected, 'gemeinsame Verbindung nicht getrennt');
+  assert.ok((await m.command('gp1', 'shutter', { on: true })).ok, 'Steuerung geht');
+  assert.equal(intervals(timers), 1);
+  m.destroy();
+});
+
+test('Abriss beim Einrichten: nie „Verbunden“ ohne Verbindung, danach automatisch neu', async () => {
+  const { m, backend, cam, timers } = await setup();
+  const link = cam.link.bind(cam); let first = true;
+  cam.link = () => { const l = link(); if (first) { first = false; const notify = l.notify; let n = 0; l.notify = async (...a) => { await notify(...a); if (++n === 3) { cam.silent = true; backend.drop('gp1'); } }; } return l; };
+  backend.nextPick = 'gp1';
+  const p = m.search('gopro');
+  await timers.advance(900); await wait(10); await p;
+  assert.equal(dev(m).conn, 'lost', 'der Abriss wird gezeigt');
+  assert.equal(intervals(timers), 0, 'kein Wachhalten ohne Verbindung');
+  cam.silent = false;
+  await timers.advance(RECONNECT_DELAYS_MS[0] + 5); await wait(30);
+  assert.equal(dev(m).conn, 'connected', 'verbindet von selbst neu');
+  assert.ok((await m.command('gp1', 'shutter', { on: true })).ok, 'und lässt sich steuern');
+  assert.equal(intervals(timers), 1);
+  m.destroy();
+});
+
+test('Wiederverbinden: Trennen während der Suche nach dem Gerät und abgeschaltetes Wiederverbinden gelten sofort', async () => {
+  const { m, backend, timers } = await setup();
+  backend.nextPick = 'gp1'; await m.search('gopro');
+  let found = null;
+  backend.seen = () => new Promise((r) => { found = () => r({ supported: true, inRange: true, rssi: -50 }); });
+  backend.drop('gp1');
+  await timers.advance(RECONNECT_DELAYS_MS[0] + 5);
+  m.disconnect('gp1');
+  const n = backend.connects;
+  found(); await wait(10);
+  assert.equal(backend.connects, n, 'nach „Trennen“ kein Versuch mehr');
+  assert.equal(dev(m).conn, 'disconnected');
+  backend.seen = undefined;
+  await m.connect('gp1');
+  backend.devices.get('gp1').inRange = false;
+  backend.drop('gp1');
+  assert.equal(dev(m).reconnecting, true);
+  m.setConfig('gp1', { autoReconnect: false });
+  assert.equal(dev(m).reconnecting, false);
+  const n2 = backend.connects;
+  await timers.advance(120000); await wait(10);
+  assert.equal(backend.connects, n2, 'abgeschaltet: keine weiteren Versuche');
+  m.destroy();
+});
+
+test('Stumme Kamera: Wachhalten staut sich nicht vor den Befehlen des Nutzers', async () => {
+  const cam = new FakeGoPro(), timers = new FakeTimers();
+  const drv = new GoProDriver(cam.link(), () => {}, { timers, timeoutMs: 20000 });
+  await drv.init();
+  cam.silent = true; cam.writes.length = 0;
+  await timers.advance(KEEP_ALIVE_MS * 5 + 10);
+  const p = drv.command('shutter', { on: true }).catch(() => {});
+  await timers.advance(20000 + KEEP_ALIVE_MS); await wait(5);
+  const kinds = cam.writes.map(([, msg]) => (msg[0] === 1 ? 'Aufnahme' : 'wach'));
+  assert.equal(kinds.indexOf('Aufnahme'), 1, `Reihenfolge: ${kinds.join(', ')}`);
+  drv.close(); await p;
+});
+
+test('Web Bluetooth: Ein einmal nicht gefundener Dienst wird beim nächsten Mal neu gefragt', async () => {
+  const cam = new FakeGoPro();
+  const { bt, device } = fakeNavigatorBluetooth(cam);
+  const connect = device.gatt.connect.bind(device.gatt); let fail = true;
+  device.gatt.connect = async () => { const srv = await connect(); return { getPrimaryService: async (svc) => { const s = await srv.getPrimaryService(svc); return { getCharacteristic: async (u) => { if (fail) throw Object.assign(new Error('GATT operation failed'), { name: 'NetworkError' }); return s.getCharacteristic(u); } }; } }; };
+  const be = new WebBluetoothBackend(bt);
+  const link = await be.connect(await be.request('gopro'), () => {});
+  await assert.rejects(link.read(STD.battery, STD.batteryLevel));
+  fail = false;
+  assert.deepEqual([...(await link.read(STD.battery, STD.batteryLevel))], [85]);
 });

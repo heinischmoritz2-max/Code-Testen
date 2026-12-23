@@ -86,6 +86,7 @@ export class LocalCamSet {
     this.limit = false; // Browser gibt nur eine Kamera frei
     this.ownStops = new WeakSet(); // von der App selbst beendete Kameraspuren (kein Zeichen für die Ein-Kamera-Grenze)
     this.devices = [];
+    this.unlocked = false; // Kameraerlaubnis schon einmal eingeholt (siehe prepare)
     this.root = null;
     this.deviceTimer = null;
     this.retryTimer = null;
@@ -102,7 +103,8 @@ export class LocalCamSet {
 
   persist() { this.store.set('usbCams', { slots: this.slots.map((s) => ({ ...s })) }); }
   calibKey(slot) { return `usb.${slot.id}`; }
-  run(id) { if (!this.rt.has(id)) this.rt.set(id, { node: null, state: 'off', msg: '', tile: null }); return this.rt.get(id); }
+  /** Laufzeitdaten eines Platzes. startNo zählt Starts und Stopps: daran erkennt ein Start, dass er überholt wurde. */
+  run(id) { if (!this.rt.has(id)) this.rt.set(id, { node: null, state: 'off', msg: '', tile: null, startNo: 0 }); return this.rt.get(id); }
   slot(id) { return this.slots.find((s) => s.id === id); }
   slotByCam(camId) { return this.slots.find((s) => this.h.camId(s) === camId); }
 
@@ -112,10 +114,41 @@ export class LocalCamSet {
     return this.devices;
   }
 
-  /** Kennungen, die schon in Benutzung sind (Hauptkamera und laufende Plätze außer exceptId). */
+  /** Ohne Kameraerlaubnis nennt der Browser weder Kennung noch Namen der Kameras – Plätze lassen sich nicht zuordnen. */
+  get namesHidden() { return this.devices.length > 0 && this.devices.every((d) => !d.deviceId || !d.label); }
+
+  /** Darf ohne Rückfrage auf die Kamera zugegriffen werden? (nicht feststellbar → nein) */
+  async allowed() {
+    try { return (await this.win.navigator?.permissions?.query({ name: 'camera' }))?.state === 'granted'; } catch { return false; }
+  }
+
+  /**
+   * Kameraliste holen. Sind die Namen noch verborgen (Safari: nach jedem Öffnen der Seite), einmal kurz eine
+   * beliebige Kamera öffnen – sonst fände eine USB-Kamera nie ihren Platz, solange die Hauptkamera nicht lief.
+   * Von selbst (auto) nur mit bereits erteilter Erlaubnis, sonst braucht es einen Tipp.
+   * @returns {Promise<Error|null>} Hindernis (z. B. Erlaubnis verweigert) oder null
+   */
+  async prepare(auto) {
+    await this.listDevices();
+    if (!this.namesHidden || this.unlocked || this.anyRunning() || this.h.mainTrack?.()) return null;
+    if (auto && !(await this.allowed())) return Object.assign(new Error('Tipp nötig'), { name: 'NotAllowedError' });
+    try {
+      const stream = await this.md.getUserMedia({ video: true, audio: false });
+      this.unlocked = true;
+      try { await this.listDevices(); } finally { stream.getTracks().forEach((t) => t.stop()); }
+      return null;
+    } catch (e) { return e; }
+  }
+
+  /** Kennungen, die schon in Benutzung sind (Hauptkamera, laufende und gerade startende Plätze außer exceptId). */
   reserved(exceptId = null) {
     const out = [this.h.mainDeviceId?.()];
-    for (const s of this.slots) if (s.id !== exceptId && this.run(s.id).state === 'running') out.push(s.deviceId);
+    for (const s of this.slots) {
+      if (s.id === exceptId) continue;
+      const r = this.run(s.id);
+      if (r.state === 'running') out.push(s.deviceId);
+      else if (r.state === 'starting') out.push(r.pending);
+    }
     return out.filter(Boolean);
   }
 
@@ -170,51 +203,63 @@ export class LocalCamSet {
     const d = this.devices.find((x) => x.deviceId === deviceId);
     s.deviceId = deviceId; s.label = d?.label || ''; s.labelIdx = d ? this.devices.filter((x) => x.label === d.label).indexOf(d) : 0;
     this.persist();
+    if (this.run(id).state === 'starting') this.stop(id, { user: false }); // Start der bisherigen Kamera abbrechen
     if (this.run(id).state === 'running' || s.want) await this.start(id);
   }
 
   // ---------------------------------------------------------------- Starten / Stoppen
   /** Mehrere Plätze gemeinsam starten (gemeinsame Zuordnung, damit gleiche Webcams nicht vertauscht werden). */
   async startMany(ids, { auto = false } = {}) {
-    if (this.limit && ids.length) { this.render(); return; }
     if (auto && this.suspended) return; // manueller Dartmodus: nichts startet von selbst
-    await this.listDevices();
-    const slots = ids.map((id) => this.slot(id)).filter(Boolean).filter((s) => this.run(s.id).state !== 'running');
+    const problem = await this.prepare(auto);
+    const slots = ids.map((id) => this.slot(id)).filter((s) => s && !['running', 'starting'].includes(this.run(s.id).state));
+    const marks = new Map(slots.map((s) => [s.id, this.run(s.id).startNo]));
     const assign = matchDevices(slots, this.devices, this.reserved());
     for (const s of slots) {
-      // eslint-disable-next-line no-await-in-loop
-      await this.start(s.id, { auto, deviceId: assign.get(s.id) });
-      if (this.limit) break;
+      if (this.suspended) break; // inzwischen in den manuellen Modus gewechselt
+      // Inzwischen entfernt, gestoppt oder schon einzeln gestartet? Dann gilt diese spätere Entscheidung.
+      if (this.slot(s.id) !== s || this.run(s.id).startNo !== marks.get(s.id)) continue;
+      if (problem) this.fail(s, problem, auto);
+      else await this.start(s.id, { auto, deviceId: assign.get(s.id) });
     }
   }
 
   async start(id, { auto = false, deviceId, force = false } = {}) {
     const s = this.slot(id);
-    if (!s) return false;
+    if (!s || (auto && this.suspended)) return false; // im manuellen Dartmodus startet nichts von selbst
     const r = this.run(id);
     if (r.state === 'starting') return false;
     // Gerät gibt nur eine Kamera gleichzeitig frei: nur blockieren, solange wirklich eine andere läuft.
     // Die Kamera wartet dann und startet, sobald der Platz frei wird (Umschalten A ↔ B).
     if (this.limit && !force && this.othersLive(id)) { r.state = 'limit'; r.msg = LIMIT_MSG; r.queued = true; this.render(); return false; }
     r.queued = false;
+    s.want = true;
+    // Während des Starts gestoppt, entfernt oder in den manuellen Modus gewechselt → dieser Start gilt nicht mehr
+    const no = ++r.startNo;
+    const stale = () => r.startNo !== no || this.slot(id) !== s;
     if (deviceId === undefined) {
-      await this.listDevices();
+      r.state = 'starting'; r.msg = ''; r.pending = null; this.render();
+      const problem = await this.prepare(auto);
+      if (stale()) return false;
+      if (problem) return this.fail(s, problem, auto);
       deviceId = matchDevices([s], this.devices, this.reserved(id)).get(id);
     }
-    s.want = true;
     if (!deviceId) {
+      this.halt(s);
       r.state = 'waiting';
       r.msg = this.devices.length ? 'Keine freie Kamera gefunden – USB-Kamera anschließen oder im Auswahlfeld wählen.' : 'Keine Kamera gefunden.';
       this.persist(); this.render(); this.scheduleRetry();
       return false;
     }
-    r.state = 'starting'; r.msg = ''; this.render();
+    r.state = 'starting'; r.msg = ''; r.pending = deviceId; this.render();
     const before = force ? [] : this.liveTracks(id);
     try {
       if (!r.node) r.node = this.makeNode(s, this.root ? this.makeTile(s).video : null);
       const st = this.h.settings?.(s) || {};
       if (st.resolution) r.node.setResolution?.(st.resolution);
+      this.noteStopped(r.node.track); // Neustart beendet die eigene bisherige Spur
       await r.node.start(deviceId, { allowFallback: false });
+      if (stale()) return false;
       if (st.sensitivity) r.node.setSensitivity?.(st.sensitivity);
       const set = r.node.track?.getSettings?.() || {};
       const d = this.devices.find((x) => x.deviceId === (set.deviceId || deviceId));
@@ -232,6 +277,7 @@ export class LocalCamSet {
       // Hat das eine andere Kamera angehalten? Dann gibt der Browser nur eine Kamera gleichzeitig frei.
       if (before.length) {
         await new Promise((res) => setTimeout(res, this.ms.limit));
+        if (stale()) return false;
         // Nur Spuren zählen, die noch laufen SOLLTEN: hat die App/der Nutzer eine Kamera in der Zwischenzeit
         // selbst gestoppt (schnelles Umschalten, „Alle trennen“), ist das KEIN Zeichen für eine Gerätegrenze.
         const hit = before.filter((t) => (t.readyState === 'ended' || t.muted) && !this.ownStops.has(t));
@@ -240,20 +286,38 @@ export class LocalCamSet {
       if (!calib && !auto) this.h.toast(`${s.name}: bitte kalibrieren`);
       return true;
     } catch (e) {
-      try { r.node?.stop(); } catch { /* egal */ }
-      this.h.unregister(s);
-      const name = e?.name || '';
-      if (name === 'NotFoundError' || name === 'OverconstrainedError') { r.state = 'waiting'; r.msg = 'Kamera nicht angeschlossen.'; this.scheduleRetry(); }
-      else if (name === 'NotAllowedError') {
-        r.state = 'error';
-        r.msg = auto ? 'Zum Fortsetzen „Alle Kameras starten“ tippen (der Browser verlangt einen Tipp).' : 'Kamerazugriff nicht erlaubt.';
-        if (auto) this.h.needsTap?.();
-      }
-      else if (name === 'NotReadableError' || name === 'AbortError') { r.state = 'error'; r.msg = 'Kamera ist belegt oder nicht lesbar (andere App? zu wenig USB-Bandbreite?).'; }
-      else { r.state = 'error'; r.msg = e?.message || String(e); }
-      this.render();
-      return false;
+      return stale() ? false : this.fail(s, e, auto);
     }
+  }
+
+  /** Start fehlgeschlagen: Kamera freigeben, abmelden und verständlich melden. */
+  fail(s, e, auto) {
+    const r = this.run(s.id);
+    this.halt(s);
+    const name = e?.name || '';
+    if (name === 'NotFoundError' || name === 'OverconstrainedError') { r.state = 'waiting'; r.msg = 'Kamera nicht angeschlossen.'; this.scheduleRetry(); }
+    else if (name === 'NotAllowedError') {
+      r.state = 'error';
+      r.msg = auto ? 'Zum Fortsetzen „Alle Kameras starten“ tippen (der Browser verlangt einen Tipp).' : 'Kamerazugriff nicht erlaubt.';
+      if (auto) this.h.needsTap?.();
+    }
+    else if (name === 'NotReadableError' || name === 'AbortError') { r.state = 'error'; r.msg = 'Kamera ist belegt oder nicht lesbar (andere App? zu wenig USB-Bandbreite?).'; }
+    else { r.state = 'error'; r.msg = e?.message || String(e); }
+    this.persist();
+    this.render();
+    return false;
+  }
+
+  /** Kamera dieses Platzes anhalten und bei der Auswertung abmelden. own: die App stoppt sie selbst (siehe noteStopped). */
+  halt(s, own = true) {
+    const r = this.run(s.id);
+    r.startNo++; // ein noch laufender Start gilt nicht mehr
+    r.pending = null;
+    if (r.loop) this.win.cancelAnimationFrame?.(r.loop);
+    r.loop = null;
+    if (own) this.noteStopped(r.node?.track);
+    try { r.node?.stop(); } catch { /* egal */ }
+    this.h.unregister(s);
   }
 
   /** Die neue Kamera hat eine laufende angehalten: neue wieder aus, die angehaltene wieder an. */
@@ -298,14 +362,12 @@ export class LocalCamSet {
 
   stop(id, { user = true } = {}) {
     const s = this.slot(id);
+    if (!s) return;
     const r = this.run(id);
     const wasLive = ['running', 'starting'].includes(r.state);
     r.queued = false;
-    this.noteStopped(r.node?.track);
-    if (r.loop) this.win.cancelAnimationFrame?.(r.loop);
-    r.loop = null;
-    try { r.node?.stop(); } catch { /* egal */ }
-    if (s) { this.h.unregister(s); if (user) s.want = false; }
+    this.halt(s);
+    if (user) s.want = false;
     r.state = 'off'; r.msg = '';
     if (user) this.persist();
     this.render();
@@ -317,10 +379,7 @@ export class LocalCamSet {
     const s = this.slotByCam(camId);
     if (!s) return false;
     const r = this.run(s.id);
-    if (r.loop) this.win.cancelAnimationFrame?.(r.loop);
-    r.loop = null;
-    try { r.node?.stop(); } catch { /* egal */ }
-    this.h.unregister(s);
+    this.halt(s, false);
     r.state = 'waiting'; r.msg = 'Kamera getrennt – startet automatisch wieder, sobald sie angeschlossen ist.';
     this.render();
     this.scheduleRetry();
@@ -360,7 +419,7 @@ export class LocalCamSet {
     this.suspended = true;
     clearTimeout(this.retryTimer); this.retryTimer = null;
     clearTimeout(this.deviceTimer);
-    for (const s of this.slots) if (this.run(s.id).state !== 'off') this.stop(s.id, { user: false });
+    for (const s of this.slots) this.stop(s.id, { user: false }); // auch „aus“: bricht einen gerade geplanten Start ab
   }
 
   /** Zurück in den Kameramodus: gewünschte Kameras wieder starten. */
@@ -394,10 +453,13 @@ export class LocalCamSet {
     const s = this.slot(id), r = this.run(id);
     if (!s || r.state !== 'running') return;
     const res = await this.h.calibrate(r.node);
-    if (!res?.points) return;
+    if (!res?.points || this.slot(id) !== s) return; // abgebrochen oder Kamera inzwischen entfernt
     this.h.saveCalib(this.calibKey(s), { points: res.points, lens: res.lens || null, at: Date.now(), size: r.node.vw ? { w: r.node.vw, h: r.node.vh } : null });
-    r.node.setCalibration(res.points, null, res.lens || null);
-    this.h.register(s, r.node, { calibrated: true, moved: false });
+    // Inzwischen getrennt? Dann nicht wieder anmelden – die Kalibrierung wird beim nächsten Start geladen.
+    if (r.state === 'running') {
+      r.node.setCalibration(res.points, null, res.lens || null);
+      this.h.register(s, r.node, { calibrated: true, moved: false });
+    }
     this.h.toast(`${s.name}: Kalibrierung gespeichert`);
     this.render();
   }

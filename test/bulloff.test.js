@@ -49,3 +49,22 @@ test('Beide im Bull (50) → neu werfen; alle daneben → neu werfen', () => {
   d.record({ point: null }); assert.equal(d.record({ point: { x: 100, y: 0 } }).result.winner, 1);
   d.undo(); assert.equal(d.current, 1);
 });
+
+test('Rückgängig nach der Auswertung: die Runde steht nur einmal in der Rundenliste', () => {
+  const b = new BullOff(P.slice(0, 2));
+  b.record({ point: { x: 10, y: 0 } });
+  b.record({ point: { x: 50, y: 0 } });
+  assert.equal(b.rounds.length, 1);
+  b.undo();
+  assert.equal(b.rounds.length, 0);
+  b.record({ point: { x: 2, y: 0 } });
+  assert.equal(b.rounds.length, 1);
+  assert.equal(b.result.winner, 1);
+  // Rückgängig mitten in der Runde ändert die Liste nicht
+  const c = new BullOff(P.slice(0, 2));
+  c.record({ point: { x: 1, y: 0 } }); c.record({ point: { x: 2, y: 0 } }); // gleiches Feld → neu werfen
+  c.rethrow();
+  c.record({ point: { x: 30, y: 0 } });
+  c.undo();
+  assert.equal(c.rounds.length, 1);
+});

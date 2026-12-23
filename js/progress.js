@@ -27,10 +27,10 @@ export const METRICS = [
 const BY_ID = Object.fromEntries(METRICS.map((m) => [m.id, m]));
 export const metricById = (id) => BY_ID[id] || null;
 
-/** Zahl deutsch formatiert (Komma), mit Einheit. */
+/** Zahl für die Anzeige (überall in der App mit Punkt), mit Einheit. */
 export function fmtMetric(v, metric) {
   if (v == null || !Number.isFinite(v)) return '–';
-  const s = v.toFixed(metric?.decimals ?? 1).replace('.', ',');
+  const s = v.toFixed(metric?.decimals ?? 1);
   return metric?.unit ? `${s} ${metric.unit}` : s;
 }
 
@@ -100,6 +100,12 @@ export function niceTicks(lo, hi, count = 4) {
   return { min, max, ticks };
 }
 
+/** Nachkommastellen, mit denen jeder Achsenwert genau lesbar ist (0.25 nicht als „0.3“). */
+export function tickDecimals(ticks) {
+  for (let d = 0; d < 4; d++) if (ticks.every((v) => Math.abs(v - Number(v.toFixed(d))) < 1e-9)) return d;
+  return 4;
+}
+
 /** Wertebereich: Quoten bleiben in 0–100, Punkte dürfen negativ sein (Bob's 27). */
 export function yDomain(values, metric) {
   let lo = Math.min(...values), hi = Math.max(...values);
@@ -138,11 +144,12 @@ export function renderProgressChart(box, points, metric, modeLabel = () => '') {
     const m = { l: 44, r: 14, t: 12, b: 26 };
     const pw = W - m.l - m.r, ph = H - m.t - m.b;
     const dom = yDomain(values, metric);
+    const tickDec = tickDecimals(dom.ticks);
     const n = points.length;
     const X = (i) => m.l + (n === 1 ? pw / 2 : (i / (n - 1)) * pw);
     const Y = (v) => m.t + ph - ((v - dom.min) / (dom.max - dom.min || 1)) * ph;
     const grid = dom.ticks.map((v) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${C.grid}" stroke-width="1"/>
-      <text x="${m.l - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" fill="${C.muted}" font-size="11">${esc(fmtMetric(v, { ...metric, unit: '', decimals: dom.ticks.some((x) => !Number.isInteger(x)) ? 1 : 0 }))}</text>`).join('');
+      <text x="${m.l - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" fill="${C.muted}" font-size="11">${esc(fmtMetric(v, { ...metric, unit: '', decimals: tickDec }))}</text>`).join('');
     // höchstens 4 Datumsbeschriftungen, erste und letzte immer
     const xl = n === 1 ? [0] : [...new Set([0, Math.round((n - 1) / 3), Math.round((2 * (n - 1)) / 3), n - 1])].filter((i, k, a) => k === 0 || X(i) - X(a[k - 1]) > 64);
     const xlab = xl.map((i) => `<text x="${X(i).toFixed(1)}" y="${H - 8}" text-anchor="${n === 1 ? 'middle' : i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}" fill="${C.muted}" font-size="11">${esc(dShort(points[i].t))}</text>`).join('');

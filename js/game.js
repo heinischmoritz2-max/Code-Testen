@@ -178,6 +178,7 @@ export class X01Game {
     const actionIdx = this.state.turn.actionIndices[index];
     if (actionIdx === undefined) return false;
     const a = this.actions[actionIdx];
+    if (a.type !== 'dart') return false; // Summen-Eingabe: kein einzelner Dart
     const { ok, u, n, m, ...rest } = a;
     const guesses = a.unk ? a.g || [] : [segmentName(n, m)];
     this.actions[actionIdx] = { ...rest, unk: 1, g: [...new Set([...guesses, 'Miss'])].slice(0, 4), why: [...new Set([...(a.why || []), reason])].slice(0, 4) };
@@ -213,6 +214,7 @@ export class X01Game {
       setNo: 1,
       setStarter: Math.min(Math.max(0, cfg.firstPlayer | 0), cfg.players.length - 1),
       legOver: false,
+      legWinner: null, // wer das beendete Leg gewonnen hat (beim Cut-Throat nicht immer der Werfer)
       setOver: false,
       finished: false,
       winner: null,
@@ -224,6 +226,7 @@ export class X01Game {
     for (const a of actions) {
       if (a.type === 'dart' && !this.canThrow()) continue;
       if (a.type === 'total' && (!this.canThrow() || this.state.turn.darts.length)) continue;
+      if (a.type === 'next' && this.state.finished) continue;
       this.actions.push(a);
       this.applyAction(a);
     }
@@ -326,7 +329,7 @@ export class X01Game {
 
     if (!p.opened) {
       if (d.multiplier === 2) p.opened = true;
-      else { d.counted = 0; if (turn.darts.length >= 3) turn.complete = true; return; }
+      else { if (turn.darts.length >= 3) turn.complete = true; return; }
     }
 
     const rest = p.score - d.score;
@@ -432,6 +435,7 @@ export class X01Game {
     p.legs++;
     p.setLegs = (p.setLegs || 0) + 1;
     s.legOver = true;
+    s.legWinner = i;
     if (p.setLegs < cfg.legsToWin) return;
     p.sets = (p.sets || 0) + 1;
     s.setOver = true;
@@ -445,6 +449,7 @@ export class X01Game {
     const cfg = this.config;
     s.legNo++;
     s.legOver = false;
+    s.legWinner = null;
     if (s.setOver) {
       // neuer Satz: Legs je Satz zurück auf 0, der Beginner des Satzes wechselt
       s.setOver = false;
@@ -525,6 +530,7 @@ export class X01Game {
       current: s.current,
       finished: s.finished,
       legOver: s.legOver,
+      legWinner: s.legWinner ?? null,
       setOver: !!s.setOver,
       winner: s.winner,
       players: s.players.map((p, i) => ({
@@ -558,71 +564,75 @@ export function newId() {
 }
 
 // ---------- Checkout-Berechnung ----------
+//
+// Der vorgeschlagene Weg soll der sein, den Spieler üblicherweise werfen. Dafür hat jedes Feld einen
+// Schwierigkeitswert (kleiner = leichter); gesucht wird der Weg mit der kleinsten Summe:
+//  • Stellen: Single am leichtesten, dann Triple (T20 zuerst), 25er-Ring; Doppel und Bull nur im Notfall.
+//  • Letzter Dart: Lieblingsdoppel (D20, D16, dann gerade Doppel) vor ungeraden, Bull nur, wenn es sein muss.
+//  • Jeder zusätzliche Dart kostet etwas – 50 mit zwei Darts ist trotzdem S10 · D20 statt Bull.
 
-const SETUP_ORDER = (() => {
-  const list = [];
-  for (let n = 20; n >= 1; n--) list.push(seg(n, 3));
-  list.push(seg(25, 1), seg(25, 2));
-  for (let n = 20; n >= 1; n--) list.push(seg(n, 1));
-  for (let n = 20; n >= 1; n--) list.push(seg(n, 2));
-  return list;
+const STEP_COST = 1.5;     // jeder weitere Dart
+const BULL_COST = 6;
+const DOUBLE_EXTRA = { 20: 0, 16: 0.05, 18: 0.2, 8: 0.2, 12: 0.25, 10: 0.25, 4: 0.35, 14: 0.35, 2: 0.45, 6: 0.5, 19: 0.5, 17: 0.5, 15: 0.5, 13: 0.55, 11: 0.55, 9: 0.55, 7: 0.6, 5: 0.6, 3: 0.65, 1: 0.7 };
+const tripleCost = (n) => (n === 20 ? 2.9 : n === 19 ? 2.98 : n === 18 ? 3 : n === 17 ? 3.05 : n >= 14 ? 3.1 : n >= 12 ? 3.15 : n >= 10 ? 3.2 : 3.3);
+const singleCost = (n) => (n >= 10 ? 1 : n >= 5 ? 1.03 : 1.1);
+
+/** Felder zum Stellen, bevorzugte zuerst (bei Gleichstand gewinnt das frühere). */
+const SETUPS = (() => {
+  const down = Array.from({ length: 20 }, (_, i) => 20 - i);
+  return [
+    ...down.map((n) => ({ s: seg(n, 3), cost: tripleCost(n) })),
+    { s: seg(25, 1), cost: 3.3 },
+    ...down.map((n) => ({ s: seg(n, 1), cost: singleCost(n) })),
+    ...down.map((n) => ({ s: seg(n, 2), cost: 5 })),
+    { s: seg(25, 2), cost: BULL_COST },
+  ];
 })();
 
-const DOUBLE_PREF = [20, 16, 18, 12, 10, 8, 19, 17, 15, 14, 13, 11, 9, 7, 6, 5, 4, 3, 2, 1];
+/** Schwierigkeit als letzter Dart oder null, wenn das Feld nach der Regel nicht beenden darf. */
+function finishCost(s, outMode) {
+  if (!isFinisher(s, outMode)) return null;
+  if (s.number === 25) return s.multiplier === 2 ? BULL_COST : 3.3;
+  if (s.multiplier === 2) return 3 + DOUBLE_EXTRA[s.number];
+  if (s.multiplier === 3) return tripleCost(s.number) + 0.6; // schmaler als ein Doppel
+  return 1; // Single Out: als letzter Dart sind alle Singles gleich leicht
+}
 
-function finishers(outMode) {
-  const list = DOUBLE_PREF.map((n) => seg(n, 2));
-  list.push(seg(25, 2));
-  if (outMode === 'master') for (let n = 20; n >= 1; n--) list.push(seg(n, 3));
-  if (outMode === 'single') return [...list, ...SETUP_ORDER.filter((s) => s.multiplier !== 2)];
-  return list;
+const wayCache = new Map();
+
+/** Leichtester Weg mit GENAU so vielen Darts: {cost, route} oder null. */
+function exactWay(score, darts, outMode) {
+  const key = `${score}|${darts}|${outMode}`;
+  if (wayCache.has(key)) return wayCache.get(key);
+  let best = null;
+  for (const { s, cost } of SETUPS) {
+    let way = null;
+    if (darts === 1) {
+      const c = s.score === score ? finishCost(s, outMode) : null;
+      if (c !== null) way = { cost: c, route: [s] };
+    } else if (score - s.score >= darts - 1) {
+      const tail = exactWay(score - s.score, darts - 1, outMode);
+      if (tail) way = { cost: cost + STEP_COST + tail.cost, route: [s, ...tail.route] };
+    }
+    if (way && (!best || way.cost < best.cost - 1e-9)) best = way;
+  }
+  wayCache.set(key, best);
+  return best;
 }
 
 const cache = new Map();
 
-/** Liefert einen Checkout-Weg (z. B. ["T20","T20","Bull"]) oder null. */
+/** Liefert einen Checkout-Weg (z. B. ["T20","T20","Bull"]) mit höchstens dartsLeft Darts oder null. */
 export function checkoutRoute(score, dartsLeft = 3, outMode = 'double') {
+  if (!(score >= 1 && score <= 60 * dartsLeft)) return null;
   const key = `${score}|${dartsLeft}|${outMode}`;
   if (cache.has(key)) return cache.get(key);
-  let res = null;
-  const fins = finishers(outMode);
-  for (let darts = 1; darts <= dartsLeft && !res; darts++) {
-    res = search(score, darts, fins, outMode);
+  let best = null;
+  for (let darts = 1; darts <= dartsLeft; darts++) {
+    const way = exactWay(score, darts, outMode);
+    if (way && (!best || way.cost < best.cost - 1e-9)) best = way;
   }
-  const out = res ? res.map((s) => segmentName(s.number, s.multiplier)) : null;
+  const out = best ? best.route.map((s) => segmentName(s.number, s.multiplier)) : null;
   cache.set(key, out);
   return out;
-}
-
-function oneDart(score) {
-  if (score >= 1 && score <= 20) return seg(score, 1);
-  if (score === 25) return seg(25, 1);
-  if (score === 50) return seg(25, 2);
-  if (score % 3 === 0 && score / 3 <= 20) return seg(score / 3, 3);
-  if (score % 2 === 0 && score / 2 <= 20) return seg(score / 2, 2);
-  return null;
-}
-
-function search(score, darts, fins, outMode) {
-  if (darts === 1) {
-    const f = fins.find((s) => s.score === score);
-    return f ? [f] : null;
-  }
-  if (darts === 2) {
-    // letzter Dart zuerst: bevorzugtes Doppel, das sich mit einem Dart stellen lässt
-    for (const f of fins) {
-      const rest = score - f.score;
-      if (rest < 1) continue;
-      const setup = oneDart(rest);
-      if (setup) return [setup, f];
-    }
-    return null;
-  }
-  for (const s of SETUP_ORDER) {
-    const rest = score - s.score;
-    if (rest < 2) continue;
-    const tail = search(rest, darts - 1, fins, outMode);
-    if (tail) return [s, ...tail];
-  }
-  return null;
 }

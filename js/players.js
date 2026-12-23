@@ -7,7 +7,8 @@ const EMPTY_STATS = {
   highestCheckout: 0, checkouts: 0, dartsAtDouble: 0, first9Points: 0, first9Darts: 0, bestAverage: 0,
   x01Matches: 0, atcMatches: 0, atcWins: 0, atcDarts: 0, atcHits: 0, atcBestLeg: null,
   cricketMatches: 0, cricketWins: 0, cricketMarks: 0, cricketDarts: 0,
-  training: {}, // je Trainings-/Partymodus: { matches, wins, best } (best = höchstes Ergebnis)
+  soloMatches: 0, // allein gespielt: zählt als Spiel, aber nicht als Sieg (es gibt keinen Gegner)
+  training: {}, // je Trainings-/Partymodus: { matches, wins, solo, best } (best = höchstes Ergebnis)
 };
 
 /** Namen der Trainings-/Partymodi (gleich wie in training.js – hier ohne Import, damit Profile eigenständig bleiben). */
@@ -22,6 +23,31 @@ export class PlayerStore {
     const d = storage?.load() || {};
     this.players = d.players || [];
     this.history = d.history || [];
+    this.lastRecord = null; // zuletzt gespeichertes Spiel (zum Zurücknehmen nach „Rückgängig“ oder Korrektur)
+    this.players.forEach((p) => this.separateSoloWins(p));
+  }
+
+  /**
+   * Ältere Versionen zählten auch Spiele allein als Sieg (Quote immer 100 %). Einmalig je Profil anhand des
+   * Spielverlaufs berichtigen – erkennbar daran, dass „soloMatches“ noch fehlt.
+   */
+  separateSoloWins(p) {
+    if (!p.stats || Number.isFinite(p.stats.soloMatches)) return;
+    const a = (p.stats = { ...EMPTY_STATS, ...p.stats, training: { ...(p.stats.training || {}) } });
+    const less = (v) => Math.max(0, (v || 0) - 1);
+    for (const h of this.history) {
+      if (h.players?.length !== 1 || h.players[0].profileId !== p.id) continue;
+      a.soloMatches++;
+      const won = h.winner === 0;
+      if (won) a.wins = less(a.wins);
+      if (h.mode === 'cricket' && won) a.cricketWins = less(a.cricketWins);
+      else if (h.mode === 'atc' && won) a.atcWins = less(a.atcWins);
+      else if (a.training[h.mode]) {
+        const t = (a.training[h.mode] = { ...a.training[h.mode] });
+        t.solo = (t.solo || 0) + 1;
+        if (won) t.wins = less(t.wins);
+      }
+    }
   }
 
   persist() { this.storage?.save({ players: this.players, history: this.history }); }
@@ -101,26 +127,31 @@ export class PlayerStore {
       }),
     };
     this.history.unshift(entry);
-    if (this.history.length > MAX_HISTORY) this.history.length = MAX_HISTORY;
+    const undo = (this.lastRecord = { id: entry.id, stats: new Map(), dropped: this.history.splice(MAX_HISTORY) });
+    const solo = s.players.length < 2; // allein gespielt: kein Gegner, also auch kein Sieg
     s.players.forEach((p, i) => {
       const prof = this.get(participants[i]?.profileId);
       if (!prof) return;
+      if (!undo.stats.has(prof.id)) undo.stats.set(prof.id, prof.stats);
       const st = game.playerStats(i);
       const a = (prof.stats = { ...EMPTY_STATS, ...prof.stats });
+      const won = s.winner === i && !solo;
       a.matches++;
-      if (s.winner === i) a.wins++;
+      if (solo) a.soloMatches++;
+      if (won) a.wins++;
       if (TRAINING_NAMES[game.config.mode]) {
         // Trainings-/Partyspiele: nur Spiele, Siege und Bestwert – X01-Schnitte bleiben unberührt
         const t = (a.training = { ...(a.training || {}) });
-        const m = (t[game.config.mode] = { matches: 0, wins: 0, best: null, ...(t[game.config.mode] || {}) });
+        const m = (t[game.config.mode] = { matches: 0, wins: 0, solo: 0, best: null, ...(t[game.config.mode] || {}) });
         m.matches++;
-        if (s.winner === i) m.wins++;
+        if (solo) m.solo++;
+        if (won) m.wins++;
         if (Number.isFinite(st.result)) m.best = m.best == null ? st.result : Math.max(m.best, st.result);
         return;
       }
       if (game.config.mode === 'cricket') {
         a.cricketMatches++;
-        if (s.winner === i) a.cricketWins++;
+        if (won) a.cricketWins++;
         a.cricketMarks += st.marks;
         a.cricketDarts += st.darts;
         return;
@@ -128,7 +159,7 @@ export class PlayerStore {
       if (game.config.mode === 'atc') {
         // Around the Clock: eigene Kennzahlen, X01-Schnitte bleiben unberührt
         a.atcMatches++;
-        if (s.winner === i) a.atcWins++;
+        if (won) a.atcWins++;
         a.atcDarts += st.darts;
         a.atcHits += st.hits;
         if (st.bestLeg != null) a.atcBestLeg = a.atcBestLeg == null ? st.bestLeg : Math.min(a.atcBestLeg, st.bestLeg);
@@ -149,23 +180,41 @@ export class PlayerStore {
     return true;
   }
 
+  /**
+   * Das zuletzt gespeicherte Spiel wieder herausnehmen – der letzte Dart wurde zurückgenommen oder korrigiert.
+   * Statistik und Verlauf stehen danach wie vor dem Spielende; das echte Ende wird dann neu gespeichert.
+   */
+  unrecordMatch(id) {
+    const last = this.lastRecord;
+    if (!last || last.id !== id) return false;
+    this.lastRecord = null;
+    if (this.history.some((h) => h.id === id)) this.history = [...this.history.filter((h) => h.id !== id), ...last.dropped];
+    for (const [pid, stats] of last.stats) {
+      const p = this.get(pid);
+      if (p) p.stats = stats;
+    }
+    this.persist();
+    return true;
+  }
+
   /** Abgeleitete Kennzahlen eines Profils. */
   summary(id) {
     const p = this.get(id);
     if (!p) return null;
     const a = { ...EMPTY_STATS, ...p.stats };
+    const versus = a.matches - a.soloMatches; // Spiele gegen andere – nur dort gibt es Siege
     return {
       ...a,
       name: p.name,
       average: a.darts ? +((a.points / a.darts) * 3).toFixed(2) : 0,
       first9: a.first9Darts ? +((a.first9Points / a.first9Darts) * 3).toFixed(2) : 0,
-      winRate: a.matches ? +((a.wins / a.matches) * 100).toFixed(0) : null,
+      winRate: versus > 0 ? +((a.wins / versus) * 100).toFixed(0) : null,
       checkoutPct: a.dartsAtDouble ? +((a.checkouts / a.dartsAtDouble) * 100).toFixed(1) : null,
       atcHitRate: a.atcDarts ? +((a.atcHits / a.atcDarts) * 100).toFixed(1) : null,
       cricketMpr: a.cricketDarts ? +((a.cricketMarks / a.cricketDarts) * 3).toFixed(2) : null,
       throwCount: (p.throws || []).length,
       trainingLine: Object.entries(a.training || {}).filter(([k]) => TRAINING_NAMES[k])
-        .map(([k, m]) => `${TRAINING_NAMES[k]}: ${m.matches} Spiele · ${m.wins} Siege · Bestwert ${m.best ?? '–'}`).join(' | '),
+        .map(([k, m]) => `${TRAINING_NAMES[k]}: ${m.matches} ${m.matches === 1 ? 'Spiel' : 'Spiele'}${m.matches > (m.solo || 0) ? ` · ${m.wins} ${m.wins === 1 ? 'Sieg' : 'Siege'}` : ''} · Bestwert ${m.best ?? '–'}`).join(' | '),
       recent: this.history.filter((h) => h.players.some((x) => x.profileId === id)).slice(0, 10),
     };
   }

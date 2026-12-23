@@ -21,6 +21,20 @@ export const RESOLUTIONS = {
   hd: { width: { ideal: 1920 }, height: { ideal: 1080 }, name: 'Full HD (spart Akku)' },
 };
 const MASK_RADIUS_MM = 240;    // Auswertebereich um die Scheibe (Flights ragen über den Rand hinaus)
+const PICTURE_TIMEOUT_MS = 10000; // so lange darf eine geöffnete Kamera ohne Bild bleiben
+
+/** Der Start wurde durch Stoppen oder einen neueren Start überholt: kein Fehler, es gibt nur nichts mehr zu tun. */
+export const START_CANCELLED = 'StartCancelled';
+const startCancelled = () => Object.assign(new Error('Kamerastart abgebrochen'), { name: START_CANCELLED });
+
+/** Verständliche Meldung, warum eine Kamera nicht startet (die Texte der Browser sind englisch). */
+export function cameraErrorText(e) {
+  const name = e?.name || '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'Kamerazugriff nicht erlaubt – bitte im Browser erlauben und erneut starten';
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'Keine passende Kamera gefunden';
+  if (name === 'NotReadableError' || name === 'AbortError') return 'Kamera ist belegt oder nicht lesbar (andere App?)';
+  return e?.message || 'Kamera konnte nicht gestartet werden';
+}
 
 export function encodeGray(arr) {
   let s = '';
@@ -68,6 +82,9 @@ export class CameraNode {
     this.lastMotionAt = 0;
     this.pendingCalibRef = null; // gespeichertes Kalibrierbild (base64) oder true = beim nächsten Bild aufnehmen
     this.exposureLocked = false;
+    this.pictureTimeoutMs = PICTURE_TIMEOUT_MS;
+    this.startNo = 0; // zählt Starts und Stopps – daran erkennt ein Start, dass er überholt wurde
+    this.starting = false;
   }
 
   static async listCameras() {
@@ -80,36 +97,57 @@ export class CameraNode {
    * @param {string} [deviceId] gewünschte Kamera
    * @param {{allowFallback?: boolean}} [o] allowFallback=false: fehlt die Kamera, nicht auf die Standardkamera
    *        ausweichen (für USB-Kameras am Hub – sonst würde stattdessen die eingebaute Kamera geöffnet)
+   * Wird während des Starts gestoppt oder erneut gestartet, endet dieser Start mit START_CANCELLED und seine Kamera
+   * wird sofort wieder freigegeben – sonst liefe sie unsichtbar weiter.
    */
   async start(deviceId, { allowFallback = true } = {}) {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error('Kamera nicht verfügbar. Die App muss über HTTPS geöffnet werden (Safari).');
     }
     this.stop();
+    const no = this.startNo;
+    const stale = () => no !== this.startNo; // inzwischen gestoppt oder neu gestartet?
+    this.starting = true;
+    try {
+      return await this.open(deviceId, allowFallback, stale);
+    } finally {
+      if (!stale()) this.starting = false;
+    }
+  }
+
+  async open(deviceId, allowFallback, stale) {
     this.usedFallback = false;
     const { width, height } = RESOLUTIONS[this.resolution];
     const size = { width, height };
     const fallback = { facingMode: { ideal: 'environment' }, ...size };
+    const request = (video) => navigator.mediaDevices.getUserMedia({ video, audio: false });
+    let stream, usedFallback = false;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId }, ...size } : fallback, audio: false });
+      stream = await request(deviceId ? { deviceId: { exact: deviceId }, ...size } : fallback);
     } catch (err) {
+      if (stale()) throw startCancelled();
       // gespeicherte Kamera gibt es nicht mehr (anderes Gerät, neue Kennung) → Standardkamera
       if (!deviceId || !allowFallback || !['OverconstrainedError', 'NotFoundError'].includes(err?.name)) throw err;
-      this.stream = await navigator.mediaDevices.getUserMedia({ video: fallback, audio: false });
-      this.usedFallback = true;
+      try { stream = await request(fallback); } catch (e2) { throw stale() ? startCancelled() : e2; }
+      usedFallback = true;
     }
+    if (stale()) { stream.getTracks().forEach((t) => t.stop()); throw startCancelled(); }
+    this.stream = stream;
+    this.usedFallback = usedFallback;
     const track = this.stream.getVideoTracks()[0];
-    // iOS beendet die Kamera z. B. beim App-Wechsel – dann neu starten (siehe App)
-    track?.addEventListener('ended', () => { if (this.running) this.onEvent({ type: 'ended', camId: this.camId }); });
+    // iOS beendet die Kamera z. B. beim App-Wechsel – dann neu starten (siehe App). Nur die aktuelle Spur zählt.
+    track?.addEventListener('ended', () => { if (this.running && this.track === track) this.onEvent({ type: 'ended', camId: this.camId }); });
     this.track = track || null;
     this.video.srcObject = this.stream;
     this.video.setAttribute('playsinline', '');
     this.video.muted = true;
-    await this.video.play().catch(() => {});
-    await new Promise((res) => {
-      if (this.video.videoWidth) return res();
-      this.video.addEventListener('loadedmetadata', res, { once: true });
-    });
+    try {
+      await this.waitForPicture();
+    } catch (err) {
+      if (!stale()) this.stop(); // Kamera wieder freigeben
+      throw err;
+    }
+    if (stale()) throw startCancelled();
     this.setupAnalysis();
     this.running = true;
     this.loop();
@@ -132,6 +170,32 @@ export class CameraNode {
     return this.stream;
   }
 
+  /**
+   * Warten, bis das Video läuft und die Bildgröße bekannt ist – abbrechbar durch stop() und höchstens 10 s
+   * (liefert eine Kamera kein Bild, käme die Antwort des Browsers sonst nie).
+   */
+  waitForPicture() {
+    const v = this.video;
+    return new Promise((res, rej) => {
+      let onMeta = null;
+      const end = (fn, arg) => {
+        clearTimeout(timer);
+        if (onMeta) v.removeEventListener('loadedmetadata', onMeta);
+        if (this.abortWait === abort) this.abortWait = null;
+        fn(arg);
+      };
+      const abort = () => end(rej, startCancelled());
+      const timer = setTimeout(() => {
+        if (v.videoWidth && v.readyState >= 2) end(res);
+        else end(rej, new Error('Die Kamera liefert kein Bild – bitte erneut starten oder eine andere Kamera wählen'));
+      }, this.pictureTimeoutMs);
+      this.abortWait = abort;
+      const meta = v.videoWidth ? null : new Promise((ok) => { onMeta = ok; v.addEventListener('loadedmetadata', ok); });
+      const playing = new Promise((ok) => { ok(v.play()); }).catch(() => {}); // Autoplay verboten → Metadaten genügen
+      Promise.all([playing, meta]).then(() => end(res));
+    });
+  }
+
   /** Läuft die Kamera wirklich noch? (iOS kann die Spur beim App-Wechsel beenden) */
   get alive() {
     const t = this.stream?.getVideoTracks()[0];
@@ -139,6 +203,9 @@ export class CameraNode {
   }
 
   stop() {
+    this.startNo++; // ein noch laufender Start gilt nicht mehr
+    this.starting = false;
+    this.abortWait?.();
     this.running = false;
     this.lastFrameAt = 0;
     if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
@@ -289,6 +356,7 @@ export class CameraNode {
 
   /** Standbild als Canvas in voller Auflösung (für die Kalibrierung). */
   snapshot() {
+    if (!this.video.videoWidth) return null; // startet gerade (neu)
     const c = document.createElement('canvas');
     c.width = this.video.videoWidth;
     c.height = this.video.videoHeight;

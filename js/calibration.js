@@ -203,7 +203,7 @@ export function calibrate(snapshot, initial, initialLens = null) {
           r.points.forEach((p, i) => { pts[i].x = p.x; pts[i].y = p.y; });
           lens = r.lens;
           refined = true;
-          refineEl.textContent = `✓ Feinabgleich: ${r.used} Kanten, Abweichung ${r.residualPx.toLocaleString('de-DE')} px, Punkte um bis zu ${r.shiftPx.toLocaleString('de-DE')} px korrigiert${lens ? ` · ${lensText(lens)} – Ringe und Drähte werden entzerrt` : ''}`;
+          refineEl.textContent = `✓ Feinabgleich: ${r.used} Kanten, Abweichung ${r.residualPx} px, Punkte um bis zu ${r.shiftPx} px korrigiert${lens ? ` · ${lensText(lens)} – Ringe und Drähte werden entzerrt` : ''}`;
           refineEl.className = 'calib-refine good';
         } else {
           refineEl.textContent = `Feinabgleich nicht möglich: ${r.reason}. Die Punkte von Hand bleiben.`;

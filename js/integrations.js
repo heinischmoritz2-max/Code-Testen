@@ -49,23 +49,25 @@ export class DartsScorer180Adapter extends UnavailableAdapter {
 /**
  * Eigene Schnittstelle mit Bestätigung, Wiederholung, Spiel-Verknüpfung und Abgleich.
  * transport: { send(type, payload) → msg mit eventId, resend(msg), configured(): bool, connected(): bool }
- * getState: () → { matchId, players: [{name, score}] } – aktueller interner Stand (für den Abgleich)
+ * getState: () → { matchId, players: [{name, score}] } – aktueller interner Stand, laufende Aufnahme mitgezählt
+ * getSettled: () → dasselbe ohne die laufende, noch nicht gewertete Aufnahme: das, was ein Empfänger kennen kann
  */
 export class DartKammApiAdapter {
-  constructor({ transport, getState = () => null, timers = globalThis, now = () => Date.now(), ackTimeoutMs = 4000, retryDelaysMs = [3000, 8000, 15000], log = () => {}, onChange = () => {} }) {
+  constructor({ transport, getState = () => null, getSettled = getState, timers = globalThis, now = () => Date.now(), ackTimeoutMs = 4000, retryDelaysMs = [3000, 8000, 15000], log = () => {}, onChange = () => {} }) {
     this.id = 'dartkamm_api';
     this.name = 'DartKamm-Schnittstelle';
-    Object.assign(this, { transport, getState, timers, now, ackTimeoutMs, retryDelaysMs, log, onChange });
+    Object.assign(this, { transport, getState, getSettled, timers, now, ackTimeoutMs, retryDelaysMs, log, onChange });
     this.deliveries = new Map(); // eventId → { msg, attempts, state, reason, timer }
     this.linkedMatch = null;     // vom Empfänger bestätigtes Spiel
     this.receiverSeen = false;   // hat je ein Empfänger bestätigt?
-    this.conflict = null;        // { text, internal, external, at }
+    this.conflict = null;        // { text, matchId, at }
     this.held = [];              // während eines Konflikts zurückgehaltene Aufnahmen
     this.last = null;            // letzte Zustellung (für die Statusanzeige)
   }
 
   /** Aufnahme übertragen. Während eines ungeklärten Konflikts wird nicht weiter gesendet. */
   submitTurn(payload) {
+    this.dropOldConflict();
     if (this.conflict) { this.held.push(payload); this.onChange(); return { accepted: false, held: true, reason: 'Abweichung ungeklärt – Übertragung angehalten' }; }
     const msg = this.transport.send('turn_completed', payload);
     if (!msg?.eventId) return { accepted: false, reason: 'nicht gesendet' };
@@ -76,6 +78,21 @@ export class DartKammApiAdapter {
     this.trim();
     this.onChange();
     return { accepted: false, pending: true, eventId: msg.eventId };
+  }
+
+  /** Eine Abweichung aus einem früheren Spiel ist erledigt – ihre zurückgehaltenen Aufnahmen gehören nicht ins neue. */
+  dropOldConflict() {
+    const id = this.getState()?.matchId;
+    if (!this.conflict || !id || id === this.conflict.matchId) return;
+    this.conflict = null;
+    const n = this.held.splice(0).length;
+    this.log(`Neues Spiel – Abweichung des vorigen verworfen${n ? ` (samt ${n} zurückgehaltenen Aufnahmen)` : ''}`);
+  }
+
+  /** Ziel gewechselt: keine Wiederholungen mehr senden. */
+  dispose() {
+    for (const d of this.deliveries.values()) this.timers.clearTimeout(d.timer);
+    this.deliveries.clear();
   }
 
   armRetry(d) {
@@ -139,39 +156,49 @@ export class DartKammApiAdapter {
    * Abweichung → Konflikt anzeigen, Übertragung anhalten, bis der Spieler entscheidet.
    */
   onExternalState(ext) {
-    const s = this.getState();
+    const s = this.getSettled();
     if (!s || !ext || !Array.isArray(ext.players)) return null;
-    const problems = [];
-    if (ext.matchId && ext.matchId !== s.matchId) problems.push('anderes Spiel');
-    if (ext.players.length !== s.players.length) problems.push(`Spielerzahl ${s.players.length} ≠ ${ext.players.length}`);
-    else {
-      const byName = ext.players.every((p) => typeof p.name === 'string');
-      s.players.forEach((p, i) => {
-        const q = byName ? ext.players.find((x) => x.name.trim().toLowerCase() === p.name.trim().toLowerCase()) : ext.players[i];
-        if (!q) problems.push(`${p.name} fehlt beim Empfänger (andere Spielerreihenfolge oder Namen?)`);
-        else if (Number(q.score) !== Number(p.score)) problems.push(`${p.name}: DartKamm ${p.score}, Empfänger ${q.score}`);
-      });
-    }
-    if (!problems.length) { this.receiverSeen = true; return null; }
-    this.conflict = { text: problems.join(' · '), at: this.now() };
+    this.dropOldConflict();
+    // Eine Aufnahme ist noch unterwegs: Der Empfänger hat sie vielleicht nur noch nicht eingetragen
+    if ([...this.deliveries.values()].some((d) => d.state === 'pending' && d.msg.matchId === s.matchId)) return null;
+    const problems = this.compare(s, ext);
+    // Zählt der Empfänger die laufende Aufnahme schon Dart für Dart mit, ist das auch richtig
+    if (!problems.length || !this.compare(this.getState(), ext).length) { this.receiverSeen = true; return null; }
+    this.conflict = { text: problems.join(' · '), matchId: s.matchId, at: this.now() };
     this.log(`Abweichung erkannt: ${this.conflict.text} – Übertragung angehalten`);
     this.onChange();
     return this.conflict;
   }
 
+  /** Unterschiede zwischen DartKamm (s) und Empfänger (ext) als Liste von Texten, leer = gleich. */
+  compare(s, ext) {
+    const problems = [];
+    if (ext.matchId && ext.matchId !== s.matchId) problems.push('anderes Spiel');
+    if (ext.players.length !== s.players.length) return [...problems, `Spielerzahl ${s.players.length} ≠ ${ext.players.length}`];
+    const byName = ext.players.every((p) => typeof p?.name === 'string');
+    s.players.forEach((p, i) => {
+      const q = byName ? ext.players.find((x) => x.name.trim().toLowerCase() === p.name.trim().toLowerCase()) : ext.players[i];
+      if (!q) problems.push(`${p.name} fehlt beim Empfänger (andere Spielerreihenfolge oder Namen?)`);
+      else if (Number(q.score) !== Number(p.score)) problems.push(`${p.name}: DartKamm ${p.score}, Empfänger ${q.score}`);
+    });
+    return problems;
+  }
+
   /**
    * Konflikt nachvollziehbar auflösen:
-   *  'resend'  – DartKamm-Stand vollständig erneut senden (Ereignis score_resync), dann weiter
+   *  'resend'  – DartKamm-Stand vollständig erneut senden (Ereignis score_resync). Er enthält die zurückgehaltenen
+   *              Aufnahmen schon – sie noch einmal einzeln zu senden, würde sie beim Empfänger doppelt zählen
    *  'accept'  – Spieler hat geprüft und bestätigt, dass DartKamm stimmt; zurückgehaltene Aufnahmen senden
    */
   resolve(how) {
+    this.dropOldConflict();
     if (!this.conflict) return false;
     const c = this.conflict;
     this.conflict = null;
-    if (how === 'resend') this.transport.send('score_resync', { reason: c.text, state: this.getState() });
-    this.log(`Abweichung aufgelöst (${how === 'resend' ? 'DartKamm-Stand erneut gesendet' : 'vom Spieler geprüft'}): ${c.text}`);
     const held = this.held.splice(0);
-    for (const p of held) this.submitTurn(p);
+    if (how === 'resend') this.transport.send('score_resync', { reason: c.text, state: this.getSettled() });
+    this.log(`Abweichung aufgelöst (${how === 'resend' ? 'DartKamm-Stand erneut gesendet' : 'vom Spieler geprüft'}): ${c.text}`);
+    if (how !== 'resend') for (const p of held) this.submitTurn(p);
     this.onChange();
     return true;
   }
@@ -182,6 +209,7 @@ export class DartKammApiAdapter {
   }
 
   status() {
+    this.dropOldConflict();
     if (!this.transport.configured()) return st('off', 'Keine Schnittstelle eingerichtet', 'WebSocket-Adresse unter „Schnittstelle“ eintragen (z. B. die DartKamm-Bridge).');
     if (this.conflict) return st('error', 'Abweichung beim Spielstand – bitte prüfen', this.conflict.text);
     if (!this.transport.connected()) return st('error', 'Schnittstelle nicht verbunden', 'Neuer Versuch läuft automatisch.');

@@ -30,6 +30,7 @@ export class CommitManager {
     this.now = now;
     this.timers = timers;
     this.committed = new Map();   // Aufnahme-Schlüssel → zuletzt gewertete Signatur
+    this.sentExtras = new Map();  // Aufnahme-Schlüssel → schon gemeldete Zusatz-Ereignisse (Leg, Satz, Spiel, Bust)
     this.countdown = null;        // {key, signature, deadline, totalMs, paused, timer}
     this.advance = false;         // nach der Wertung zur nächsten Aufnahme wechseln
     this.advanceKey = null;       // … aber nur für diese Aufnahme
@@ -160,6 +161,17 @@ export class CommitManager {
     return true;
   }
 
+  /**
+   * Läuft (oder ruht) gerade eine Wartezeit, jetzt werten – vor einem neuen Spiel oder einem Moduswechsel.
+   * Sonst ginge die letzte Aufnahme samt Spielende verloren. @returns {boolean} ob gewertet wurde
+   */
+  flush() {
+    if (!this.countdown || !this.latestView) return false;
+    this.advance = false;
+    this.commit(this.latestView);
+    return true;
+  }
+
   /** Aufnahme wurde verlassen (z. B. Gegner-Aufnahme im Online-Spiel): ohne Wartezeit werten. */
   turnLeft(view) {
     if (this.countdown?.key === view.key) this.stopCountdown(view.key);
@@ -173,7 +185,14 @@ export class CommitManager {
     const corrected = this.committed.has(view.key);
     this.committed.set(view.key, view.signature);
     this.emit('turn_completed', { ...view.payload, corrected });
-    for (const [type, payload] of view.extra || []) if (!corrected) this.emit(type, payload);
+    // Zusatz-Ereignisse je Aufnahme nur einmal – aber auch dann, wenn erst die Korrektur das Leg beendet
+    const sent = this.sentExtras.get(view.key) || new Set();
+    this.sentExtras.set(view.key, sent);
+    for (const [type, payload] of view.extra || []) {
+      if (sent.has(type)) continue;
+      sent.add(type);
+      this.emit(type, payload);
+    }
     if (this.advance && !silentAdvance) { this.advance = false; this.onAdvance(); }
   }
 

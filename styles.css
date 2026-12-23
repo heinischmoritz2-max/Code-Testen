@@ -64,7 +64,7 @@ a { color: var(--accent); }
 .topbar .title { font-weight: 700; flex: 1; }
 .chips { display: flex; gap: 6px; }
 .chip { font-size: 13px; padding: 4px 10px; border-radius: 999px; background: var(--panel-2); color: var(--muted); }
-.chip.ok { background: var(--active); color: var(--accent); }
+.chip.ok { background: var(--active); color: #26de81; }
 .icon-btn { background: none; border: 0; color: var(--text); font-size: 26px; width: 40px; height: 40px; cursor: pointer; }
 
 /* ---------- Buttons & Felder ---------- */
@@ -83,7 +83,8 @@ input, select, textarea {
   border-radius: 10px; padding: 10px 12px; min-height: 44px; width: 100%;
 }
 input[type="range"] { padding: 0; min-height: 30px; accent-color: var(--accent); }
-input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color: var(--accent); }
+input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; flex: none; accent-color: var(--accent); }
+select { text-overflow: ellipsis; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--muted); margin: 10px 0; }
 .check { display: flex; gap: 10px; align-items: center; margin: 12px 0; font-size: 15px; }
 .row { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
@@ -101,17 +102,23 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .mode-row .muted { flex: 1; }
 
 .players { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 14px 0; }
-.player { background: var(--panel-2); border: 2px solid transparent; border-radius: var(--radius); padding: 12px 14px; transition: border-color .2s; }
+.player { background: var(--panel-2); border: 2px solid transparent; border-radius: var(--radius); padding: 12px 14px; transition: border-color .2s; container-type: inline-size; }
 .player.active { border-color: var(--accent); background: var(--active); }
 .player.winner { border-color: var(--warn); }
 .p-name { font-weight: 600; color: var(--muted); }
 .player.active .p-name { color: var(--text); }
-.p-score { font-size: clamp(48px, 9vw, 92px); font-weight: 800; line-height: 1; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
+.p-score { --p-max: clamp(48px, 9vw, 92px); font-size: var(--p-max); font-weight: 800; line-height: 1; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
 /* Restpunkte mit den letzten zwei Runden daneben (blass, neueste oben) */
-.p-score-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.p-score-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-width: 0; }
 .p-score-row .p-score { flex: 0 0 auto; }
-.p-last { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: clamp(15px, 2.6vw, 26px); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--muted); opacity: .55; white-space: nowrap; pointer-events: none; }
+.p-last { display: flex; flex-direction: column; flex: none; gap: 2px; font-size: clamp(15px, 2.6vw, 26px); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--muted); opacity: .55; white-space: nowrap; pointer-events: none; }
 .p-last span:nth-child(2) { opacity: .6; font-size: .85em; }
+/* Die Zahl nie breiter als ihre Karte: Bei 3–4 Spielern auf dem iPad oder 1001 lägen die letzten Runden sonst auf der Karte daneben.
+   73 % der Breite für die Zahl (--len Zeichen zu 0,65 em), der Rest für die Runden. Ohne cqi (iOS 15) rutschen die Runden darunter. */
+@supports (width: 1cqi) {
+  .p-score { font-size: min(var(--p-max), (73cqi - 10px) / (var(--len, 3) * .65)); }
+  .p-last { font-size: clamp(13px, min(2.6vw, 11cqi), 26px); }
+}
 .p-stats { display: flex; gap: 12px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
 
 .turn { display: flex; gap: 10px; align-items: stretch; }
@@ -128,6 +135,7 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .checkout { min-height: 26px; margin-top: 10px; color: var(--warn); font-weight: 700; font-size: 18px; }
 .message { min-height: 24px; color: var(--text); }
 .actions { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 8px; margin-top: 10px; }
+#btn-keypad[hidden] + #btn-next { grid-column: span 2; } /* Spiele ohne Summen-Eingabe: „Weiter“ bleibt rechts am Rand */
 
 .board-wrap { max-width: 420px; margin: 0 auto; }
 .board-svg { width: 100%; height: auto; display: block; cursor: crosshair; }
@@ -155,8 +163,8 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .video-hint { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: var(--muted); background: rgba(0,0,0,.6); padding: 6px 12px; border-radius: 8px; font-size: 14px; }
 .video-box.remote .video-hint { top: auto; bottom: 8px; transform: translateX(-50%); }
 
-.pairing { display: flex; gap: 14px; align-items: center; margin-top: 14px; padding: 12px; background: var(--panel-2); border-radius: 12px; }
-.pairing > div:first-child { flex: 1; }
+.pairing { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-top: 14px; padding: 12px; background: var(--panel-2); border-radius: 12px; }
+.pairing > div:first-child { flex: 1 1 150px; }
 .code { font: 800 30px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 4px; color: var(--accent); }
 .qr { width: 120px; flex: none; background: #fff; border-radius: 8px; }
 .qr svg { display: block; width: 100%; height: auto; }
@@ -193,7 +201,7 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .mult button.active { background: var(--accent-2); border-color: var(--accent-2); }
 .keys { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .keys button.wide { grid-column: span 5; }
-@media (min-width: 500px) { .keys button.wide { grid-column: span 1; } .keys { grid-template-columns: repeat(6, 1fr); } }
+@media (min-width: 500px) { .keys { grid-template-columns: repeat(15, 1fr); } .keys button { grid-column: span 3; } }
 
 /* ---------- Tastenfeld im Spielbildschirm ---------- */
 .dart-pad-wrap { margin: 10px 0; }
@@ -236,11 +244,12 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .calib-actions { display: flex; gap: 8px; justify-content: center; }
 
 .toast {
-  position: fixed; left: 50%; bottom: calc(24px + var(--safe-bottom)); transform: translate(-50%, 30px);
-  background: #fff; color: #111; padding: 10px 18px; border-radius: 999px; font-weight: 600;
-  opacity: 0; transition: all .25s; pointer-events: none; z-index: 100; max-width: 90vw; text-align: center;
+  position: fixed; left: 0; right: 0; bottom: calc(24px + var(--safe-bottom)); margin: 0 auto; transform: translateY(30px);
+  width: fit-content; max-width: min(92vw, 560px);
+  background: #fff; color: #111; padding: 10px 18px; border-radius: 22px; font-weight: 600; font-size: 16px; line-height: 1.35;
+  opacity: 0; transition: all .25s; pointer-events: none; z-index: 100; text-align: center;
 }
-.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.show { opacity: 1; transform: none; }
 
 /* ---------- Unsicherheit, Messung ---------- */
 .dart-box { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; line-height: 1.1; }
@@ -259,7 +268,10 @@ table.measure { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.measure th, table.measure td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 table.measure td:first-child, table.measure th:first-child { text-align: left; white-space: normal; }
 h3.small-h { font-size: 14px; margin: 14px 0 4px; }
+#pl-table td:last-child { white-space: normal; }
+#pl-table .btn { margin: 2px 0; }
 table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(--accent, #2f6fdf) 10%, transparent); }
+@media (max-width: 440px) { .tabs { display: grid; grid-template-columns: 1fr 1fr; } }
 @media (max-width: 480px) {
   .tab { padding: 10px 4px; font-size: 14px; }
   .actions .btn { padding: 10px 6px; }
@@ -322,7 +334,7 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
 .numpad button.ok { background: var(--accent-2); border-color: var(--accent-2); }
 .p-name .bot { font-size: 12px; color: var(--muted); }
 .b-hit.bull circle { fill: #ff8c00; }
-.score-panel.bulloff-mode .turn, .score-panel.bulloff-mode .actions, .score-panel.bulloff-mode #checkout,
+.score-panel.bulloff-mode .turn, .score-panel.bulloff-mode .actions, .score-panel.bulloff-mode #dart-pad-wrap, .score-panel.bulloff-mode #checkout,
 .score-panel.bulloff-mode #uncertain-bar, .score-panel.bulloff-mode #commit-bar, .score-panel.bulloff-mode #players { display: none !important; }
 #checkout-darts { margin-top: 10px; align-items: center; }
 
@@ -340,6 +352,7 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
 @media (max-width: 480px) { .avg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .calc-result { font-size: 20px; font-weight: 700; padding: 10px 12px; background: var(--bg); border-radius: 10px; color: var(--accent); }
 .score-panel.bulloff-mode #avg-box { display: none !important; }
+.score-panel.bulloff-mode ~ .side-panel > .board-hint { display: none; }
 
 /* ---------- Around the Clock: Ziel auf der Scheibe ---------- */
 .b-target { fill: rgba(241, 196, 15, 0.28); stroke: var(--warn); stroke-width: 2.5; pointer-events: none; animation: target-pulse 1.6s ease-in-out infinite; }
@@ -435,7 +448,7 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
 .status-panel > div { display: grid; grid-template-columns: 10px 1fr; column-gap: 6px; align-items: start; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; min-width: 0; }
 .status-panel i { grid-row: span 2; width: 10px; height: 10px; border-radius: 50%; margin-top: 3px; background: #666; }
 .status-panel small { color: var(--muted); }
-.status-panel span { overflow-wrap: anywhere; }
+.status-panel span { overflow-wrap: anywhere; -webkit-hyphens: auto; hyphens: auto; }
 .status-panel .st-ok i { background: #26de81; }
 .status-panel .st-warn i { background: #feca57; }
 .status-panel .st-error i { background: #ff6b6b; }
@@ -472,7 +485,6 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
 .w-player.winner { border-color: #feca57; }
 .w-turn, .w-last, .w-co { margin-top: 6px; font-size: 15px; }
 .w-dart { display: inline-block; min-width: 44px; text-align: center; padding: 3px 8px; margin: 0 3px; border: 1px solid var(--line); border-radius: 6px; font-weight: 700; }
-.chip.ok { border-color: #26de81; color: #26de81; }
 .q-gut { color: #26de81; } .q-schwach { color: #feca57; } .q-schlecht { color: #ff6b6b; }
 
 /* Bluetooth-Geräte in der Kameraverwaltung (Steuerung/Zubehör – kein Video) */
@@ -628,7 +640,7 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
   .manual-mode .panel { padding: 10px; }
   .manual-mode .players { margin: 8px 0; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
   .manual-mode .player { padding: 8px 10px; }
-  .manual-mode .p-score { font-size: clamp(40px, 12vw, 56px); }
+  .manual-mode .p-score { --p-max: clamp(40px, 12vw, 56px); }
   .manual-mode .p-stats { gap: 8px; font-size: 12px; }
   .manual-mode .dart-box { min-height: 52px; font-size: 22px; }
   .manual-mode .turn-total span { font-size: 26px; }
@@ -639,7 +651,7 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
 @media (max-width: 600px) and (max-height: 720px) {
   .manual-mode .mode-row { gap: 6px; }
   .manual-mode .p-stats span:not(:first-child) { display: none; }
-  .manual-mode .p-score { font-size: 40px; }
+  .manual-mode .p-score { --p-max: 40px; }
   .manual-mode .players { margin: 6px 0; }
   .manual-mode .actions { grid-template-columns: max-content max-content 1fr; gap: 6px; }
   .manual-mode .actions .btn { white-space: nowrap; font-size: 15px; padding: 6px 10px; }
@@ -674,11 +686,26 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
   .manual-mode .panel { padding: 8px; }
   .manual-mode .visit-sum { padding: 4px 8px; }
   .manual-mode .actions .btn { white-space: nowrap; font-size: 16px; padding: 6px; }
-  .manual-mode .p-score { font-size: 44px; }
+  .manual-mode .p-score { --p-max: 44px; }
   .manual-mode .players { margin: 8px 0; }
 }
 
 /* Caller an/aus oben im Spielbildschirm */
 #btn-caller { width: 44px; height: 44px; font-size: 22px; }
 #btn-caller.muted-off { opacity: .75; }
-@media (max-width: 400px) { #view-master .topbar { gap: 4px; padding-left: 6px; padding-right: 6px; } #view-master .topbar .title { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+
+/* Kopfzeile im Spiel: Die Knöpfe müssen immer erreichbar sein (sonst läge das Zahnrad auf dem iPhone neben dem Bild).
+   Passt „DartKamm“ nicht mehr ganz hin, verschwindet es ganz statt „Da…“: Der leere Anfang hält die sichtbare Zeile,
+   der Name rutscht bei Platzmangel in die verdeckte zweite. */
+#view-master .title { display: flex; flex-wrap: wrap; min-width: 0; height: 1.4em; line-height: 1.4em; overflow: hidden; }
+#view-master .title::before { content: ''; width: 1px; height: 100%; }
+#view-master .topbar .icon-btn, #view-master .topbar .chip { flex: none; white-space: nowrap; }
+@media (max-width: 600px) {
+  #view-master .topbar { gap: 4px; padding-left: 6px; padding-right: 6px; }
+  #view-master .chips { gap: 3px; }
+  #view-master .chips .chip { padding: 4px 6px; }
+  #view-master .chip-btn { padding: 0 8px; }
+}
+/* Schmal: 🌐 und 🔌 stehen auch in der Statusleiste darunter („Gegner“, „Dart-App / Ziel“), ganz schmal auch die Kamerazahl */
+@media (max-width: 430px) { #chip-online, #chip-api { display: none; } }
+@media (max-width: 350px) { #view-master .chips { display: none; } }

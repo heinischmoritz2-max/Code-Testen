@@ -62,7 +62,7 @@ test('121: „zurück auf Start“, Wechsel der Spieler je Aufnahme, Höchstgren
   assert.equal(g.state.current, 1);
   visit(g, 'S1');                 // B Aufnahme 1
   assert.equal(g.state.current, 0, 'abwechselnd je Aufnahme');
-  const g2 = new Checkout121Game({ players: ['A'], coRounds: 2, coFail: 'reset', coStart: 121 });
+  const g2 = new Checkout121Game({ players: ['A'], coRounds: 3, coFail: 'reset', coStart: 121 });
   visit(g2, 'T20', 'T11', 'D14'); // 121 ✓ → 122
   visit(g2); visit(g2); visit(g2); // 9 Darts daneben
   assert.equal(g2.state.players[0].target, 121, 'zurück auf Start');
@@ -71,7 +71,7 @@ test('121: „zurück auf Start“, Wechsel der Spieler je Aufnahme, Höchstgren
 
 test('121: Checkout-Hinweis, keine Summen-Eingabe, Rückgängig per Replay', () => {
   const g = new Checkout121Game({ players: ['A'] });
-  assert.deepEqual(g.summary().checkout, ['T20', 'T7', 'D20']);
+  assert.deepEqual(g.summary().checkout, ['T20', 'T15', 'D8']);
   assert.equal(g.total(60), false);
   d(g, 'T20');
   assert.equal(g.state.players[0].score, 61);
@@ -321,4 +321,67 @@ test('Checkout-Trainer: mehrere Aufnahmen je Finish, Summen-Eingabe aus, Lobby-S
   assert.equal(trainingLobbyKey({ mode: 'cotrain' }), 'ct-all-20-1');
   assert.match(describeTraining({ mode: 'cotrain', ctRange: 'mid', ctRounds: 30 }), /Checkout-Trainer \(41–100, 30 Finishes\)/);
   assert.ok(isTrainingMode('cotrain'));
+});
+
+test('121/Checkout-Trainer: nach dem letzten Versuch bleiben Ziel und Rest stehen, keine Darts mehr übrig', () => {
+  const g = new Checkout121Game({ players: ['A', 'B'], coRounds: 1, coVisits: 1, coStart: 40 });
+  visit(g, 'D20');                                   // A schafft die 40 im einzigen Versuch
+  const [a] = g.summary().players;
+  assert.equal(a.target, 40, 'kein Ziel 41, das nie gespielt wird');
+  assert.equal(a.score, 0);
+  assert.equal(g.dartsLeft(0), 0);
+  assert.ok(g.chips(0).includes('Darts übrig 0'));
+  assert.equal(g.avgBox(0).bigLabel, 'letztes Ziel');
+  visit(g, 'S10', 'Miss', 'Miss');                   // B verfehlt
+  assert.ok(g.state.finished);
+  const sum = g.summary();
+  assert.equal(sum.players[1].score, 30, 'Rest des letzten Versuchs');
+  assert.equal(sum.turn.score, 10, 'Punkte der letzten Aufnahme');
+  // Checkout mit dem letzten Dart des Spiels: Punkte der Aufnahme richtig
+  const f = new Checkout121Game({ players: ['A'], coRounds: 1, coVisits: 3, coStart: 40 });
+  visit(f, 'D20');
+  assert.ok(f.state.finished);
+  assert.equal(f.summary().turn.score, 40);
+  assert.equal(f.dartsLeft(0), 0);
+  // dazwischen wird weiter ein neues Ziel gesetzt
+  const h = new Checkout121Game({ players: ['A'], coRounds: 2, coVisits: 1, coStart: 40 });
+  visit(h, 'D20');
+  assert.equal(h.summary().players[0].target, 41);
+  assert.equal(h.dartsLeft(0), 3);
+});
+
+test('121/Checkout-Trainer: geschafftes Finish wird nicht als gewonnenes Leg angesagt', () => {
+  const g = new Checkout121Game({ players: ['A'], coStart: 40 });
+  assert.equal(g.speech(g.summary(), 'de'), null, 'sonst übliche Ansage');
+  d(g, 'D20');
+  assert.equal(g.speech(g.summary(), 'de'), 'Geschafft');
+  assert.equal(g.speech(g.summary(), 'en'), 'Checkout');
+});
+
+test('Rundenspiele: nach dem Ende die gespielte Runde, kein nächstes Ziel mehr', () => {
+  const g = new ShanghaiGame({ players: ['A', 'B'] });
+  assert.deepEqual(g.chips(0).slice(0, 2), ['Runde 1/7', 'Ziel 1']);
+  for (const x of ['S1', 'D1', 'T1']) d(g, x);       // Shanghai: gewinnt sofort in Runde 1
+  assert.ok(g.state.finished);
+  assert.deepEqual(g.chips(0), ['Runde 1/7', 'Ziel –', 'Treffer 100.0 %', 'Darts 3'], 'nicht „Runde 2/7 · Ziel 2“');
+  assert.deepEqual(g.chips(1).slice(0, 2), ['Runde 1/7', 'Ziel –']);
+  const h = new ShanghaiGame({ players: ['A'] });
+  for (let r = 1; r <= 7; r++) visit(h, `S${r}`, 'Miss', 'Miss');
+  assert.ok(h.state.finished);
+  assert.deepEqual(h.chips(0).slice(0, 2), ['Runde 7/7', 'Ziel ✓']);
+  const b = new Bobs27Game({ players: ['A', 'B'] }); // 27 − 2 − 4 − 6 − 8 − 10 → in Runde 5 ausgeschieden
+  for (let r = 1; r <= 5; r++) { visit(b, 'Miss', 'Miss', 'Miss'); visit(b, `D${r}`, 'Miss', 'Miss'); }
+  assert.ok(b.state.players[0].out && !b.state.finished);
+  assert.equal(b.chips(0)[1], 'Ziel –');
+  assert.equal(b.roundInfo(0), 'Runde 5/21');
+  assert.deepEqual(b.chips(1).slice(0, 2), ['Runde 6/21', 'Ziel D6']);
+});
+
+test('Highscore: Ø pro Aufnahme zählt nur fertige Aufnahmen', () => {
+  const g = new HighscoreGame({ players: ['A'], hsRounds: 5 });
+  visit(g, 'T20', 'T20', 'T20');
+  d(g, 'T20');                                       // zweite Aufnahme läuft
+  assert.equal(g.playerStats(0).perTurn, 180, 'nicht 240');
+  assert.ok(g.chips(0).includes('Ø 180.0 / Aufnahme'), g.chips(0).join(' | '));
+  assert.equal(g.playerStats(0).score, 240, 'Punkte laufend');
 });

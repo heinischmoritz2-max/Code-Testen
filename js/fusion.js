@@ -59,7 +59,7 @@ export function intersectAxes(lines) {
 export function fuseDetections(dets) {
   const valid = dets.filter((d) => d && d.tip && Number.isFinite(d.tip.x) && Number.isFinite(d.tip.y));
   if (!valid.length) return null;
-  const err = (d) => d.errMm ?? DEFAULT_ERR_MM;
+  const err = (d) => (d.errMm > 0 ? d.errMm : DEFAULT_ERR_MM); // fehlt oder ungültig (0, NaN) → Standardwert
   const majority = (k) => k * 2 > valid.length;
   let res, used = valid;
   if (valid.length === 1) {
@@ -175,8 +175,9 @@ export const wireMargin = (errMm, rule = wire) => errMm * rule.factor + rule.mm;
 export function assess(res, dets = [], all = dets) {
   const reasons = [];
   const margin = wireDistance(res.point.x, res.point.y);
-  if (margin < wireMargin(res.errMm)) reasons.push('nahe am Draht');
-  if (res.confidence < MIN_CONFIDENCE) reasons.push('Dartform unklar');
+  // „nicht sicher größer“ statt „kleiner“: Eine ungültige Zahl (NaN) darf nie als sicher durchgehen
+  if (!(margin >= wireMargin(res.errMm))) reasons.push('nahe am Draht');
+  if (!(res.confidence >= MIN_CONFIDENCE)) reasons.push('Dartform unklar');
   if (res.method === 'best') reasons.push('Kameras uneinig');
   // Zwei Kameras müssen dasselbe Feld sehen. Ab drei einigen Kameras entscheidet der Draht-Abstand des
   // Mittelwerts mit seiner (statistisch kleineren) Unsicherheit – sonst würde jede weitere Kamera

@@ -215,6 +215,13 @@ const SPY = () => {
     ok(`${name}: alle Tasten ≥ 44 × 44 px (${m.keys} geprüft)`, m.small.length === 0, m.small.slice(0, 4).join(', '));
     ok(`${name}: „Weiter“ ohne Scrollen sichtbar`, m.nextBottom <= m.ih, `${m.nextBottom} ≤ ${m.ih}`);
     await q.screenshot({ path: path.join(OUT, `mm-${name}.png`) });
+    // Spiel ohne Summen-Eingabe: „Σ Summe“ fehlt, „Weiter“ reicht trotzdem bis zum rechten Rand
+    const gap = await q.evaluate(() => {
+      window.dartcam.master.startMatch({ mode: 'atc' }, [{ name: 'Anna' }], 'order');
+      const right = (s) => document.querySelector(s).getBoundingClientRect().right;
+      return { sum: !document.querySelector('#btn-keypad').hidden, px: Math.round(right('#actions') - right('#btn-next')), wide: document.documentElement.scrollWidth > innerWidth };
+    });
+    ok(`${name}: ohne Summen-Eingabe keine Lücke neben „Weiter“`, !gap.sum && Math.abs(gap.px) <= 1 && !gap.wide, JSON.stringify(gap));
     await q.context().close();
   }
 

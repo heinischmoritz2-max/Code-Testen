@@ -10,7 +10,9 @@
 export function installScrollAnchor({ selector, win = window, doc = document, observe = [] }) {
   let anchor = null;
   let top = 0;
-  let ownScroll = 0; // Anzahl eigener scrollBy-Aufrufe, deren scroll-Ereignis noch aussteht
+  // Lage nach dem letzten eigenen scrollBy, solange dessen scroll-Ereignis noch aussteht. Nicht mitzählen: Der Browser
+  // meldet mehrere Verschiebungen zwischen zwei Bildern als ein einziges Ereignis.
+  let ownY = null;
 
   const visible = (el) => !!el && el.isConnected && el.getClientRects().length > 0;
 
@@ -26,7 +28,7 @@ export function installScrollAnchor({ selector, win = window, doc = document, ob
     if (Math.abs(d) < 1) return 0;
     const before = win.scrollY;
     win.scrollBy(0, d);
-    if (win.scrollY !== before) ownScroll++;
+    if (win.scrollY !== before) ownY = win.scrollY;
     return d;
   };
 
@@ -36,8 +38,9 @@ export function installScrollAnchor({ selector, win = window, doc = document, ob
   };
   // Eigenes Scrollen (Finger, Maus, Tastatur) übernimmt die neue Lage als Bezug
   const onScroll = () => {
-    if (ownScroll > 0) { ownScroll--; return; }
-    if (visible(anchor)) top = anchor.getBoundingClientRect().top;
+    const own = ownY !== null && Math.abs(win.scrollY - ownY) < 1;
+    ownY = null;
+    if (!own && visible(anchor)) top = anchor.getBoundingClientRect().top;
   };
 
   doc.addEventListener('pointerdown', onPointer, true);

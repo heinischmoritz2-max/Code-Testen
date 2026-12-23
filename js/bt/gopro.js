@@ -185,8 +185,12 @@ export class GoProDriver {
 
   startKeepAlive() {
     this.stopKeepAlive();
+    if (this.closed) return; // Verbindung riss schon beim Einrichten ab
+    let open = false;
     this.kaTimer = this.timers.setInterval(() => {
-      this.request(GOPRO.setting, settingKeepAlive(), SETTING_ID.LED).catch(() => {});
+      if (open) return; // vorige Meldung noch unbeantwortet – sonst staut es sich vor den Befehlen des Nutzers
+      open = true;
+      this.request(GOPRO.setting, settingKeepAlive(), SETTING_ID.LED).catch(() => {}).finally(() => { open = false; });
     }, KEEP_ALIVE_MS);
   }
   stopKeepAlive() { if (this.kaTimer) this.timers.clearInterval(this.kaTimer); this.kaTimer = null; }

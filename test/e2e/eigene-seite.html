@@ -1,6 +1,20 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>Testseite mit Score-Feld (für test/e2e/userscript.cjs)</title>
-<form onsubmit="return false"><input type="number" id="score"></form>
+<!-- ohne Zusatz: Feld ist da · ?ohne-feld: Feld erscheint erst mit window.feld() · ?neuladen: Seite lädt nach dem Absenden neu -->
+<div id="platz"></div>
 <ul id="log"></ul>
-<script>document.getElementById('score').addEventListener('change', (e) => { const li = document.createElement('li'); li.textContent = e.target.value; document.getElementById('log').appendChild(li); });</script>
+<script>
+  const art = location.search.slice(1);
+  window.feld = () => {
+    document.getElementById('platz').innerHTML = '<form><input type="number" id="score"></form>';
+    const form = document.querySelector('form'), score = document.getElementById('score');
+    score.addEventListener('change', () => { const li = document.createElement('li'); li.textContent = score.value; document.getElementById('log').appendChild(li); });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      localStorage.liste = JSON.stringify([...JSON.parse(localStorage.liste || '[]'), score.value]);
+      if (art === 'neuladen') location.reload();
+    });
+  };
+  if (art !== 'ohne-feld') window.feld();
+</script>

@@ -15,12 +15,15 @@ Es gibt **kein zweites Kamerasystem**: Die Verwaltung benutzt die vorhandenen Ba
 
 1. iPad: DartKamm öffnen → **Hauptgerät** → Reiter **Kameraverwaltung**. Oben steht **„Alle Kameras“**.
 2. **Kamera dieses Geräts:** auf der Karte **„Kamera verbinden“** tippen. Beim ersten Mal fragt das iPad
-   nach der Kameraerlaubnis. Danach startet sie beim Öffnen der App von selbst wieder.
+   nach der Kameraerlaubnis. Danach startet sie beim Öffnen der App von selbst wieder – mit derselben Kamera, die im
+   Auswahlfeld gewählt war (z. B. Ultraweitwinkel). Gibt es diese nicht mehr, nimmt die App die Standardkamera und sagt das.
 3. **USB-Kamera:** Kamera an den USB-C-Anschluss/Hub stecken → **„Kamera hinzufügen“** aufklappen →
    **„USB-Kamera hinzufügen“**. Es erscheint eine neue Karte. Im Bereich „Weitere Kameras an diesem Gerät“
    kann das passende Gerät gewählt werden, falls mehrere angeschlossen sind.
 4. **iPhone als Zusatzkamera:** Auf dem iPhone DartKamm öffnen → **„Zusatzkamera“** → den Code von der iPad-Karte
    „Kamera hinzufügen“ eingeben (oder **„QR-Code zeigen“** und mit der iPhone-Kamera scannen).
+   Der Code bleibt gleich, auch nach einem Netzausfall oder Neustart: Das iPhone verbindet sich dann von selbst wieder.
+   Ist DartKamm auf dem iPad ein zweites Mal offen, bekommt das zweite Fenster einen eigenen, vorübergehenden Code.
 5. **Kalibrieren:** Auf der Karte **„Einstellungen“** → **„Kalibrieren“** (für iPad- und USB-Kameras).
    Zusatzgeräte werden am Zusatzgerät selbst kalibriert („Zusatzkamera“ → „Kalibrieren“). Jede Kamera hat
    ihre **eigene** Kalibrierung; die Karte zeigt Datum und Bildgröße der Kalibrierung.
@@ -77,7 +80,7 @@ Kontrolle mit / nein – Grund“**.
 | **Alle Zusatzkameras deaktivieren** | deaktiviert USB-Kameras und Zusatzgeräte – **die Kamera dieses Geräts bleibt immer an** |
 | **Alle Kameras verbinden** | startet alle aktivierten, nicht laufenden Kameras (nicht verbundene Zusatzgeräte werden übersprungen) |
 | **Alle Verbindungen trennen** | stoppt alle laufenden Kameras (**mit Rückfrage**); sie bleiben aktiviert |
-| **Alle Kameras neu suchen** | Kameraliste des Geräts neu lesen, wartende USB-Kameras neu starten, Zusatzgeräte anpingen |
+| **Alle Kameras neu suchen** | Kameraliste des Geräts neu lesen (fragt bei Bedarf nach der Kameraerlaubnis – ohne sie nennt der Browser keine Namen), wartende USB-Kameras neu starten, Zusatzgeräte anpingen |
 
 Kameras mit „Von Alle-Aktionen ausnehmen“ werden von allen vier Aktionen übersprungen. Die Aktionen laufen
 nacheinander und warten, falls für eine Kamera noch ein Befehl läuft – keine Kamera wird still übersprungen.

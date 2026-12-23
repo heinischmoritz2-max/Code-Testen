@@ -44,6 +44,8 @@ export class ExternalApi {
 
   configure(cfg, deviceId) {
     const changed = cfg.wsUrl !== this.cfg.wsUrl || cfg.token !== this.cfg.token;
+    // Anderer Empfänger: Was für den bisherigen liegen blieb, geht ihn nichts an
+    if (cfg.wsUrl !== this.cfg.wsUrl) { this.outbox = []; this.wasConnected = false; }
     this.cfg = { ...this.cfg, ...cfg };
     this.deviceId = deviceId;
     if (changed) this.connectWs();
@@ -51,7 +53,10 @@ export class ExternalApi {
 
   connectWs() {
     clearTimeout(this.wsRetry);
-    if (this.ws) { this.ws.onclose = null; this.ws.close(); this.ws = null; }
+    const old = this.ws;
+    this.ws = null;
+    // zuerst abmelden: Das Schließen meldet sonst noch „Fehler“, auch wenn die Schnittstelle längst aus ist
+    if (old) { old.onopen = old.onmessage = old.onerror = old.onclose = null; old.close(); }
     const url = this.cfg.wsUrl?.trim();
     if (!url) { this.onStatus('aus'); return; }
     let ws;

@@ -1,7 +1,7 @@
 // Mehrere Kameras (3–4): Mehrheit, Ausreißer, Achsenschnitt, nie raten bei Uneinigkeit
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fuseDetections, intersectAxes } from '../js/fusion.js';
+import { fuseDetections, intersectAxes, assess } from '../js/fusion.js';
 import { scoreAt } from '../js/board.js';
 
 const det = (camId, x, y, tx, ty, extra = {}) => ({ camId, tip: { x, y }, tail: { x: tx, y: ty }, confidence: 0.7, errMm: 0.8, ...extra });
@@ -134,4 +134,14 @@ test('Drahtregel einstellbar: lockerer zählt Darts nahe am Draht, streng fragt 
     setWireRule('unsinn');
     assert.equal(wireRule().id, 'streng', 'Unbekanntes fällt auf streng zurück');
   } finally { setWireRule('streng'); }
+});
+
+test('Ungültige Zahlen einer Kamera: nie als sicher gewertet, Lage bleibt brauchbar', () => {
+  const good = { camId: 'a', tip: { x: 0, y: -103 }, tail: { x: 60, y: -150 }, confidence: 0.9, errMm: 1 };
+  for (const errMm of [NaN, 0, undefined, null]) {
+    const r = fuseDetections([good, { ...good, camId: 'b', tip: { x: 1, y: -103 }, errMm }]);
+    assert.ok(Number.isFinite(r.point.x) && Number.isFinite(r.point.y) && Number.isFinite(r.errMm), `errMm ${errMm}`);
+  }
+  assert.equal(assess({ point: { x: 0, y: -103 }, errMm: NaN, confidence: 0.9, method: 'single' }, [good]).uncertain, true);
+  assert.equal(assess({ point: { x: 0, y: -103 }, errMm: 1, confidence: NaN, method: 'single' }, [good]).uncertain, true);
 });

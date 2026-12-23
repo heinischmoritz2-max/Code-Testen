@@ -20,10 +20,11 @@ export function liveAverages(game, i) {
   const s = game.state;
   const p = s.players[i];
   const turns = s.turns.filter((t) => t.player === i).map((t) => ({ leg: t.leg, points: t.score, darts: t.dartsUsed ?? 3 }));
-  // laufende, noch nicht verbuchte Aufnahme mitzählen (ohne nicht erkannte Darts)
+  // laufende, noch nicht verbuchte Aufnahme mitzählen – ohne nicht erkannte Darts und ohne die danach
+  // zurückgestellten (ihre Punkte stehen noch nicht fest)
   const t = s.turn;
   if (t && t.player === i && !t.recorded) {
-    const darts = t.dartsUsed ?? t.darts.filter((d) => !d.unknown).length;
+    const darts = t.dartsUsed ?? t.darts.filter((d) => !d.unknown && !d.deferred).length;
     if (darts > 0) turns.push({ leg: s.legNo, points: t.bust ? 0 : t.startScore - p.score, darts, running: true });
   }
   const sum = (list) => list.reduce((a, x) => ({ points: a.points + x.points, darts: a.darts + x.darts }), { points: 0, darts: 0 });
@@ -62,6 +63,22 @@ export function liveAverages(game, i) {
 export function fmtAvg(v) {
   if (v == null || !Number.isFinite(Number(v))) return '–';
   return Number(v).toFixed(1);
+}
+
+/** Quote für die Anzeige: „33.3 %“, „–“ wenn nicht berechenbar. */
+export function fmtPct(v) {
+  const s = fmtAvg(v);
+  return s === '–' ? s : `${s} %`;
+}
+
+const STAT_PCT = new Set(['checkoutPct', 'hitRate', 'successRate']);
+const STAT_AVG = new Set(['average', 'first9', 'bestAverage', 'dartsPerTarget', 'perTurn', 'dartsPerCheckout']);
+
+/** Kennzahl einer Spielstatistik (Schlüssel aus playerStats): Schnitte und Quoten mit einer Nachkommastelle, MPR mit zwei. */
+export function fmtStat(key, v) {
+  if (v == null || v === '') return '–';
+  if (key === 'mpr') return Number(v).toFixed(2);
+  return STAT_PCT.has(key) ? fmtPct(v) : STAT_AVG.has(key) ? fmtAvg(v) : String(v);
 }
 
 /**

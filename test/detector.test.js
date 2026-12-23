@@ -266,3 +266,17 @@ test('Dart-Teile zusammensetzen, Störflecken neben der Achse ignorieren', async
   m = mk(); line(m, tip, tail, dw, (f) => f > 0.06 && f < 0.3);
   assert.ok(err(analyzeBlob(m, w, h)) < 2.5, 'abgetrennte Spitze');
 });
+
+test('Sehr große veränderte Fläche (4K): Auswertung bricht auch in Safari nicht ab', () => {
+  // Safari erlaubt höchstens 65 536 Argumente je Aufruf – hier nachgestellt, Node verträgt mehr
+  const W = 1600, H = 400;
+  const ref = new Uint8Array(W * H).fill(120), cur = new Uint8Array(W * H).fill(120);
+  for (let y = 120; y < 280; y++) for (let x = 40; x < 800; x++) cur[y * W + x] = 30;
+  const min = Math.min;
+  Math.min = (...a) => { if (a.length > 65536) throw new RangeError('Maximum call stack size exceeded.'); return min(...a); };
+  try {
+    const r = refineTip(ref, cur, W, H, { x: 800, y: 200 }, { x: 100, y: 200 });
+    assert.ok(r.pixels > 65536, `Test braucht mehr als 65 536 Pixel (${r.pixels})`);
+    assert.ok(Math.abs(r.tip.x - 800) < 4, `Spitze bei ${r.tip.x}`);
+  } finally { Math.min = min; }
+});

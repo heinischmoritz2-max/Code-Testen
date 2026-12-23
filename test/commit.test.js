@@ -114,3 +114,42 @@ test('„Weiter“-Wunsch springt nie in die nächste Aufnahme über', () => {
   tick(10000);
   assert.equal(adv(), 0);
 });
+
+test('Nach der Wertung in ein Leg-Ende korrigiert: Leg und Spiel werden noch gemeldet, aber nur einmal', () => {
+  const { cm, events } = setup(0);
+  cm.update(view({ signature: 'T20,T20,S20' }));                       // zuerst normal gewertet
+  const won = view({ signature: 'T20,T20,D20|checkout', extra: [['leg_completed', { n: 1 }], ['match_completed', { n: 1 }]] });
+  cm.update(won);                                                       // Korrektur: es war doch das Doppel
+  assert.deepEqual(events.map((e) => e[0]), ['turn_completed', 'turn_completed', 'leg_completed', 'match_completed']);
+  assert.equal(events[1][1].corrected, true);
+  cm.update({ ...won, signature: 'T20,S20,D20|checkout' });             // weitere Korrektur: nicht noch einmal melden
+  assert.deepEqual(events.map((e) => e[0]).slice(4), ['turn_completed']);
+});
+
+test('flush: laufende oder angehaltene Korrekturzeit wird sofort gewertet, danach kommt nichts mehr nach', () => {
+  const { cm, tick, events, types, adv } = setup();
+  assert.equal(cm.flush(), false, 'ohne laufende Korrekturzeit nichts zu tun');
+  const won = view({ extra: [['match_completed', { winner: 'Anna' }]] });
+  cm.update(won);
+  assert.equal(cm.flush(), true);
+  assert.deepEqual(types(), ['turn_completed', 'match_completed']);
+  tick(20000);
+  assert.equal(events.length, 2, 'der alte Zeitgeber meldet nicht noch einmal');
+  cm.update(view({ key: 'g:2', signature: 'S1,S1,S1' }));
+  cm.pause();
+  assert.equal(cm.flush(), true, 'auch eine angehaltene Aufnahme geht nicht verloren');
+  assert.equal(types().at(-1), 'turn_completed');
+  assert.equal(adv(), 0, 'flush schaltet nicht weiter – das Spiel wird gerade ersetzt');
+});
+
+test('flush wertet den letzten Stand der Aufnahme und nie einen unbekannten Dart', () => {
+  const { cm, events, tick } = setup();
+  cm.update(view({ signature: 'T20,T20,S20', payload: { score: 140 } }));
+  cm.update(view({ signature: 'T20,T20,T20', payload: { score: 180 } }));
+  cm.flush();
+  assert.deepEqual(events.map((e) => e[1].score), [180]);
+  cm.update(view({ key: 'g:2', hasUnknown: true, signature: '?,T20,T20' }));
+  assert.equal(cm.flush(), false);
+  tick(20000);
+  assert.equal(events.length, 1);
+});

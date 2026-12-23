@@ -70,3 +70,16 @@ test('Drahtregel-Auswertung: empfiehlt lockerer nur ohne einen einzigen Fehler u
   // ungeklärte Darts (nie eingetragen) zählen nicht
   assert.equal(wireRuleReport([{ ...rec(5, 1), outcome: 'unconfirmed' }]).darts, 0);
 });
+
+test('Fehlwurf: richtig erkannt und bestätigt ist kein Fehlalarm', () => {
+  const m = new MeasureLog();
+  m.setActive(true, 'x');
+  const det = (rid, name) => m.detection(rid, { segment: { name }, point: { x: 0, y: 0 }, confidence: 0.9, method: 'single' });
+  const by = (rid) => m.records.find((r) => r.rid === rid).outcome;
+  det('a', 'Miss'); m.correction('a', { name: 'Miss', score: 0 });
+  assert.equal(by('a'), 'confirmed');
+  det('b', 'S5'); m.correction('b', { name: 'Miss', score: 0 });
+  assert.equal(by('b'), 'removed');
+  det('c', 'S5'); m.correction('c', { name: 'S20', score: 20 });
+  assert.equal(by('c'), 'corrected');
+});

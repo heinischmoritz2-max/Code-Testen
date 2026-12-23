@@ -90,8 +90,14 @@ test('Abweichung: Übertragung angehalten, Konflikt angezeigt, nachvollziehbar a
   assert.equal(r.held, true);
   assert.equal(transport.sent.length, before, 'während des Konflikts wird nichts gesendet');
   a.resolve('resend');
-  assert.equal(transport.sent.at(-2).type, 'score_resync');
-  assert.equal(transport.sent.at(-1).type, 'turn_completed', 'zurückgehaltene Aufnahme folgt danach');
+  assert.equal(transport.sent.at(-1).type, 'score_resync');
+  assert.equal(transport.sent.length, before + 1, 'der Stand enthält die zurückgehaltene Aufnahme schon – nicht doppelt senden');
+  // „Geprüft – DartKamm stimmt“: zurückgehaltene Aufnahmen nachsenden
+  a.onExternalState({ matchId: 'M1', players: [{ name: 'Anna', score: 381 }, { name: 'Ben', score: 501 }] });
+  a.submitTurn({ score: 45 });
+  a.resolve('accept');
+  assert.equal(transport.sent.at(-1).type, 'turn_completed');
+  assert.equal(transport.sent.at(-1).payload.score, 45);
   assert.ok(logs.some((l) => /Abweichung erkannt/.test(l)) && logs.some((l) => /aufgelöst/.test(l)));
 });
 
@@ -123,4 +129,41 @@ test('Neues Spiel: alter Erfolg zählt nicht – wieder „Bitte Spiel verbinden
   assert.equal(a.status().text, 'Bitte Spiel verbinden');
   a.linkMatch('M2');
   assert.match(a.status().text, /noch keine Aufnahme/);
+});
+
+test('Neues Spiel während einer Abweichung: alte Aufnahmen landen nicht im neuen Spiel', () => {
+  const timers = fakeTimers(); const transport = fakeTransport();
+  let cur = { ...state };
+  const a = new DartKammApiAdapter({ transport, timers, now: timers.now, getState: () => cur });
+  a.onExternalState({ matchId: 'M1', players: [{ name: 'Anna', score: 1 }, { name: 'Ben', score: 501 }] });
+  a.submitTurn({ score: 60 }); // zurückgehalten
+  cur = { ...state, matchId: 'M2' };
+  assert.equal(a.status().text, 'Bitte Spiel verbinden', 'die alte Abweichung ist erledigt');
+  assert.equal(a.conflict, null);
+  assert.equal(a.submitTurn({ score: 7 }).pending, true, 'das neue Spiel wird sofort übertragen');
+  assert.equal(a.resolve('accept'), false);
+  assert.deepEqual(transport.sent.map((m) => m.payload.score), [7]);
+});
+
+test('Ziel gewechselt: der alte Adapter sendet nichts mehr nach', () => {
+  const { a, timers, transport } = mk();
+  a.submitTurn({ score: 60 });
+  a.dispose();
+  timers.advance(60000);
+  assert.equal(transport.sent.length, 1);
+});
+
+test('Abgleich: laufende und noch unbestätigte Aufnahmen sind keine Abweichung', () => {
+  const timers = fakeTimers(); const transport = fakeTransport();
+  const live = { matchId: 'M1', players: [{ name: 'Anna', score: 381 }, { name: 'Ben', score: 501 }] }; // Anna wirft gerade, 60 sind schon weg
+  const a = new DartKammApiAdapter({ transport, timers, now: timers.now, getState: () => live, getSettled: () => state });
+  const ext = (score) => a.onExternalState({ matchId: 'M1', players: [{ name: 'Anna', score }, { name: 'Ben', score: 501 }] });
+  assert.equal(ext(441), null, 'Empfänger kennt nur fertige Aufnahmen');
+  assert.equal(ext(381), null, 'Empfänger zählt Dart für Dart mit');
+  const { eventId } = a.submitTurn({ score: 60 });
+  assert.equal(ext(501), null, 'Aufnahme noch unterwegs');
+  a.onAck({ eventId, status: 'accepted', matchId: 'M1' });
+  assert.match(ext(501).text, /Anna: DartKamm 441, Empfänger 501/);
+  a.resolve('resend');
+  assert.deepEqual(transport.sent.at(-1).payload.state, state, 'neu gesendet wird der Stand ohne die laufende Aufnahme');
 });

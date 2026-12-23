@@ -17,7 +17,9 @@ node test/e2e/bulloff.cjs /tmp/dartcam-e2e          # Ausbullen per Kamera
 node test/e2e/zaehler-bot.cjs /tmp/dartcam-e2e      # Spieler anlegen, Ausbullen per Tippen, Spiel gegen Profi-Bot
 node test/e2e/around-the-clock.cjs                  # Around the Clock gegen den Bot, Statistik, Profil
 node test/e2e/cricket-heatmap-sicherung.cjs /tmp/dartcam-e2e   # Cricket gegen Bot, Heatmap, Sicherung speichern/laden
-node test/e2e/weitere-spiele.cjs /tmp/dartcam-e2e    # 121 (Dialog, gegen Bot), Shanghai, Halve-It, Bob's 27, Highscore – 27 Prüfungen
+node test/e2e/weitere-spiele.cjs /tmp/dartcam-e2e    # 121 (Dialog, gegen Bot), Shanghai, Halve-It, Bob's 27, Highscore
+node test/e2e/checkout-trainer-verlauf.cjs          # Checkout-Trainer (gleiche Aufgaben für alle), „Entwicklung“ mit Diagramm
+node test/e2e/manueller-modus.cjs                   # Manueller Dartmodus: ohne Kameradienste, großes Tastenfeld, Sets, Bildschirmgrößen
 node test/e2e/gen-video-normal.cjs /tmp/dartcam-e2e/board-einzeln.y4m einzeln   # Darts einzeln ziehen (kleine Hand)
 node test/e2e/weiter-vor-ziehen.cjs /tmp/dartcam-e2e board-einzeln.y4m           # „Weiter“ vor dem Ziehen → kein Phantom-Dart
 node test/e2e/weiter-vor-ziehen.cjs /tmp/dartcam-e2e                             # dasselbe mit dem normalen Video
@@ -27,13 +29,15 @@ node test/e2e/weiter-vor-ziehen.cjs /tmp/dartcam-e2e                            
 node test/e2e/gen-video-ansicht.cjs /tmp/dartcam-e2e/boardB.y4m '[1.05,0.28,0.12,0.82]' '[[-60,-55],[55,-65],[-60,-45]]'
 node test/e2e/gen-video-ansicht.cjs /tmp/dartcam-e2e/boardC.y4m '[0.95,-0.25,-0.15,0.85]' '[[55,-60],[-50,-70],[60,-40]]'
 node test/e2e/gen-video-ansicht.cjs /tmp/dartcam-e2e/boardD.y4m '[0.85,0,0,1.05]' '[[12,-70],[18,-68],[-14,-66]]'
+# Alle Kameras beginnen auf ein gemeinsames Startsignal, damit sie denselben Einschlag auch gleichzeitig sehen
 node test/e2e/mehrere-kameras.cjs /tmp/dartcam-e2e 3              # iPad + 2 Zusatzkameras
 node test/e2e/mehrere-kameras.cjs /tmp/dartcam-e2e 4              # iPad + 3 Zusatzkameras
 BADCAM=1 node test/e2e/mehrere-kameras.cjs /tmp/dartcam-e2e 4     # eine Kamera falsch kalibriert → wird überstimmt
 
-# Übertragung, Live-Video, Hintergrund (Bridge auf :8787, PeerServer auf 127.0.0.1:9000)
+# Übertragung, Live-Video, Hintergrund (Bridge auf :8787, PeerServer auf 127.0.0.1:9000). Die Tests mit Bridge
+# (uebertragung-bestaetigung, userscript, hintergrund) nacheinander starten: Sie hören sonst die Ereignisse des anderen mit
 node test/e2e/uebertragung-bestaetigung.cjs                    # Bestätigung, Wiederholung, Abgleich, DartCounter „nicht verfügbar“
-node test/e2e/userscript.cjs                                   # Userscript: eigene Seite ja, DartCounter-Seite nein
+node test/e2e/userscript.cjs                                   # Userscript: eigene Seite ja, DartCounter-Seite nein; Ablehnung, Wiederholung, Neuladen, Korrektur
 node test/e2e/live-video.cjs /tmp/dartcam-e2e                  # 2 Perspektiven an Gegner + Zuschauer-Link, Synchronisation
 node test/e2e/hintergrund.cjs /tmp/dartcam-e2e                 # App-Wechsel nachgestellt, Kamera-Neustart nur nach Tipp
 
@@ -54,7 +58,17 @@ node test/e2e/tastenfeld.cjs /tmp/dartcam-e2e
 node test/e2e/weiterspielen.cjs /tmp/dartcam-e2e
 
 # Seite bleibt beim Eintippen stehen (Safari-Verhalten nachgestellt), eigenes Scrollen bleibt frei
-node test/e2e/seite-bleibt-stehen.cjs
+node test/e2e/seite-bleibt-stehen.cjs                          # andere Adresse: BASE=http://localhost:8081
+
+# Fehler aus der Gesamtkontrolle (Oberfläche, Wertung, Statistik, Schnittstelle, Kamera aus, Kameraverwaltung, ungültige
+# Zahlenfelder und Enter-Taste in Dialogen, Kameranamen, Kalibrieren ohne Bild) – jeder Teil
+# schlägt mit dem früheren Stand fehl. Einzelner Teil: Name als Argument, andere Adresse: BASE=…
+node test/e2e/kontrolle-fehler.cjs
+node test/e2e/kontrolle-fehler.cjs abgleich
+
+# Netz-Ausfälle: WLAN weg (auch mitten im Aufbau der Live-Bilder), Vermittlungsserver weg, Neustart eines Geräts,
+# zweites Fenster. Startet einen eigenen PeerJS-Server (Port 9077, anders: PORT=…); PEER = Ordner des npm-Pakets „peer“
+PEER=/pfad/zu/node_modules/peer node test/e2e/netz-ausfall.cjs
 
 # 5-s-Korrekturfenster als grüner Streifen rechts: 100 → 80 → 60 → 40 → 20 %, danach wieder voll und ruhig
 node test/e2e/timer-streifen.cjs /tmp/dartcam-e2e

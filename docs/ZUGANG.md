@@ -50,6 +50,9 @@ NODE_USE_ENV_PROXY=1 node scripts/zugang.mjs umbenennen <kennung> --name "iPhone
 
 - **Geräte-Links gelten einmal.** Leitet jemand deinen Link weiter, nützt er nichts mehr, wenn er schon benutzt wurde.
   Der Zweite sieht „Freigabe-Link schon benutzt“.
+- **Link-Vorschauen verbrauchen den Link nicht:** WhatsApp, iMessage, Telegram und andere Messenger rufen verschickte Links für ihre
+  Vorschau selbst ab. Solche Abrufe, `HEAD`-Anfragen und das Vorabladen des Browsers bekommen nur „Seite nicht gefunden“;
+  eingelöst wird der Link erst, wenn ihn jemand wirklich öffnet.
 - Verwalter-Links bietet das Skript bewusst nicht an.
   Ohne Verwalter-Gerät fehlen in der App der Knopf „Freigabe-QR zeigen“ (Kopplung) und die eingebaute Zuschauer-Freigabe.
   iPhone-Kamera und Zuschauer brauchen dann je einen eigenen Link.
@@ -88,6 +91,7 @@ Nach gelöschten Website-Daten oder im privaten Surfen ist das Cookie ebenfalls 
 - Cookie `__Host-dk_zugang`: `HttpOnly`, `Secure`, `SameSite=Lax`, nur für diese Seite. JavaScript der App kann es nicht lesen.
 - Eingelöste Links und freigegebene Geräte stehen in **Netlify Blobs**, im Speicher `dartkamm-zugang`.
   - Daher weiß der Server, ob ein Einmal-Link schon benutzt wurde und welche Geräte gesperrt sind.
+  - Einträge gesperrter Geräte nie von Hand löschen: Ohne den Eintrag wäre ihr Cookie wieder gültig.
   - Gespeichert werden nur der Name, die Rolle, die Zeit und die Browserkennung.
 - Gesperrte Geräte werden **beim Öffnen einer Seite und bei jeder Anfrage an die Verwaltung** (`/_zugang/…`) geprüft,
   nicht bei jeder einzelnen Datei.
@@ -115,6 +119,7 @@ Nach gelöschten Website-Daten oder im privaten Surfen ist das Cookie ebenfalls 
 
 - `test/zugang.test.js` (Unit-Tests) prüft die Logik:
   - ohne Freigabe 404 ohne App-Namen; Signatur und Fälschung, Ablauf, Einmal-Link, Zuschauer-Grenze
+  - Link-Vorschauen, `HEAD` und Vorabladen lösen nichts ein
   - Manifest, Symbole und Userscript ohne Freigabe 404 (ohne Sperr-Kopfzeile)
   - Verwaltung: Rechte, Herkunfts-Prüfung, Sperren, Abmelden
   - gleitende Verlängerung, offene Weiterleitung, fehlender Schlüssel

@@ -3,12 +3,14 @@
 
 export const BACKUP_FORMAT = 'dartcam-backup-v1';
 // Gerätebezogene Schlüssel, die beim Einspielen nie überschrieben werden
-// (deviceId = Kennung dieses Geräts, match = hier gerade laufendes Spiel)
-const DEVICE_KEYS = new Set(['deviceId', 'match']);
+// (deviceId = Kennung dieses Geräts, match = hier gerade laufendes Spiel, pairCode/pairToken = Kopplungscode dieses
+// Geräts: Hätten zwei Geräte denselben, nähmen sie sich gegenseitig die Kameras weg)
+const DEVICE_KEYS = new Set(['deviceId', 'match', 'pairCode', 'pairToken']);
 
 /** @param {Record<string, any>} data alle Einträge (Schlüssel ohne Präfix „dartcam.“, Werte bereits geparst) */
 export function createBackup(data, meta = {}) {
-  return { format: BACKUP_FORMAT, app: 'DartKamm', createdAt: new Date().toISOString(), ...meta, data };
+  const { pairToken: _, ...rest } = data; // Schlüssel dieses Geräts – gehört nicht in eine Datei, die man weitergibt
+  return { format: BACKUP_FORMAT, app: 'DartKamm', createdAt: new Date().toISOString(), ...meta, data: rest };
 }
 
 /** Datei prüfen und Inhalt zusammenfassen. Wirft bei ungültigen Dateien eine verständliche Meldung. */
@@ -43,7 +45,7 @@ function cleanStats(st) {
       if (!isObj(v)) continue;
       out.training = {};
       for (const [m, t] of Object.entries(v)) {
-        if (ID_RE.test(m) && isObj(t)) out.training[m] = { matches: num(t.matches) ?? 0, wins: num(t.wins) ?? 0, best: num(t.best) };
+        if (ID_RE.test(m) && isObj(t)) out.training[m] = { matches: num(t.matches) ?? 0, wins: num(t.wins) ?? 0, solo: num(t.solo) ?? 0, best: num(t.best) };
       }
     } else if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
     else if (v === null) out[k] = null;

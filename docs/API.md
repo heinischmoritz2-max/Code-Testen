@@ -75,6 +75,7 @@ oder eigene Online-Plattformen anbinden.
 
 ```json
 {
+  "dartId": "0b0c1f6e-…:7:1",
   "dartNumber": 2,
   "player": { "id": 0, "name": "Anna" },
   "segment": { "name": "T20", "number": 20, "multiplier": 3, "score": 60 },
@@ -90,6 +91,8 @@ oder eigene Online-Plattformen anbinden.
 }
 ```
 
+* `dartId`: feste Kennung dieses Darts – gleich in `dart_detected`, `dart_confirmed`, `dart_corrected` und
+  `dart_removed`. Korrekturen immer darüber zuordnen: `dartNumber` und `player` wiederholen sich in jeder Aufnahme.
 * `coordinates`: Millimeter auf der Scheibe (Mittelpunkt 0/0, x nach rechts, y nach unten, 20 oben).
 * `confidence`: 0–1, Formqualität der Erkennung. `errMm`: geschätzte Messunsicherheit der Spitze.
 * `uncertain`/`reasons`/`candidates`: Ist sich DartKamm nicht sicher (z. B. `"nahe am Draht"`, `"Kameras uneinig"`,
@@ -153,6 +156,10 @@ Per WebSocket als JSON-Nachricht, per Bridge als `POST /api/command`:
 { "cmd": "getState" }
 ```
 
+* Unmögliche Darts (`"T25"`, Zahl 99 …) werden verworfen und im Protokoll vermerkt; `0` ist „daneben“.
+* `commit` ohne Dart tut nichts (es entsteht keine leere Aufnahme).
+* `newGame` beendet den Modus `detect` und ersetzt unbrauchbare Angaben durch die Standardwerte.
+
 ### Bestätigung, Spiel-Verknüpfung und Abgleich (Ziel „DartKamm-Schnittstelle“)
 
 Wählt man unter *Schnittstelle → Ziel für die Punkte* „DartKamm-Schnittstelle“, gilt eine Aufnahme erst
@@ -172,7 +179,10 @@ als übertragen, wenn das empfangende Programm sie bestätigt. Ohne Bestätigung
 * `state`: Weicht der Stand des Empfängers ab (Punkte, Spielerzahl, Namen; die Reihenfolge darf anders
   sein, wenn Namen angegeben sind), **hält DartKamm die Übertragung an** und zeigt den Konflikt. Der
   Spieler entscheidet: „DartKamm-Stand erneut senden“ (`score_resync`) oder „Geprüft – DartKamm stimmt“.
-  Zurückgehaltene Aufnahmen werden danach gesendet; alles steht im Protokoll.
+  `score_resync` enthält alle gewerteten Aufnahmen, auch die zurückgehaltenen (sie kommen dann nicht noch
+  einmal einzeln); bei „Geprüft“ werden die zurückgehaltenen nachgesendet. Alles steht im Protokoll.
+* Verglichen wird mit dem Stand der gewerteten Aufnahmen; ein Empfänger, der die laufende Aufnahme Dart für
+  Dart mitzählt, stimmt ebenfalls. Solange eine Aufnahme noch nicht bestätigt ist, wird nicht verglichen.
 
 ## Beispiele
 
@@ -220,7 +230,10 @@ while True:
   Seiten oder Seiten, deren Nutzungsbedingungen automatisierte Eingaben erlauben** – es ist keine
   offizielle Integration einer Dart-App. Standardmäßig läuft es nur auf `localhost`; auf DartCounter- und
   Darts-Scorer-Seiten ist es gesperrt. Es meldet `ack` mit `status: "entered"` (eingetragen, aber nicht von
-  der Seite bestätigt) und trägt Wiederholungen nicht doppelt ein.
+  der Seite bestätigt) und trägt Wiederholungen nicht doppelt ein – auch nicht, wenn die Seite nach dem Absenden neu
+  lädt. Fehlt das Eingabefeld, meldet es `rejected` und merkt sich die Aufnahme nicht als eingetragen: Trifft sie noch einmal
+  ein (z. B. nach einem Verbindungsabbruch), holt es das nach – sonst bitte von Hand eintragen.
+  Korrekturen schon gewerteter Aufnahmen trägt es nicht ein, sondern meldet sie zum Ändern von Hand (`rejected`).
 * **DartCounter, Darts Scorer 180 und andere native Apps:** Keine offizielle Schnittstelle gefunden
   (Stand 29.11.2026, Details: [INTEGRATION.md](INTEGRATION.md)). DartKamm überträgt dorthin nichts; die
   Adapter melden „keine offizielle Schnittstelle“. Für Spiele gegen Nutzer anderer Apps: Zuschauer-Link

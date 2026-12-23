@@ -45,6 +45,12 @@ const { chromium } = require('playwright');
   await key('D'); await key('16'); await key('0');
   s = await st();
   check('D16 Miss', s.darts.join(' ') === 'D16 Miss', s.darts.join(' '));
+  const dots = () => p.locator('#board .b-hit').count();
+  check('Eingetippter Miss: kein Punkt auf der Scheibe (früher auf der Zahl 20)', await dots() === 1, `${await dots()}`);
+  await p.click('#btn-undo');
+  await p.locator('#board svg').click({ position: await p.locator('#board svg').evaluate((e) => ({ x: e.clientWidth * (0.5 + 180 / 410), y: e.clientHeight / 2 })) });
+  s = await st();
+  check('Neben die Scheibe getippt: Miss mit Punkt an dieser Stelle', s.darts.join(' ') === 'D16 Miss' && await dots() === 2, `${s.darts.join(' ')}, ${await dots()} Punkte`);
   check('Spielstand', JSON.stringify(s.scores) === JSON.stringify([start - 180 - 32, start - 125]), JSON.stringify(s.scores));
   // Ausblenden bleibt nach Neuladen gemerkt
   await p.click('#dart-pad-wrap > summary'); await p.waitForTimeout(150);

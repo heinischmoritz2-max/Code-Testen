@@ -40,3 +40,13 @@ test('Bot beim Ausbullen: Profi näher als Anfänger (im Mittel)', () => {
   const mean = (id) => { let s = 0; for (let i = 0; i < 400; i++) { const p = bullThrow(BOT_LEVELS.find((l) => l.id === id).sigma, rng).point; s += Math.hypot(p.x, p.y); } return s / 400; };
   assert.ok(mean(6) < mean(1));
 });
+
+test('Bot stellt sich immer ein Doppel: Rest 3, 5, 7 mit dem letzten Dart', () => {
+  for (const rest of [3, 5, 7]) {
+    const t = chooseTarget(rest, 1);
+    const left = rest - t.score;
+    assert.ok(left >= 2 && left % 2 === 0, `Rest ${rest}: zielt auf ${t.name}, lässt ${left}`);
+  }
+  // Single Out: die Zahl direkt, nicht über ein Doppel
+  assert.equal(chooseTarget(18, 1, { outMode: 'single' }).name, 'S18');
+});

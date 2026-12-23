@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DartKamm → Web-Dart-App
 // @namespace    dartcam
-// @version      1.1
+// @version      1.2
 // @description  Trägt die von DartKamm erkannten Aufnahmen in das Score-Eingabefeld EIGENER Web-Seiten ein.
 // @match        http://localhost/*
 // @match        http://127.0.0.1/*
@@ -66,13 +66,21 @@
       ack(msg, 'rejected', 'Eingabefeld nicht gefunden');
       return;
     }
+    remember(msg.eventId); // erst jetzt: Eine abgelehnte Aufnahme darf beim nächsten Versuch noch eingetragen werden
     setValue(input, value);
     badge.textContent = `DartKamm: ${value} eingetragen`;
     ack(msg, 'entered');
   }
 
   // Rückmeldung an DartKamm (über die Bridge). Doppelte Ereignisse (gleiche eventId) nur einmal eintragen.
-  const done = new Set();
+  // Gemerkt wird auch über ein Neuladen der Seite hinweg (manche Seiten laden nach dem Absenden neu).
+  const DONE_KEY = 'dartkamm-eingetragen';
+  const done = new Set((() => { try { return JSON.parse(sessionStorage.getItem(DONE_KEY)) || []; } catch { return []; } })());
+  function remember(id) {
+    if (!id) return;
+    done.add(id);
+    try { sessionStorage.setItem(DONE_KEY, JSON.stringify([...done].slice(-200))); } catch { /* gesperrter Speicher */ }
+  }
   function ack(msg, status, reason) {
     if (ws?.readyState === 1 && msg?.eventId) ws.send(JSON.stringify({ cmd: 'ack', eventId: msg.eventId, matchId: msg.matchId, status, reason }));
   }
@@ -86,8 +94,14 @@
       try { msg = JSON.parse(e.data); } catch { return; }
       // Nur bestätigte Werte eintragen (unsichere Darts werden erst nach Prüfung bestätigt)
       if (msg.eventId && done.has(msg.eventId)) { ack(msg, 'entered'); return; } // Wiederholung: nicht doppelt eintragen
-      if (MODE === 'turn' && msg.type === 'turn_completed' && !msg.payload.corrected) { done.add(msg.eventId); enter(msg.payload.bust ? 0 : msg.payload.score, msg); }
-      if (MODE === 'dart' && msg.type === 'dart_confirmed') { done.add(msg.eventId); enter(msg.payload.segment.name, msg); }
+      if (MODE === 'turn' && msg.type === 'turn_completed') {
+        if (!msg.payload.corrected) enter(msg.payload.bust ? 0 : msg.payload.score, msg);
+        else { // schon eingetragen, der neue Wert ersetzt ihn nicht von selbst
+          badge.textContent = `DartKamm: Korrektur auf ${msg.payload.bust ? 0 : msg.payload.score} – bitte von Hand ändern`;
+          ack(msg, 'rejected', 'Korrektur bitte in der Ziel-App von Hand ändern');
+        }
+      }
+      if (MODE === 'dart' && msg.type === 'dart_confirmed') enter(msg.payload.segment.name, msg);
     };
   }
   connect();
