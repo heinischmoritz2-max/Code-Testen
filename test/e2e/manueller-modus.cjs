@@ -137,7 +137,8 @@ const SPY = () => {
   ok('Kameradienste nicht gestartet', await p.evaluate(() => !window.dartcam.master.camServicesOn && !window.dartcam.master.usbCams && !window.dartcam.master.hub));
 
   // ------------------------------------------------------------------ B
-  const MANUAL = () => { localStorage.setItem('dartcam.playMode', JSON.stringify('manual')); localStorage.setItem('dartcam.settings', JSON.stringify({ speech: false, commitDelay: false, game: { mode: 'x01', startScore: 501, outMode: 'double', inMode: 'single', legsToWin: 1, starter: 'order', participants: [{ name: 'Anna' }, { name: 'Ben' }] } })); };
+  // nur beim ersten Laden setzen (Neuladen soll gespeicherte Änderungen zeigen)
+  const MANUAL = () => { if (sessionStorage.getItem('m')) return; sessionStorage.setItem('m', '1'); localStorage.setItem('dartcam.playMode', JSON.stringify('manual')); localStorage.setItem('dartcam.settings', JSON.stringify({ speech: true, commitDelay: false, game: { mode: 'x01', startScore: 501, outMode: 'double', inMode: 'single', legsToWin: 1, starter: 'order', participants: [{ name: 'Anna' }, { name: 'Ben' }] } })); };
   const b = await newPage({ width: 1180, height: 820 }, { fresh: true, init: MANUAL });
   await b.goto(BASE + '/#master');
   await b.waitForFunction(() => window.dartcam?.master?.inited);
@@ -171,6 +172,21 @@ const SPY = () => {
   await b.waitForTimeout(200);
   ok('zurück in den manuellen Modus, Spiel unverändert', (await st(b)).mode === 'manual' && (await st(b)).darts.join(' ') === 'S20 S5');
 
+  // Caller mit einem Tipp aus und wieder an (gemerkt, auch nach Neuladen); aus = keine Ansage
+  await b.evaluate(() => { window.__said = []; window.speechSynthesis.speak = (u) => window.__said.push(u.text); });
+  ok('Caller-Knopf zeigt „an“', (await b.textContent('#btn-caller')) === '🔊' && (await b.getAttribute('#btn-caller', 'aria-pressed')) === 'true');
+  await b.click('#btn-caller');
+  ok('ein Tipp: Caller aus', (await b.textContent('#btn-caller')) === '🔇' && await b.evaluate(() => JSON.parse(localStorage.getItem('dartcam.settings')).speech === false));
+  await b.evaluate(() => window.dartcam.master.speaker.say('Test'));
+  ok('Caller aus: keine Ansage', !(await b.evaluate(() => window.__said.includes('Test'))));
+  await b.reload();
+  await b.waitForFunction(() => window.dartcam?.master?.inited);
+  ok('nach Neuladen weiter aus', (await b.textContent('#btn-caller')) === '🔇');
+  await b.evaluate(() => { window.__said = []; window.speechSynthesis.speak = (u) => window.__said.push(u.text); });
+  await b.click('#btn-caller');
+  await b.evaluate(() => window.dartcam.master.speaker.say('Test'));
+  ok('noch ein Tipp: Caller an, Ansage kommt', (await b.textContent('#btn-caller')) === '🔊' && await b.evaluate(() => window.__said.includes('Test')));
+
   // ------------------------------------------------------------------ C
   const sizes = [['iphone-se-hoch', 375, 667], ['iphone-hoch', 390, 844], ['iphone-max-hoch', 430, 932], ['iphone-quer', 844, 390], ['ipad-hoch', 820, 1180], ['ipad-quer', 1180, 820]];
   for (const [name, w, h] of sizes) {
@@ -181,7 +197,7 @@ const SPY = () => {
     await q.evaluate(() => window.scrollTo(0, 0));
     await q.waitForTimeout(150);
     const m = await q.evaluate(() => {
-      const els = [...document.querySelectorAll('#dart-pad button, #actions .btn, #btn-play-mode, .vs-dart')].filter((e) => e.offsetParent);
+      const els = [...document.querySelectorAll('#dart-pad button, #actions .btn, #btn-play-mode, #btn-caller, .vs-dart')].filter((e) => e.offsetParent);
       const small = els.map((e) => [e.dataset.key || e.id || e.className, e.getBoundingClientRect()]).filter(([, r]) => r.width < 44 || r.height < 44).map(([k, r]) => `${k} ${r.width | 0}×${r.height | 0}`);
       return { hScroll: document.documentElement.scrollWidth > innerWidth, small, nextBottom: Math.round(document.querySelector('#btn-next').getBoundingClientRect().bottom), ih: innerHeight, keys: els.length };
     });

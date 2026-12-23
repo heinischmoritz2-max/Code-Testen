@@ -672,3 +672,8 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
   .manual-mode .p-score { font-size: 44px; }
   .manual-mode .players { margin: 8px 0; }
 }
+
+/* Caller an/aus oben im Spielbildschirm */
+#btn-caller { width: 44px; height: 44px; font-size: 22px; }
+#btn-caller.muted-off { opacity: .75; }
+@media (max-width: 400px) { #view-master .topbar { gap: 4px; padding-left: 6px; padding-right: 6px; } #view-master .topbar .title { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }

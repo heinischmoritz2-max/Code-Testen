@@ -57,6 +57,7 @@
         <span class="chip" id="chip-online" hidden>🌐</span>
         <span class="chip" id="chip-api" hidden>🔌</span>
       </div>
+      <button class="icon-btn" id="btn-caller" type="button" aria-label="Caller (Ansagen) aus" aria-pressed="true" title="Caller an/aus">🔊</button>
       <button class="icon-btn" id="btn-players" aria-label="Spieler und Statistik">👥</button>
       <button class="icon-btn" id="btn-settings" aria-label="Einstellungen">⚙︎</button>
     </header>
@@ -592,7 +593,7 @@
   <dialog id="dlg-settings" class="dlg">
     <form method="dialog" id="form-settings">
       <h3>Einstellungen</h3>
-      <label class="check"><input type="checkbox" name="speech"> Punkte ansagen (Sprachausgabe)</label>
+      <label class="check"><input type="checkbox" name="speech"> Caller: Punkte ansagen (Sprachausgabe) – auch oben über 🔊/🔇</label>
       <label class="field">Sprache der Ansagen
         <select name="speechLang"><option value="en">English</option><option value="de">Deutsch</option></select>
       </label>

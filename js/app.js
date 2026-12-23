@@ -907,6 +907,15 @@ const master = {
       if (b) $(`#turn-darts .dart-box[data-i="${b.dataset.vi}"]`)?.click();
     };
     $('#btn-play-mode').onclick = () => this.setPlayMode(this.playMode === 'manual' ? 'camera' : 'manual');
+    // Caller (Ansagen) mit einem Tipp an/aus – gleiche Einstellung wie „Punkte ansagen“ unter ⚙︎
+    $('#btn-caller').onclick = () => {
+      settings.speech = !settings.speech;
+      saveSettings();
+      if (!settings.speech) { try { window.speechSynthesis?.cancel(); } catch { /* nicht verfügbar */ } }
+      this.renderCaller();
+      toast(settings.speech ? '🔊 Caller an' : '🔇 Caller aus');
+    };
+    this.renderCaller();
     $$('.tab').forEach((t) => {
       t.onclick = () => {
         $$('.tab').forEach((x) => x.classList.toggle('active', x === t));
@@ -1960,6 +1969,17 @@ const master = {
     if (!this.bull?.rethrow()) return;
     this.resetCameras(false);
     this.afterChange();
+  },
+
+  /** Knopf oben: zeigt, ob der Caller (Ansagen) an ist. */
+  renderCaller() {
+    const b = $('#btn-caller');
+    if (!b) return;
+    const on = !!settings.speech;
+    b.textContent = on ? '🔊' : '🔇';
+    b.setAttribute('aria-pressed', String(on));
+    b.setAttribute('aria-label', on ? 'Caller (Ansagen) ist an – ausschalten' : 'Caller (Ansagen) ist aus – einschalten');
+    b.classList.toggle('muted-off', !on);
   },
 
   /** Besuch über dem Tastenfeld (manueller Modus): wer wirft, Rest, die drei Darts, Summe, Korrektur-Hinweis. */
@@ -3516,6 +3536,8 @@ function openSettings() {
   dlg.onclose = () => {
     if (dlg.returnValue !== 'ok') return;
     settings.speech = f.speech.checked;
+    if (!settings.speech) { try { window.speechSynthesis?.cancel(); } catch { /* nicht verfügbar */ } }
+    master.renderCaller?.();
     settings.speechLang = f.speechLang.value === 'en' ? 'en' : 'de';
     settings.commitDelay = f.commitDelay.checked;
     settings.avgSpeech = ['off', 'leg', 'turn'].includes(f.avgSpeech.value) ? f.avgSpeech.value : 'leg';

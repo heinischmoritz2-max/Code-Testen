@@ -40,6 +40,7 @@ Vorbereitung: Auf dem Startbildschirm **„Manueller Dartmodus“** tippen → �
 | M11 | Spieler 1: **Triple 20, Triple 19, Double 12**. | Checkout 141 → „🏆 … gewinnt das Spiel!“ | [Simuliert ✓] [Gerät] |
 | M12 | Schnell hintereinander zweimal auf **20** tippen (Doppeltipp). | Genau **zwei** Darts (S20, S20), kein Zoomen, kein dritter Dart. | [Gerät] |
 | M13 | Gerät drehen (hoch ↔ quer), iPhone und iPad. | Nichts ragt seitlich heraus; „Weiter“ ist ohne Scrollen sichtbar (iPhone SE: knapp); Tasten gut zu treffen. | [Simuliert ✓] Größen · [Gerät] |
+| M15 | Oben auf **🔊** tippen, dann einen Besuch eintragen. Noch einmal tippen (🔇 → 🔊). App neu öffnen. | Nach dem ersten Tipp: „🔇 Caller aus“, **keine** Ansage. Nach dem zweiten: Ansagen wieder da. Die Wahl bleibt nach dem Neuöffnen erhalten. | [Simuliert ✓] [Gerät] (Ton) |
 | M14 | Mitten im Spiel oben auf „✍︎ Manuell“ tippen. | Rückfrage „Ein Spiel läuft … bleibt erhalten“. Abbrechen → bleibt manuell. Bestätigen → Kameramodus mit **demselben** Spielstand. | [Simuliert ✓] [Gerät] |
 
 Simuliert heißt hier: Chromium mit den Bildschirmgrößen 375×667, 390×844, 430×932, 844×390, 820×1180 und

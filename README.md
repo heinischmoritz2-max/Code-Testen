@@ -31,6 +31,9 @@ Auf dem Startbildschirm wählst du, wie gezählt wird. Beide Modi nutzen **diese
   bleibt erhalten. Beim Wechsel in den manuellen Modus werden die Kameras dieses Geräts angehalten (ihre
   Auswahl bleibt gespeichert) und Kamera-Treffer zählen nicht mehr; zurück im Kameramodus starten sie wieder.
 * **Spiel fortsetzen:** Läuft ein Spiel, zeigt der Startbildschirm „▶ Spiel fortsetzen“ mit Modus und Spielern.
+* **Caller aus/an:** Oben im Spielbildschirm schaltet 🔊/🔇 die Ansagen mit einem Tipp aus oder wieder an
+  (in beiden Modi; wird gemerkt; dieselbe Einstellung wie „Punkte ansagen“ unter ⚙︎). Beim Ausschalten
+  verstummt auch eine gerade laufende Ansage sofort.
 
 ### Eigener Dart-Zähler
 * **Spieler anlegen** (👥): Profile mit Gesamtstatistik – Spiele, Siege, Average, First 9, 180er, 140+,
