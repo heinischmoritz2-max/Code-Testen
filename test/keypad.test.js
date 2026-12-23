@@ -32,7 +32,7 @@ function fakeRoot() {
   return {
     cls, nums,
     classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)) },
-    querySelector: () => ({ classList: { toggle() {} } }),
+    querySelector: () => ({ classList: { toggle() {} }, setAttribute() {} }),
     querySelectorAll: (sel) => (sel === '.num' ? nums : []),
     set innerHTML(v) { this.html = v; },
   };
@@ -68,4 +68,18 @@ test('DartPad: Triple-Bull und gesperrte Eingabe melden sich, ohne Dart', () => 
   pad.press('T'); pad.press('20');
   assert.equal(got.length, 0);
   assert.deepEqual(errs, ['Triple-Bull gibt es nicht', 'Der Bot ist am Wurf']);
+});
+
+test('DartPad: ausdrückliche Single-Taste setzt Double/Triple zurück', () => {
+  const got = [];
+  const root = fakeRoot();
+  const pad = new DartPad(root, { onDart: (s) => got.push(s.name) });
+  assert.match(root.html, /data-key="S"/);
+  assert.match(root.html, /Miss/);
+  pad.press('T'); pad.press('S');
+  assert.equal(pad.mult, 1);
+  assert.ok(!root.cls.has('m3'));
+  pad.press('19');
+  pad.press('D'); pad.press('S'); pad.press('S'); pad.press('25');
+  assert.deepEqual(got, ['S19', '25']);
 });

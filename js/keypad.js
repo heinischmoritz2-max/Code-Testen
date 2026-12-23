@@ -1,5 +1,5 @@
 // Tastenfeld für die Eingabe einzelner Darts (fest im Spielbildschirm).
-// Double/Triple gelten für den nächsten Dart und springen danach auf Single zurück.
+// Single/Double/Triple gelten für den nächsten Dart; danach springt die Auswahl auf Single zurück.
 import { seg } from './board.js';
 
 /**
@@ -35,17 +35,21 @@ export class DartPad {
   }
 
   build() {
-    const b = (key, html, cls = '') => `<button type="button" data-key="${key}" class="${cls}">${html}</button>`;
+    const b = (key, html, cls = '', label = '') => `<button type="button" data-key="${key}" class="${cls}"${label ? ` aria-label="${label}"` : ''}>${html}</button>`;
     const nums = Array.from({ length: 20 }, (_, i) => b(String(i + 1), String(i + 1), 'num')).join('');
     this.root.innerHTML = `
-      <div class="pad-top">
+      <div class="pad-mult" role="group" aria-label="Multiplikator für den nächsten Dart">
+        ${b('S', 'Single', 'mod s')}
         ${b('D', 'Double', 'mod d')}
         ${b('T', 'Triple', 'mod t')}
-        ${b('25', '25<small>Single-Bull</small>', 'bull')}
-        ${b('B', 'Bull<small>50</small>', 'bull')}
       </div>
       <div class="pad-nums">${nums}</div>
-      <div class="pad-bottom">${b('0', '0 <small>Daneben</small>', 'miss')}</div>`;
+      <div class="pad-bottom">
+        ${b('25', '25<small>Single-Bull</small>', 'bull')}
+        ${b('B', '50<small>Bull</small>', 'bull', 'Bull 50')}
+        ${b('0', '0<small>Miss</small>', 'miss', 'Daneben (0)')}
+      </div>`;
+    // Nur „click“: ein Tipp = genau ein Klick (kein zusätzliches touchend/pointerup → kein doppelter Dart)
     this.root.onclick = (e) => {
       const btn = e.target.closest('button[data-key]');
       if (btn) this.press(btn.dataset.key);
@@ -55,9 +59,10 @@ export class DartPad {
 
   /** Eine Taste drücken (auch für Tests). Gibt das Feld zurück oder null. */
   press(key) {
+    if (key === 'S') { this.setMult(1); return null; }
     if (key === 'D' || key === 'T') {
       const m = key === 'D' ? 2 : 3;
-      this.setMult(this.mult === m ? 1 : m);
+      this.setMult(this.mult === m ? 1 : m); // zweimal gedrückt = zurück auf Single
       return null;
     }
     const blocked = this.canEnter();
@@ -73,8 +78,11 @@ export class DartPad {
     this.mult = m;
     this.root.classList.toggle('m2', m === 2);
     this.root.classList.toggle('m3', m === 3);
-    this.root.querySelector('[data-key="D"]')?.classList.toggle('active', m === 2);
-    this.root.querySelector('[data-key="T"]')?.classList.toggle('active', m === 3);
+    for (const [k, v] of [['S', 1], ['D', 2], ['T', 3]]) {
+      const el = this.root.querySelector(`[data-key="${k}"]`);
+      el?.classList.toggle('active', m === v);
+      el?.setAttribute('aria-pressed', String(m === v));
+    }
     const pre = m === 2 ? 'D' : m === 3 ? 'T' : '';
     this.root.querySelectorAll('.num').forEach((n) => { n.textContent = pre + n.dataset.key; });
   }

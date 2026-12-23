@@ -314,3 +314,21 @@ test('Gerät kann mehrere Kameras: A abschalten, während B gerade startet → K
   assert.equal(set.run(A.id).state, 'running');
   assert.equal(set.run(B.id).state, 'running');
 });
+
+test('Manueller Dartmodus: suspend hält alle an, merkt die Auswahl, nichts startet von selbst; resume startet wieder', async () => {
+  const { set, media, cams, store } = setup({ devices: [dev('a', 'C920'), dev('b', 'C920')] });
+  const [s1, s2] = [set.add(), set.add()];
+  await set.startAll();
+  assert.equal(cams.size, 2);
+  set.suspend();
+  assert.equal(cams.size, 0, 'keine Kamera meldet sich mehr bei der Auswertung');
+  assert.equal(set.anyRunning(), false);
+  assert.deepEqual(store.get('usbCams').slots.map((s) => s.want), [true, true], 'Auswahl bleibt gespeichert');
+  set.revive(); // Rückkehr in die App
+  media.plug([dev('c', 'C922')]); // Hub-Ereignis
+  await wait(40);
+  assert.equal(set.anyRunning(), false, 'im manuellen Modus startet nichts von selbst');
+  set.resume();
+  await wait(20);
+  assert.deepEqual([s1, s2].map((s) => set.run(s.id).state), ['running', 'running']);
+});

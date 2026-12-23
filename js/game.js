@@ -9,7 +9,8 @@ export const DEFAULT_CONFIG = {
   startScore: 501,
   outMode: 'double',   // 'double' | 'master' | 'single'
   inMode: 'single',    // 'single' | 'double'
-  legsToWin: 1,
+  legsToWin: 1,        // mit Sätzen: Legs je Satz
+  setsToWin: 1,        // 1 = ohne Sätze (nur Legs)
   players: ['Player 1', 'Player 2'],
   firstPlayer: 0,      // wer das erste Leg beginnt (z. B. nach dem Ausbullen)
 };
@@ -209,7 +210,10 @@ export class X01Game {
       legStarter: Math.min(Math.max(0, cfg.firstPlayer | 0), cfg.players.length - 1),
       current: Math.min(Math.max(0, cfg.firstPlayer | 0), cfg.players.length - 1),
       legNo: 1,
+      setNo: 1,
+      setStarter: Math.min(Math.max(0, cfg.firstPlayer | 0), cfg.players.length - 1),
       legOver: false,
+      setOver: false,
       finished: false,
       winner: null,
       turns: [],
@@ -239,6 +243,8 @@ export class X01Game {
       name,
       score: cfg.startScore,
       legs: 0,
+      setLegs: 0,
+      sets: 0,
       opened: cfg.inMode !== 'double',
       darts: 0,
       points: 0,
@@ -337,10 +343,8 @@ export class X01Game {
       turn.checkout = true;
       turn.complete = true;
       this.finishTurn();
-      p.legs++;
       p.checkouts.push(turn.startScore);
-      s.legOver = true;
-      if (p.legs >= cfg.legsToWin) { s.finished = true; s.winner = s.current; }
+      this.winLeg(s.current);
       return;
     }
     if (turn.darts.length >= 3) turn.complete = true;
@@ -366,10 +370,8 @@ export class X01Game {
         p.score = 0;
         turn.checkout = true;
         this.finishTurn();
-        p.legs++;
         p.checkouts.push(turn.startScore);
-        s.legOver = true;
-        if (p.legs >= cfg.legsToWin) { s.finished = true; s.winner = s.current; }
+        this.winLeg(s.current);
         return;
       }
     }
@@ -419,12 +421,40 @@ export class X01Game {
     });
   }
 
+  /**
+   * Leg gewonnen. Ohne Sätze (setsToWin 1) endet das Spiel bei legsToWin Legs. Mit Sätzen gewinnt legsToWin Legs
+   * den Satz, setsToWin Sätze das Spiel; im neuen Satz zählen die Legs wieder von 0.
+   */
+  winLeg(i) {
+    const s = this.state;
+    const cfg = this.config;
+    const p = s.players[i];
+    p.legs++;
+    p.setLegs = (p.setLegs || 0) + 1;
+    s.legOver = true;
+    if (p.setLegs < cfg.legsToWin) return;
+    p.sets = (p.sets || 0) + 1;
+    s.setOver = true;
+    if (p.sets >= this.setsToWin) { s.finished = true; s.winner = i; }
+  }
+
+  get setsToWin() { return Math.max(1, Math.min(13, Number(this.config.setsToWin) | 0 || 1)); }
+
   startNextLeg() {
     const s = this.state;
     const cfg = this.config;
     s.legNo++;
     s.legOver = false;
-    s.legStarter = (s.legStarter + 1) % s.players.length;
+    if (s.setOver) {
+      // neuer Satz: Legs je Satz zurück auf 0, der Beginner des Satzes wechselt
+      s.setOver = false;
+      s.setNo = (s.setNo || 1) + 1;
+      s.setStarter = ((s.setStarter ?? s.legStarter) + 1) % s.players.length;
+      s.legStarter = s.setStarter;
+      for (const p of s.players) p.setLegs = 0;
+    } else {
+      s.legStarter = (s.legStarter + 1) % s.players.length;
+    }
     s.current = s.legStarter;
     for (const p of s.players) {
       p.score = cfg.startScore;
@@ -463,6 +493,7 @@ export class X01Game {
       darts: p.darts,
       points: p.points,
       legs: p.legs,
+      sets: p.sets || 0,
       s180: turns.filter((t) => t.score === 180).length,
       s140: turns.filter((t) => t.score >= 140).length,
       s100: turns.filter((t) => t.score >= 100).length,
@@ -489,12 +520,15 @@ export class X01Game {
       config: this.config,
       matchId: this.config.id,
       legNo: s.legNo,
+      setNo: s.setNo || 1,
+      setsToWin: this.setsToWin,
       current: s.current,
       finished: s.finished,
       legOver: s.legOver,
+      setOver: !!s.setOver,
       winner: s.winner,
       players: s.players.map((p, i) => ({
-        name: p.name, score: p.score, legs: p.legs, average: +this.average(i).toFixed(2), darts: p.darts, best: p.best,
+        name: p.name, score: p.score, legs: p.legs, setLegs: p.setLegs ?? p.legs, sets: p.sets || 0, average: +this.average(i).toFixed(2), darts: p.darts, best: p.best,
       })),
       turn: {
         player: s.turn.player,

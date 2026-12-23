@@ -85,13 +85,14 @@ export class PlayerStore {
       startScore: game.config.startScore,
       outMode: game.config.outMode,
       legsToWin: game.config.legsToWin,
+      setsToWin: (game.config.mode || 'x01') === 'x01' && game.config.setsToWin > 1 ? game.config.setsToWin : undefined,
       winner: s.winner,
       players: s.players.map((p, i) => {
         const st = game.playerStats(i);
         const part = participants[i] || {};
         return {
           name: p.name, profileId: part.profileId || null, bot: part.bot || null,
-          legs: st.legs, average: st.average, first9: st.first9, darts: st.darts, s180: st.s180,
+          legs: st.legs, sets: st.sets || null, average: st.average, first9: st.first9, darts: st.darts, s180: st.s180,
           highestCheckout: st.highestCheckout, checkoutPct: st.checkoutPct,
           hitRate: st.hitRate ?? null, bestLeg: st.bestLeg ?? null, mpr: st.mpr ?? null,
           result: st.result ?? null, successes: st.successes ?? null,

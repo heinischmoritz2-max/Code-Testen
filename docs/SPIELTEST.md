@@ -1,4 +1,4 @@
-# Spieltest am echten Board: Zählen und mehrere Kameras
+# Spieltest am echten Board: Manueller Modus, Zählen und mehrere Kameras
 
 Diese Anleitung prüft die Korrekturen vom 13.12.2026 (siehe [AUDIT-ZAEHLEN-KAMERAS.md](AUDIT-ZAEHLEN-KAMERAS.md))
 am echten Aufbau. Jeder Schritt hat ein **erwartetes Ergebnis**. Bitte trage ein, was du **tatsächlich** siehst.
@@ -19,6 +19,32 @@ am echten Aufbau. Jeder Schritt hat ein **erwartetes Ergebnis**. Bitte trage ein
 **Protokoll der App:** Tab „Schnittstelle“ unter der Scheibe → „Letzte Ereignisse“. Dort steht z. B.
 „doppeltes ‚Weiter‘ ignoriert“, „späte Meldung dem letzten Dart zugeordnet“ oder „Meldung verworfen“.
 Bei einem Fehler bitte davon ein Bildschirmfoto machen.
+
+## Teil M – Manueller Dartmodus (iPhone und iPad, ohne Kamera)
+
+Vorbereitung: Auf dem Startbildschirm **„Manueller Dartmodus“** tippen → „Spiel auswählen“: **501**, zwei Spieler,
+„Wer beginnt?“ = Reihenfolge, **Spiel starten**. Korrekturfenster an (Standard 5 s).
+
+| Nr | Schritt | Erwartet | Art |
+|---|---|---|---|
+| M1 | Beim ersten Öffnen im manuellen Modus auf das iPhone/iPad achten. | **Keine** Frage nach Kamerazugriff. Oben steht „✍︎ Manuell“, keine Kamera-Bedienung, kein Kamerasymbol. | [Simuliert ✓] [Gerät] |
+| M2 | Spieler 1: **Triple, 20** dreimal → „Weiter“. | 501 → **321**. „Weiter“ wechselt sofort zu Spieler 2. | [Simuliert ✓] [Gerät] |
+| M3 | Spieler 2: **Single, 20 · Double, 20 · 25** → „Weiter“. | 501 → **416** (20 + 40 + 25). Nach jedem Dart springt die Auswahl auf **Single** zurück. | [Simuliert ✓] [Gerät] |
+| M4 | Spieler 1: dreimal Triple 20 → „Weiter“. | 321 → **141**. | [Simuliert ✓] [Gerät] |
+| M5 | Spieler 2: Triple 20, dann **Rückgängig**. | Nur dieser eine Dart verschwindet (416). | [Simuliert ✓] [Gerät] |
+| M6 | Triple 19 eintragen, dann den Dart **antippen** und Triple 20 tippen (Korrigieren). Dann zweimal **0** (Miss), „Weiter“. | T19 wird zu T20 → **356**. Miss zählt 0. | [Simuliert ✓] [Gerät] |
+| M7 | Spieler 1: Triple 20, Triple 20, **20** (Rest 1). | **Überworfen (Bust)**, Stand bleibt **141**. „Weiter“. | [Simuliert ✓] [Gerät] |
+| M8 | Spieler 2: **50, 50, 0** → „Weiter“. | 356 → **256**. | [Simuliert ✓] [Gerät] |
+| M9 | Oben links ‹ zum Startbildschirm. | „▶ Spiel fortsetzen · … · Manueller Dartmodus“. Antippen → Stand unverändert. | [Simuliert ✓] [Gerät] |
+| M10 | App ganz schließen (vom Home-Bildschirm wegwischen) und neu öffnen. | Manueller Modus, Stand 141 : 256, Spieler 1 dran. | [Simuliert ✓] Neuladen · [Gerät] |
+| M11 | Spieler 1: **Triple 20, Triple 19, Double 12**. | Checkout 141 → „🏆 … gewinnt das Spiel!“ | [Simuliert ✓] [Gerät] |
+| M12 | Schnell hintereinander zweimal auf **20** tippen (Doppeltipp). | Genau **zwei** Darts (S20, S20), kein Zoomen, kein dritter Dart. | [Gerät] |
+| M13 | Gerät drehen (hoch ↔ quer), iPhone und iPad. | Nichts ragt seitlich heraus; „Weiter“ ist ohne Scrollen sichtbar (iPhone SE: knapp); Tasten gut zu treffen. | [Simuliert ✓] Größen · [Gerät] |
+| M14 | Mitten im Spiel oben auf „✍︎ Manuell“ tippen. | Rückfrage „Ein Spiel läuft … bleibt erhalten“. Abbrechen → bleibt manuell. Bestätigen → Kameramodus mit **demselben** Spielstand. | [Simuliert ✓] [Gerät] |
+
+Simuliert heißt hier: Chromium mit den Bildschirmgrößen 375×667, 390×844, 430×932, 844×390, 820×1180 und
+1180×820 (`node test/e2e/manueller-modus.cjs`). Safari auf echten Geräten verhält sich in Details anders
+(Tippen, Sicherheitsbereiche, Tastatur) – darum bleibt [Gerät] offen.
 
 ## Teil A – Zählen
 
@@ -74,6 +100,7 @@ Bei B1 bitte immer melden, was erschien. Daran hängt, ob am iPad zwei USB-Kamer
 ```bash
 npm test                                   # Unit-Tests, u. a. fusion-sammler, idempotenz, localcams
 npx --yes http-server -p 8080 -c-1 . &     # App lokal
+node test/e2e/manueller-modus.cjs /tmp/mm  # Teil M (ganzes Spiel, sechs Bildschirmgrößen, Bildschirmfotos)
 node test/e2e/zaehlen-integritaet.cjs      # Teil A (Logik, eingespeiste Kamera-Meldungen)
 node test/e2e/kameraverwaltung.cjs /tmp/dartcam-e2e   # Teil B (braucht zusätzlich PeerJS-Server :9000, siehe test/e2e/README.md)
 ```

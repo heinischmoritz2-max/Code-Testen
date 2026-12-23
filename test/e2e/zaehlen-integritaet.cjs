@@ -29,8 +29,9 @@ const { chromium } = require('playwright');
   // 1) Ansicht mehrmals verlassen und wieder öffnen
   for (let i = 0; i < 3; i++) {
     await p.click('#view-master [data-go="home"]');
-    await p.click('#view-home [data-go="master"]');
+    await p.click('#view-home [data-play="camera"]'); // Kameramodus (ohne laufendes Spiel öffnet sich „Spiel auswählen“)
     await p.waitForTimeout(150);
+    if (await p.isVisible('#dlg-newgame')) await p.click('#dlg-newgame button[value="cancel"]');
   }
   const navOk = await p.evaluate(() => document.querySelector('#view-master').classList.contains('active') && performance.getEntriesByType('navigation').length === 1);
   ok('Ansicht 3× verlassen und wieder geöffnet (ohne Neuladen)', navOk);

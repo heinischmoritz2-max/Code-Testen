@@ -131,20 +131,45 @@ document.addEventListener('visibilitychange', () => {
   if (camView.inited) camView.onVisibility(visible);
   if (!visible) return;
   if (master.localCam?.running || master.usbCams?.anyRunning() || camView.cam?.running) keepAwake(true);
-  // iOS beendet die Kamera beim App-Wechsel manchmal ganz → neu starten
-  master.reviveLocalCam();
-  master.usbCams?.revive();
+  // iOS beendet die Kamera beim App-Wechsel manchmal ganz → neu starten (nicht im manuellen Dartmodus)
+  if (master.playMode === 'camera') {
+    master.reviveLocalCam();
+    master.usbCams?.revive();
+  }
   camView.reviveCam();
 });
 
 function showView(name) {
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
+  if (name === 'home') renderHomeResume();
   if (name === 'master') master.init();
   if (name === 'camera') camView.init();
   if (name === 'watch') watchView.init();
   // Zuschauer-Link behält seinen Code in der Adresse (sonst funktioniert Neuladen nicht mehr)
   const keep = name === 'watch' ? location.search : '';
   history.replaceState(null, '', name === 'home' ? location.pathname : `${location.pathname}${keep}#${name}`);
+}
+
+/** Gespeichertes laufendes Spiel (für „Spiel fortsetzen“ auf dem Startbildschirm), ohne es zu laden. */
+function savedMatchInfo() {
+  if (master.inited) {
+    const g = master.game;
+    return master.mode === 'local' && master.matchInProgress() ? { players: g.state.players.map((p) => p.name), config: g.config } : null;
+  }
+  const m = store.get('match', null);
+  if (!m || m.v !== 1 || !m.game?.config || !(Date.now() - (m.savedAt || 0) < 12 * 3600e3) || !m.game.actions?.length) return null;
+  return { players: (m.game.config.players || []).map(String), config: m.game.config };
+}
+
+function renderHomeResume() {
+  const info = savedMatchInfo();
+  const btn = $('#btn-home-resume');
+  if (!btn) return;
+  btn.hidden = !info;
+  if (!info) return;
+  const c = info.config;
+  const what = master.historyModeName({ ...c, mode: c.mode || 'x01' });
+  $('#home-resume-info').textContent = `${what} · ${info.players.slice(0, 4).join(' – ')} · ${master.playMode === 'manual' ? 'Manueller Dartmodus' : 'Kameramodus'}`;
 }
 
 /** „3840×2160“ → „4K (3840×2160)“ für die Anzeige. */
@@ -269,18 +294,108 @@ const master = {
     this.setTarget(settings.target);
     setInterval(() => this.renderStatus(), 2000); // Verbindungen ändern sich auch ohne Spielaktion
     this.playerStore = new PlayerStore({ load: () => store.get('players', null), save: (d) => store.set('players', d) });
-    this.mode = settings.detectOnly ? 'detect' : 'local';
+    this.mode = this.baseMode();
     this.restoreLocalGame({ announce: true });
     this.bindUi();
     this.bindNewGame();
     this.bindPlayers();
-    this.openHub();
-    fillCameraSelect($('#local-cam-select'), store.get('localCamId', ''));
+    this.applyPlayMode();
     this.render();
     this.maybeBot(); // wiederhergestelltes Spiel: der Bot kann gerade am Wurf sein
+    // Manueller Dartmodus: keine Kopplung, keine Kamera, keine Kameraerlaubnis – erst beim Wechsel in den Kameramodus
+    if (this.playMode === 'camera') this.initCameraServices();
+  },
+
+  // ---------- Zwei Modi: Kameramodus und Manueller Dartmodus (gleiche Spiel-Logik) ----------
+  playMode: store.get('playMode', 'camera') === 'manual' ? 'manual' : 'camera',
+
+  /** Lokal zählen oder „nur erkennen“ (Letzteres gibt es nur im Kameramodus). */
+  baseMode() { return settings.detectOnly && this.playMode === 'camera' ? 'detect' : 'local'; },
+
+  /** Alles, was Kameras braucht: Kopplung mit Zusatzgeräten, Kamera dieses Geräts, USB-Kameras, Bluetooth. Einmalig. */
+  initCameraServices() {
+    if (this.camServicesOn) return;
+    this.camServicesOn = true;
+    this.openHub();
+    fillCameraSelect($('#local-cam-select'), store.get('localCamId', ''));
     this.initUsbCams();
     this.initCamCenter();
     this.initBluetooth();
+  },
+
+  /** Darstellung zum Modus: im manuellen Modus großes Tastenfeld, keine Kamera-Bedienung. */
+  applyPlayMode() {
+    const manual = this.playMode === 'manual';
+    const view = $('#view-master');
+    view.classList.toggle('manual-mode', manual);
+    const btn = $('#btn-play-mode');
+    btn.textContent = manual ? '✍︎ Manuell' : '📷 Kamera';
+    btn.setAttribute('aria-label', `${manual ? 'Manueller Dartmodus' : 'Kameramodus'} – Modus wechseln`);
+    // Einzelne Darts kommen im manuellen Modus aus dem großen Tastenfeld; der Dialog dient dort der Summen-Eingabe
+    $('#btn-keypad').textContent = manual ? 'Σ Summe' : '⌨︎ Eingabe';
+    // Tastenfeld, Knöpfe und Schnitt: im manuellen Modus in eine eigene Spalte (iPad quer: daneben, sonst darunter)
+    const pad = $('#dart-pad-wrap'), actions = $('#actions'), avg = $('#avg-box');
+    if (manual) {
+      // zwei Spalten (iPad quer, iPhone quer): Schnitt links unter dem Spielstand; eine Spalte: unter dem Tastenfeld
+      this.twoCols ||= matchMedia('(min-width: 861px), (orientation: landscape) and (max-height: 520px)');
+      this.twoCols.onchange = () => this.applyPlayMode();
+      $('#pad-panel').append(pad, actions);
+      (this.twoCols.matches ? $('.score-panel') : $('#pad-panel')).append(avg);
+      pad.open = true;
+    } else {
+      $('.score-panel').append(pad, actions, avg);
+      pad.open = store.get('dartPadOpen', true) !== false;
+    }
+  },
+
+  /** Ein Spiel läuft gerade (begonnen, nicht beendet)? */
+  matchInProgress() {
+    const st = this.game?.state;
+    return !!st && !st.finished && (this.game.actions?.length > 0 || this.phase === 'bulloff');
+  },
+
+  /**
+   * Modus wechseln. Das laufende Spiel bleibt erhalten (gleiche Spiel-Logik); mitten im Spiel wird nachgefragt.
+   * Kameramodus → manuell: Kameras dieses Geräts anhalten (Auswahl bleibt), Kamera-Treffer werden nicht gewertet.
+   */
+  setPlayMode(mode, { ask = true } = {}) {
+    mode = mode === 'manual' ? 'manual' : 'camera';
+    if (mode === this.playMode) return true;
+    if (mode === 'manual' && this.mode === 'online') { toast('Zuerst das Online-Spiel beenden'); return false; }
+    const label = mode === 'manual' ? 'Manuellen Dartmodus' : 'Kameramodus';
+    if (ask && this.matchInProgress() && !confirm(`Ein Spiel läuft. In den ${label} wechseln? Das Spiel bleibt erhalten und wird dort fortgesetzt.`)) return false;
+    this.playMode = mode;
+    store.set('playMode', mode);
+    if (!this.inited) return true; // Rest erledigt init()
+    if (mode === 'manual') {
+      this.suspendCams();
+      if (this.mode === 'detect') { this.mode = 'local'; this.detectTurn = []; this.restoreLocalGame(); }
+    } else {
+      if (this.mode === 'local' && settings.detectOnly) { this.mode = 'detect'; this.detectTurn = []; }
+      if (this.camServicesOn) this.resumeCams();
+      else this.initCameraServices();
+    }
+    this.applyPlayMode();
+    this.render();
+    toast(mode === 'manual' ? 'Manueller Dartmodus – Punkte über das Tastenfeld' : 'Kameramodus');
+    return true;
+  },
+
+  /** Kameras dieses Geräts anhalten; die Auswahl („soll laufen“) bleibt gespeichert (für den manuellen Modus). */
+  suspendCams() {
+    if (this.localCam?.running) {
+      const want = store.get('mainCamWant', false);
+      this.stopLocalCam();
+      store.set('mainCamWant', want);
+    }
+    this.usbCams?.suspend();
+    keepAwake(false);
+  },
+
+  /** Zurück im Kameramodus: was vorher lief, wieder starten (Kameraerlaubnis ist dann schon erteilt). */
+  resumeCams() {
+    if (store.get('mainCamWant', false) && this.registry.prefs(this.mainCamId()).enabled && !this.localCam?.running) this.startLocalCam();
+    this.usbCams?.resume();
   },
 
   /**
@@ -783,9 +898,15 @@ const master = {
         if (this.mode !== 'detect' && this.game.state.turn.total != null) return toast('Summen-Eingabe: mit „Rückgängig“ zurücknehmen und neu eintragen', 4000);
         this.selected = this.selected === i ? -1 : i;
         this.render();
-        if (this.selected >= 0) toast(`Dart ${i + 1}: Tippe auf die Scheibe oder ins Tastenfeld`);
+        if (this.selected >= 0) toast(this.playMode === 'manual' ? `Dart ${i + 1} korrigieren: neuen Wert im Tastenfeld tippen` : `Dart ${i + 1}: Tippe auf die Scheibe oder ins Tastenfeld`);
       };
     });
+    // Besuch über dem Tastenfeld: Dart antippen = korrigieren (wie die Felder oben)
+    $('#visit-sum').onclick = (e) => {
+      const b = e.target.closest('[data-vi]');
+      if (b) $(`#turn-darts .dart-box[data-i="${b.dataset.vi}"]`)?.click();
+    };
+    $('#btn-play-mode').onclick = () => this.setPlayMode(this.playMode === 'manual' ? 'camera' : 'manual');
     $$('.tab').forEach((t) => {
       t.onclick = () => {
         $$('.tab').forEach((x) => x.classList.toggle('active', x === t));
@@ -902,7 +1023,7 @@ const master = {
         ? `Cricket · ${sum.config.cricketVariant === 'cutthroat' ? 'Cut-Throat' : 'Standard'} · Leg ${sum.legNo}`
         : this.isAtc()
         ? `Around the Clock · ${ATC_HIT_LABEL[sum.config.atcHit] || ''}${sum.config.atcBull ? ' · mit Bull' : ''}${sum.config.atcJump ? ' · Springen' : ''} · Leg ${sum.legNo}`
-        : `${sum.config.startScore} · ${{ double: 'Double Out', master: 'Master Out', single: 'Single Out' }[sum.config.outMode]} · Leg ${sum.legNo}`;
+        : `${sum.config.startScore} · ${{ double: 'Double Out', master: 'Master Out', single: 'Single Out' }[sum.config.outMode]} · ${sum.setsToWin > 1 ? `Satz ${sum.setNo} · ` : ''}Leg ${sum.legNo}`;
       playersEl.innerHTML = sum.players.map((p, i) => `
         <div class="player ${i === sum.current && !sum.finished ? 'active' : ''} ${sum.winner === i ? 'winner' : ''}${p.out ? ' out' : ''}">
           <div class="p-name">${escapeHtml(p.name)}${this.mode === 'online' && i === this.myIndex ? ' <small>(du)</small>' : ''}${this.participant(i)?.bot ? ` <span class="bot">🤖 Ø ~${botLevel(this.participant(i).bot).average}</span>` : ''}</div>
@@ -913,7 +1034,7 @@ const master = {
             ? `<span>Legs ${p.legs}</span><span>MPR ${p.mpr != null ? p.mpr.toFixed(2) : '–'}</span><span>Offen ${p.open.length}</span><span>Darts ${p.darts}</span>`
             : this.isAtc()
             ? `<span>Legs ${p.legs}</span><span>Ziel ${escapeHtml(p.display)}</span><span>Treffer ${p.hitRate != null ? fmtAvg(p.hitRate) + ' %' : '–'}</span><span>Darts ${p.darts}</span>`
-            : ((a) => `<span>Legs ${p.legs}</span><span>Ø ${fmtAvg(a.match)}</span><span>First 9 ${fmtAvg(a.first9)}</span><span>Darts ${p.darts}</span>`)(liveAverages(this.game, i))}</div>
+            : ((a) => `${sum.setsToWin > 1 ? `<span>Sätze ${p.sets}</span><span>Legs ${p.setLegs}</span>` : `<span>Legs ${p.legs}</span>`}<span>Ø ${fmtAvg(a.match)}</span><span>First 9 ${fmtAvg(a.first9)}</span><span>Darts ${p.darts}</span>`)(liveAverages(this.game, i))}</div>
         </div>`).join('');
     }
 
@@ -937,7 +1058,8 @@ const master = {
     });
     const trTurn = this.isTraining() ? this.game.turnInfo(sum) : null;
     $('#turn-total').textContent = trTurn ? trTurn.value : this.isAtc() ? `+${sum.turn.score}` : sum.turn.score;
-    $('.turn-total small').textContent = trTurn ? trTurn.label : this.isAtc() ? 'Felder weiter' : this.isCricket() ? 'Marks' : 'Aufnahme';
+    $('.turn-total small').textContent = trTurn ? trTurn.label : this.isAtc() ? 'Felder weiter' : this.isCricket() ? 'Marks' : 'Besuch';
+    this.renderVisitSum(sum);
 
     // Nicht erkannter Dart: Auswahl anbieten, nie selbst entscheiden
     const ui = darts.findIndex((d) => d.unknown);
@@ -961,6 +1083,7 @@ const master = {
     if (movedCams.length) msg += `⚠️ Kamera verschoben (${movedCams.map((c) => escapeHtml(c.name)).join(', ')}) – bitte neu kalibrieren. `;
     if (sum.finished && sum.tie) msg += `🤝 Punktgleich – ${escapeHtml(sum.players[sum.winner].name)} gewinnt nach Treffern/Darts`;
     else if (sum.finished) msg += `🏆 ${escapeHtml(sum.players[sum.winner].name)} gewinnt das Spiel!`;
+    else if (sum.setOver) msg += `🏅 Satz an ${escapeHtml(sum.players[sum.current].name)} – „Weiter“ für den nächsten Satz`;
     else if (sum.legOver) msg += `🎯 Leg an ${escapeHtml(sum.players[sum.current].name)} – „Weiter“ für das nächste Leg`;
     else if (ui >= 0) msg += `Dart ${ui + 1} nicht erkannt – bitte eintragen, sonst geht es nicht weiter`;
     else if (sum.turn.bust) msg += '💥 Überworfen (Bust) – Darts ziehen';
@@ -1056,6 +1179,7 @@ const master = {
     // Trainingsspiele haben keine Legs: ein Checkout bei 121 beendet nur einen Versuch
     if (t.checkout && !(this.isTraining() && !sum.finished)) {
       extra.push(['leg_completed', { winner: player, legNo: sum.legNo, legs: sum.players.map((p) => p.legs) }]);
+      if (sum.setOver) extra.push(['set_completed', { winner: player, setNo: sum.setNo, sets: sum.players.map((p) => p.sets) }]);
       if (sum.finished) extra.push(['match_completed', { winner: player, players: sum.players }]);
     }
     return {
@@ -1529,6 +1653,8 @@ const master = {
 
   // ---------- Kamera-Ereignisse ----------
   onCameraEvent(ev) {
+    // Manueller Dartmodus: Kameras zählen nie mit (auch keine verspätete Meldung von vor dem Wechsel)
+    if (this.playMode === 'manual' && ['dart', 'takeout', 'removal'].includes(ev.type)) return;
     const cam = this.cams.get(ev.camId);
     // Deaktivierte Kameras und Übersichtskameras: Erkennung wird nicht verwendet (sofort, auch bevor das
     // Zusatzgerät das Anhalten bestätigt hat)
@@ -1578,6 +1704,7 @@ const master = {
   pulling() { return this.boardDirty && Date.now() < (this.pullUntil || 0); },
 
   onFusedDart(res, dets) {
+    if (this.playMode === 'manual') return;
     // Vor dem letzten „Weiter“ erkannt, aber erst danach fertig ausgewertet → gehört NICHT dem nächsten Spieler
     if (Number.isFinite(res.detectedAt) && Number.isFinite(this.lastNextAt) && res.detectedAt < this.lastNextAt) {
       this.logApi(`Kamera-Treffer ${scoreAt(res.point.x, res.point.y).name} vor „Weiter“ erkannt – nicht der nächsten Aufnahme zugerechnet`);
@@ -1835,10 +1962,29 @@ const master = {
     this.afterChange();
   },
 
+  /** Besuch über dem Tastenfeld (manueller Modus): wer wirft, Rest, die drei Darts, Summe, Korrektur-Hinweis. */
+  renderVisitSum(sum) {
+    const box = $('#visit-sum');
+    if (!box || this.playMode !== 'manual') return;
+    const t = sum.turn;
+    const p = sum.players[t.player];
+    const x01 = !this.isTraining() && !this.isAtc() && !this.isCricket();
+    const darts = [0, 1, 2].map((i) => {
+      const d = t.darts[i];
+      const txt = t.total != null ? (i === 0 ? `Σ ${t.total}` : '') : d ? (d.unknown ? '?' : d.name) : '–';
+      return `<button type="button" class="vs-dart${d ? ' filled' : ''}${this.selected === i ? ' sel' : ''}" data-vi="${i}" aria-label="Dart ${i + 1}${d ? `: ${escapeHtml(d.name)}` : ''} – antippen zum Korrigieren">${escapeHtml(txt)}</button>`;
+    }).join('');
+    const hint = this.selected >= 0 ? `Dart ${this.selected + 1} korrigieren – neuen Wert tippen` : t.darts.length ? 'Korrigieren: Dart antippen' : 'Punkte eingeben';
+    box.innerHTML = `<div class="vs-head"><span>Besuch · <b>${escapeHtml(p?.name || '')}</b></span>${x01 && p ? `<span>Rest <b>${p.score}</b></span>` : ''}</div>
+      <div class="vs-row">${darts}<span class="vs-total">${escapeHtml(String($('#turn-total').textContent))}</span></div>
+      <small class="${this.selected >= 0 ? 'vs-fix' : 'muted'}">${hint}</small>`;
+  },
+
   renderBullOff() {
     const panel = $('.score-panel');
     const on = this.phase === 'bulloff' && !!this.bull;
     panel.classList.toggle('bulloff-mode', on);
+    $('#view-master').classList.toggle('bulloff-on', on); // manueller Modus: Scheibe zum Antippen einblenden
     $('#bulloff').hidden = !on;
     if (!on) return;
     const b = this.bull;
@@ -2383,6 +2529,10 @@ const master = {
     f.outMode.value = g.outMode;
     f.inMode.value = g.inMode;
     f.legsToWin.value = g.legsToWin;
+    f.setsToWin.value = String([1, 2, 3, 4, 5, 7].includes(Number(g.setsToWin)) ? Number(g.setsToWin) : 1);
+    const legsLabel = () => { $('#ng-legs-label').textContent = Number(f.setsToWin.value) > 1 ? 'Legs je Satz' : 'Legs zum Sieg'; };
+    f.setsToWin.onchange = legsLabel;
+    legsLabel();
     f.starter.value = g.starter || 'bull';
     const online = this.mode === 'online';
     // Namen geänderter Profile übernehmen, gelöschte Profile als Gast behalten
@@ -2404,6 +2554,7 @@ const master = {
         mode,
         startScore: Number(f.startScore.value), outMode: f.outMode.value, inMode: f.inMode.value,
         legsToWin: isTrainingMode(mode) ? 1 : Math.max(1, Number(legsInput.value) || 1),
+        setsToWin: mode === 'x01' ? Math.min(13, Math.max(1, Number(f.setsToWin.value) || 1)) : 1,
         atcHit: f.atcHit.value, atcBull: f.atcBull.checked, atcJump: f.atcJump.checked,
         cricketVariant: f.cricketVariant.value === 'cutthroat' ? 'cutthroat' : 'standard',
         coStart: Math.min(170, Math.max(2, Number(f.coStart.value) || 121)),
@@ -2504,7 +2655,7 @@ const master = {
       ? `Cricket${h.cricketVariant === 'cutthroat' ? ' (Cut-Throat)' : ''}`
       : h.mode === 'atc'
       ? `Around the Clock${h.atcHit === 'double' ? ' (Doubles)' : h.atcHit === 'triple' ? ' (Triples)' : ''}${h.atcBull ? ' + Bull' : ''}`
-      : `${h.startScore} ${h.outMode === 'double' ? 'DO' : h.outMode === 'master' ? 'MO' : 'SO'}`) + (h.legsToWin > 1 ? ` · First to ${h.legsToWin}` : '');
+      : `${h.startScore} ${h.outMode === 'double' ? 'DO' : h.outMode === 'master' ? 'MO' : 'SO'}`) + (h.setsToWin > 1 ? ` · ${h.setsToWin} Sätze à ${h.legsToWin} Legs` : h.legsToWin > 1 ? ` · First to ${h.legsToWin}` : '');
   },
 
   /** „Entwicklung über die Zeit“ im Spieler-Detail (neu zeichnen bei Kennzahl-/Zeitraumwechsel). */
@@ -2915,7 +3066,7 @@ const master = {
   /** Online-Spiel ist vorbei: lokales Spiel (Teilnehmer und Spielerliste passend) wiederherstellen. */
   endOnlineGame() {
     if (this.mode !== 'online') return;
-    this.mode = settings.detectOnly ? 'detect' : 'local';
+    this.mode = this.baseMode();
     this.restoreLocalGame();
     this.afterChange();
   },
@@ -3563,6 +3714,15 @@ function boot() {
     observe: $$('.score-panel > *'),
   });
   $('#btn-home-players').addEventListener('click', () => { showView('master'); master.openPlayers(); });
+  // Startbildschirm: Modus wählen. Läuft ein Spiel, geht es darin weiter (im gewählten Modus), sonst „Spiel auswählen“.
+  $$('[data-play]').forEach((b) => b.addEventListener('click', () => {
+    if (!master.setPlayMode(b.dataset.play)) return;
+    const running = master.inited ? master.matchInProgress() : !!savedMatchInfo();
+    showView('master');
+    if (!running) master.openNewGame();
+  }));
+  $('#btn-home-resume').addEventListener('click', () => showView('master'));
+  renderHomeResume();
   if (!window.isSecureContext) $('#https-warning').hidden = false;
   const params = new URLSearchParams(location.search);
   const hash = location.hash.replace('#', '');

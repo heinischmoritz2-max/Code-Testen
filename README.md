@@ -15,12 +15,31 @@ und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet w
 
 ## Funktionen
 
+### Zwei Modi: Manueller Dartmodus und Kameramodus
+Auf dem Startbildschirm wählst du, wie gezählt wird. Beide Modi nutzen **dieselbe Spiel-Logik**
+(Regeln, Statistik, Spielerprofile, Verlauf) – nur die Eingabe ist anders.
+
+* **Manueller Dartmodus** (✍️): Punkte über ein großes Tastenfeld eingeben – **Single / Double / Triple**,
+  1–20, **25**, **50** (Bull), **0** (Miss), *Rückgängig*, *Weiter* (Besuch bestätigen) und die Summen-Eingabe (*Σ Summe*).
+  Es wird **keine Kamera** gestartet und **keine Kameraerlaubnis** angefragt; auch die Kopplung mit
+  Zusatzgeräten bleibt aus. Darts antippen = **Korrigieren**. Ausbullen geht durch Antippen auf der Scheibe.
+  Layout passt sich an: iPhone hoch (Tastenfeld unter dem Spielstand, auf kleinen iPhones 25/50/0 im
+  Zahlenraster), iPhone quer und iPad quer (Spielstand links, Tastenfeld rechts mit Besuchs-Übersicht),
+  iPad hoch (eine Spalte, große Tasten). Alle Tasten sind mindestens 44 × 44 Punkt groß.
+* **Kameramodus** (🎯): wie bisher – Kameras erkennen die Treffer, Tastenfeld und Scheibe zum Korrigieren.
+* **Wechseln** über den Knopf oben (✍︎ Manuell / 📷 Kamera). Mitten im Spiel fragt die App nach; das Spiel
+  bleibt erhalten. Beim Wechsel in den manuellen Modus werden die Kameras dieses Geräts angehalten (ihre
+  Auswahl bleibt gespeichert) und Kamera-Treffer zählen nicht mehr; zurück im Kameramodus starten sie wieder.
+* **Spiel fortsetzen:** Läuft ein Spiel, zeigt der Startbildschirm „▶ Spiel fortsetzen“ mit Modus und Spielern.
+
 ### Eigener Dart-Zähler
 * **Spieler anlegen** (👥): Profile mit Gesamtstatistik – Spiele, Siege, Average, First 9, 180er, 140+,
   100+, höchstes Checkout, Checkout-Quote – und **Spielverlauf** der letzten Spiele.
 * **Neues Spiel** mit bis zu 8 Teilnehmern: Profile, Gäste und **Bots** beliebig gemischt,
   Reihenfolge per ↑/↓. Spielmodi:
-  * **X01:** 101–1001 (inkl. 901), Double/Master/Single Out, Double In, Legs.
+  * **X01:** 101–1001 (inkl. 701 und 901), Double/Master/Single Out, Double In, Legs und **Sätze**
+    („Sätze zum Sieg“ 2–7; dann gilt „Legs je Satz“, im neuen Satz zählen die Legs wieder ab 0 und der
+    Beginner des Satzes wechselt).
   * **Around the Clock:** Felder 1–20 der Reihe nach treffen, optional **Bull zum Abschluss**.
     Wählbar, was zählt (Single/Double/Triple, nur Doubles, nur Triples) und **Springen**
     (Double = 2, Triple = 3 Felder weiter; über Bull wird nie hinweggesprungen). Das aktuelle Ziel
@@ -262,8 +281,9 @@ Die Kalibrierung wird pro Gerät gespeichert. Nur wenn ein Gerät verschoben wur
 * **Weiter gedrückt, bevor gezogen wurde?** Kein Problem: Bis die Scheibe leer ist (höchstens ca. 8 s,
   jedes erkannte Ziehen verlängert um 4 s) zählen Kamera-Treffer nicht für den nächsten Spieler –
   eine beim Ziehen kurz ruhende Hand wird so nicht zum „Dart“.
-* **Ohne Kamera** (nur Antippen/Tastenfeld): Nach dem dritten Dart schaltet DartKamm nach dem
-  Korrekturfenster selbst zum nächsten Spieler (am Leg-Ende wartet es auf *Weiter*).
+* **Ohne Kamera** (nur Antippen/Tastenfeld, auch im manuellen Dartmodus): Nach dem dritten Dart schaltet
+  DartKamm nach dem Korrekturfenster selbst zum nächsten Spieler; *Weiter* bestätigt den Besuch sofort
+  (am Leg-Ende wartet es auf *Weiter*). Ohne Korrekturfenster (Einstellungen) geht es sofort weiter.
 * **Neu geladen?** Safari lädt Seiten im Hintergrund gern neu. Ein laufendes lokales Spiel wird
   ständig auf dem Gerät gesichert und beim nächsten Öffnen fortgesetzt (bis 12 Stunden).
 * Startet die Kamera mit Darts in der Scheibe, erkennt DartKamm das Ziehen anhand des Kalibrierbilds
@@ -370,6 +390,13 @@ bewertung und Rückfrage, Fusion zweier Kameras, X01-Spiel, Online privat/Schnel
 Chat, Gerätekopplung iPhone↔iPad mit Uhrabgleich, Schnittstelle v2 mit Deduplizierung und Nachsenden,
 Bridge, Messmodus.
 
+**Zwei Modi (23.12.2026):** Manueller Dartmodus und Kameramodus, großes Tastenfeld, Layout für iPhone/iPad
+hoch und quer, Sätze im X01. Im Browser geprüft mit `test/e2e/manueller-modus.cjs` (ganzes 501-Spiel mit
+Single/Double/Triple/Bull/Miss, Rückgängig, Korrigieren, Bust, Checkout, Fortsetzen und Neuladen; keine
+Kamera-Anfrage und keine Verbindung nach außen; Moduswechsel mitten im Spiel; sechs Bildschirmgrößen ohne
+seitliches Scrollen, Tasten ≥ 44 px). **Nicht** auf einem echten iPhone/iPad getestet – siehe
+[docs/SPIELTEST.md](docs/SPIELTEST.md), Teil M.
+
 **Zweite Prüfung (28.11.2026)** – gefunden, im Test nachgestellt und behoben:
 
 | Fehler | Behebung | Test |
@@ -467,7 +494,7 @@ Aufbau:
 | `js/calibrefine.js` | Feinabgleich der Kalibrierung an Ringen und Segmentgrenzen |
 | `js/bt/` | Bluetooth: Geräteverwaltung, Open GoPro BLE, Standard-GATT, Tasten/Fußpedale, Oberfläche (getrennt von Video und Erkennung) |
 | `js/fusion.js` | Zusammenführen mehrerer Kameras, Bewertung „sicher/unsicher“ |
-| `js/game.js` | X01-Logik, Statistik, Checkout-Wege, unsichere/bestätigte Darts |
+| `js/game.js` | X01-Logik (Legs und Sätze), Statistik, Checkout-Wege, unsichere/bestätigte Darts |
 | `js/measure.js` | Messmodus: Protokoll und Kennzahlen |
 | `js/commit.js` | Wertung mit Korrekturzeit (nie mit nicht erkanntem Dart) |
 | `js/speech.js` | Ansagen Deutsch/Englisch |

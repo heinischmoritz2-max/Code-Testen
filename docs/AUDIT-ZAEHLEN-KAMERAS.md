@@ -129,3 +129,24 @@ Tests:
 - `test/localcams.test.js` (+3)
 - `test/e2e/zaehlen-integritaet.cjs` (neu, 12 Prüfungen)
 - `test/e2e/kameraverwaltung.cjs` (Teil 13)
+
+## Nachtrag 23.12.2026 – Zwei Modi, Kamera-Kennungen, Zählintegrität
+
+Geprüft beim Umbau auf „Manueller Dartmodus“ / „Kameramodus“:
+
+* **Kameradienste im manuellen Modus:** Vorher startete der Spielbildschirm immer die Kopplung (PeerJS),
+  belebte gemerkte USB-Kameras wieder und startete die Kamera dieses Geräts, sobald die Erlaubnis bestand.
+  Jetzt bündelt `initCameraServices()` all das und läuft nur im Kameramodus (einmalig, auch nach einem
+  späteren Wechsel). Browser-Test: im manuellen Modus 0 × `getUserMedia`, 0 × `enumerateDevices`,
+  keine Verbindung nach außen.
+* **Wechsel Kamera → manuell:** Kameras dieses Geräts werden angehalten, die Auswahl bleibt gespeichert
+  (`LocalCamSet.suspend()`: auch Hub-Ereignisse, Rückkehr in die App und Wiederholungen starten nichts).
+  Kamera-Meldungen (`onCameraEvent`, `onFusedDart`) werden im manuellen Modus verworfen – auch verspätete
+  von vor dem Wechsel. Unit-Test `localcams.test.js`, Browser-Test `manueller-modus.cjs` (Teil B).
+* **Doppelte Tipps:** Das Tastenfeld hört nur auf `click` (ein Tipp = ein Klick, kein zusätzliches
+  `touchend`/`pointerup`), `touch-action: manipulation` verhindert Doppeltipp-Zoom. Wiederholtes „Weiter“
+  bleibt durch die bestehende 1,5-s-Sperre geschützt. Am echten Gerät noch zu prüfen (SPIELTEST M12).
+* **Gleiche Spiel-Logik:** Beide Modi benutzen dieselbe Spiel-Instanz; ein Moduswechsel ändert nur Eingabe
+  und Darstellung. Sätze (Sets) sind in `X01Game.winLeg()` ergänzt und mit Rückgängig/Replay getestet.
+* **Kamera-Kennungen** (feste IDs, ungültige/entfernte IDs, A/B-Umschalten) unverändert gegenüber dem
+  Audit vom 13.12.; die Regression (`kameraverwaltung.cjs`, `usb-hub.cjs`, `mehrere-kameras.cjs`) lief erneut.

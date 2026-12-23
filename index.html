@@ -22,20 +22,24 @@
   <section id="view-home" class="view active">
     <div class="home">
       <div class="logo"><span class="logo-mark">◎</span> DartKamm</div>
-      <p class="muted">Automatisches Punktezählen mit den Kameras von iPad und iPhone – lokal, gegen Freunde oder online gegen Fremde.</p>
+      <p class="muted">Darts zählen – per Tastenfeld oder automatisch mit den Kameras von iPad und iPhone.</p>
+      <button class="btn primary home-resume" id="btn-home-resume" hidden>▶ Spiel fortsetzen <small id="home-resume-info"></small></button>
       <div class="home-cards">
-        <button class="card-btn" data-go="master">
-          <span class="ico">🎯</span>
-          <strong>Dart-Zähler (Hauptgerät)</strong>
-          <small>Spielen gegen Freunde oder den Bot, mit Ausbullen, Statistik und optional Kamera-Erkennung. Ideal: iPad.</small>
+        <button class="card-btn" data-play="manual">
+          <span class="ico">✍️</span>
+          <strong>Manueller Dartmodus</strong>
+          <small>Punkte über ein großes Tastenfeld eingeben. Ohne Kamera, ohne Kameraerlaubnis. Für iPhone und iPad.</small>
         </button>
-        <button class="card-btn" data-go="camera">
-          <span class="ico">📷</span>
-          <strong>Zusatzkamera</strong>
-          <small>Filmt die Scheibe aus einem zweiten Winkel und sendet Treffer ans Hauptgerät. Ideal: iPhone.</small>
+        <button class="card-btn" data-play="camera">
+          <span class="ico">🎯</span>
+          <strong>Kameramodus</strong>
+          <small>Kameras erkennen die Treffer, korrigieren geht jederzeit per Tastenfeld. Ideal: iPad, dazu ein iPhone als Zusatzkamera.</small>
         </button>
       </div>
-      <button class="btn ghost home-players" id="btn-home-players">👥 Spieler &amp; Statistik</button>
+      <div class="row center wrap home-more">
+        <button class="btn ghost" id="btn-home-players">👥 Spieler &amp; Statistik</button>
+        <button class="btn ghost" data-go="camera">📷 Als Zusatzkamera nutzen</button>
+      </div>
       <p class="muted small" id="https-warning" hidden>⚠️ Kamera benötigt HTTPS. Bitte die App über eine https://-Adresse öffnen.</p>
     </div>
   </section>
@@ -47,6 +51,7 @@
     <header class="topbar">
       <button class="icon-btn" data-go="home" aria-label="Zurück">‹</button>
       <div class="title">DartKamm</div>
+      <button class="chip chip-btn" id="btn-play-mode" type="button">📷 Kamera</button>
       <div class="chips">
         <span class="chip" id="chip-cams">📷 0</span>
         <span class="chip" id="chip-online" hidden>🌐</span>
@@ -74,7 +79,7 @@
           <h3>Ausbullen <small class="muted">– wer näher an der Mitte ist, beginnt</small></h3>
           <div id="bulloff-status" class="bulloff-status"></div>
           <ol id="bulloff-list" class="bulloff-list"></ol>
-          <p class="muted small">Auf die Mitte werfen – die Kamera misst den Abstand. Ohne Kamera: auf der Scheibe rechts die Stelle des Darts antippen. Ist es zu knapp für eine sichere Entscheidung, wird neu geworfen.</p>
+          <p class="muted small"><span class="cam-only">Auf die Mitte werfen – die Kamera misst den Abstand. Ohne Kamera: auf der Scheibe die Stelle des Darts antippen.</span><span class="manual-only">Auf die Mitte werfen, dann auf der Scheibe die Stelle des Darts antippen.</span> Ist es zu knapp für eine sichere Entscheidung, wird neu geworfen.</p>
           <div class="row wrap">
             <button class="btn small" id="btn-bull-miss">Daneben</button>
             <button class="btn small ghost" id="btn-bull-undo">↶ Rückgängig</button>
@@ -92,7 +97,7 @@
             <button class="dart-box" data-i="1">–</button>
             <button class="dart-box" data-i="2">–</button>
           </div>
-          <div class="turn-total"><span id="turn-total">0</span><small>Aufnahme</small></div>
+          <div class="turn-total"><span id="turn-total">0</span><small>Besuch</small></div>
         </div>
         <div class="uncertain-bar" id="uncertain-bar" hidden>
           <div id="uncertain-text">Punkte nicht erkannt</div>
@@ -128,7 +133,7 @@
           <summary>Tastenfeld <small class="muted" id="dart-pad-hint"></small></summary>
           <div class="dart-pad" id="dart-pad"></div>
         </details>
-        <div class="actions">
+        <div class="actions" id="actions">
           <button class="btn" id="btn-undo">↶ Rückgängig</button>
           <button class="btn" id="btn-keypad">⌨︎ Eingabe</button>
           <button class="btn primary" id="btn-next">Weiter ›</button>
@@ -144,6 +149,11 @@
           <div class="avg-main"><b id="avg-match">–</b><small>3-Dart-Schnitt im Spiel</small></div>
           <div class="avg-grid" id="avg-grid"></div>
         </div>
+      </section>
+
+      <!-- Manueller Dartmodus: Tastenfeld, Knöpfe und Schnitt wandern hierher (siehe applyPlayMode) -->
+      <section class="panel pad-panel" id="pad-panel" aria-label="Punkte eingeben">
+        <div class="visit-sum" id="visit-sum" aria-live="polite"></div>
       </section>
 
       <section class="panel side-panel">
@@ -368,8 +378,8 @@
 
   <dialog id="dlg-newgame" class="dlg">
     <form method="dialog" id="form-newgame">
-      <h3>Neues Spiel</h3>
-      <div class="field">Teilnehmer <small class="muted">(Reihenfolge = Wurfreihenfolge)</small>
+      <h3>Spiel auswählen</h3>
+      <div class="field">Spieler <small class="muted">(Reihenfolge = Wurfreihenfolge)</small>
         <ol id="ng-participants" class="participants"></ol>
       </div>
       <div class="row wrap">
@@ -480,7 +490,10 @@
             <option>101</option><option>301</option><option selected>501</option><option>701</option><option>901</option><option>1001</option>
           </select>
         </label>
-        <label class="field">Legs zum Sieg <input type="number" name="legsToWin" min="1" max="21" value="1"></label>
+        <label class="field"><span id="ng-legs-label">Legs zum Sieg</span> <input type="number" name="legsToWin" min="1" max="21" value="1"></label>
+        <label class="field">Sätze zum Sieg
+          <select name="setsToWin"><option value="1">ohne Sätze</option><option>2</option><option>3</option><option>4</option><option>5</option><option>7</option></select>
+        </label>
         <label class="field">Check-Out
           <select name="outMode"><option value="double">Double Out</option><option value="master">Master Out</option><option value="single">Single Out</option></select>
         </label>
@@ -491,7 +504,7 @@
       <p class="muted small" id="ng-error"></p>
       <div class="row end">
         <button class="btn ghost" value="cancel">Abbrechen</button>
-        <button class="btn primary" value="ok" id="ng-start">Starten</button>
+        <button class="btn primary" value="ok" id="ng-start">Spiel starten</button>
       </div>
     </form>
   </dialog>

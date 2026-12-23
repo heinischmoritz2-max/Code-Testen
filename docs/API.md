@@ -62,7 +62,7 @@ oder eigene Online-Plattformen anbinden.
 | `bust_detected` | überworfen (zusammen mit der Wertung) | `{ player, score }` |
 | `score_updated` | nach jeder Änderung: kompletter Spielstand | siehe unten |
 | `leg_completed` | Leg gewonnen | `{ winner, legNo, legs }` |
-| `set_completed` | *(reserviert – Sets sind noch nicht umgesetzt)* | – |
+| `set_completed` | Satz gewonnen (nur X01 mit Sätzen; kommt direkt nach `leg_completed`) | `{ winner, setNo, sets }` |
 | `match_completed` | Spiel gewonnen | `{ winner, players }` |
 | `takeout_detected` | Darts wurden gezogen | `{}` |
 | `camera_moved` | eine Kamera wurde bewegt → Kalibrierung prüfen | `{ camera, pixels }` |

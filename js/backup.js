@@ -51,8 +51,8 @@ function cleanStats(st) {
   return out;
 }
 
-const HISTORY_NUM = ['startScore', 'legsToWin', 'winner', 'coStart', 'shRounds', 'hsRounds', 'ctRounds', 'ctVisits'];
-const HISTORY_PLAYER_NUM = ['legs', 'average', 'first9', 'darts', 's180', 'highestCheckout', 'checkoutPct', 'hitRate', 'bestLeg', 'mpr', 'result', 'successes', 'attempts', 'dartsPerCheckout', 'bot'];
+const HISTORY_NUM = ['startScore', 'legsToWin', 'setsToWin', 'winner', 'coStart', 'shRounds', 'hsRounds', 'ctRounds', 'ctVisits'];
+const HISTORY_PLAYER_NUM = ['legs', 'sets', 'average', 'first9', 'darts', 's180', 'highestCheckout', 'checkoutPct', 'hitRate', 'bestLeg', 'mpr', 'result', 'successes', 'attempts', 'dartsPerCheckout', 'bot'];
 
 /** Spielverlauf-Eintrag auf die bekannten Felder mit passenden Typen bringen. */
 function cleanHistory(h) {

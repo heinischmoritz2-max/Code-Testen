@@ -177,6 +177,7 @@ export class LocalCamSet {
   /** Mehrere Plätze gemeinsam starten (gemeinsame Zuordnung, damit gleiche Webcams nicht vertauscht werden). */
   async startMany(ids, { auto = false } = {}) {
     if (this.limit && ids.length) { this.render(); return; }
+    if (auto && this.suspended) return; // manueller Dartmodus: nichts startet von selbst
     await this.listDevices();
     const slots = ids.map((id) => this.slot(id)).filter(Boolean).filter((s) => this.run(s.id).state !== 'running');
     const assign = matchDevices(slots, this.devices, this.reserved());
@@ -349,6 +350,23 @@ export class LocalCamSet {
       if (this.visible()) await this.startMany(waiting.map((s) => s.id), { auto: true });
       if (this.slots.some((s) => s.want && this.run(s.id).state === 'waiting')) this.scheduleRetry();
     }, this.ms.retry);
+  }
+
+  /**
+   * Manueller Dartmodus: alle laufenden Kameras anhalten, ohne die Auswahl („soll laufen“) zu vergessen.
+   * Solange angehalten, startet nichts von selbst (Rückkehr in die App, Hub angesteckt, Wiederholung).
+   */
+  suspend() {
+    this.suspended = true;
+    clearTimeout(this.retryTimer); this.retryTimer = null;
+    clearTimeout(this.deviceTimer);
+    for (const s of this.slots) if (this.run(s.id).state !== 'off') this.stop(s.id, { user: false });
+  }
+
+  /** Zurück in den Kameramodus: gewünschte Kameras wieder starten. */
+  resume() {
+    this.suspended = false;
+    this.revive();
   }
 
   /** Nach dem Zurückkehren in die App: gewünschte Kameras wieder starten. */
