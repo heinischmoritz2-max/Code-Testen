@@ -1,19 +1,22 @@
-# Externe Dart-Apps, Hintergrundbetrieb und Live-Video (Stand 29.11.2026)
+# Externe Dart-Apps, Hintergrundbetrieb und Live-Video (Stand 23.12.2026)
 
-Antwort auf den Änderungsauftrag „Background Dart Scoring and Live Multi-Camera Streaming“.
+Abschnitte 1, 3, 5, 7, 8 und 10 sind auf dem Stand der neuen Punkteübertragung (23.12.2026), der Rest stammt vom 29.11.2026.
 Grundsatz: Nichts wird als fertig bezeichnet, was nicht mit der echten Ziel-App getestet wurde.
 
 ## Kurzfassung
 
-1. **Eine automatische Übertragung an DartCounter oder Darts Scorer 180 gibt es nicht – und kann es
-   derzeit legal nicht geben.** Für beide Apps ist keine offizielle Schnittstelle bekannt. DartKamm sendet
-   dorthin nichts; die Adapter melden das ehrlich („keine offizielle Schnittstelle“) statt Erfolg vorzutäuschen.
+1. **DartCounter und Darts Scorer 180 bekommen die Punkte nicht automatisch – beide Anbieter erlauben das
+   ohne schriftliche Zustimmung nicht** (Bedingungen im Original gelesen am 23.12.2026, Abschnitt 3).
+   Stattdessen gibt es die **Eintrag-Hilfe**: DartKamm zählt, zeigt groß die Zahl zum Eintippen und den Rest,
+   der danach dort stehen muss. Weicht er ab, hält sie an, nennt die wahrscheinliche Ursache und führt zurück
+   auf gleichen Stand. Das geht auch, wenn der Gegner in der anderen App spielt.
 2. **Kamera im Hintergrund auf dem iPad ist mit der Web-App unmöglich.** Safari hält die Kamera an, sobald
    die Seite nicht sichtbar ist. Eine native App dürfte die Kamera nur *sichtbar* im Multitasking (Split View,
    Stage Manager) nutzen – nicht unsichtbar im Hintergrund. DartKamm erkennt das und zeigt
    „Hintergrundbetrieb eingeschränkt“.
-3. **Was funktioniert (lokal getestet):** eigene Schnittstelle mit Bestätigung, Wiederholung, Schutz vor
-   Doppelzählung, Spiel-Verknüpfung und Abgleich; Live-Video mit **beiden Perspektiven** an den
+3. **Was funktioniert (lokal getestet):** automatische Übertragung an eigene oder erlaubte Programme mit
+   Bestätigung, fester Reihenfolge, Wiederholung, Schutz vor Doppelzählung, Korrekturen, Rücknahmen und Abgleich –
+   auch über Verbindungsabbruch und Neustart hinweg; Live-Video mit **beiden Perspektiven** an den
    Online-Gegner; **Zuschauer-Link** für einen Gegner, der in einer anderen App spielt; Video und Spielstand
    zeitlich abgestimmt; fünf getrennte Statusanzeigen.
 4. **Nicht getestet (keine Möglichkeit in der Entwicklungsumgebung):** echte iPads/iPhones, echte Scheibe,
@@ -25,11 +28,12 @@ Grundsatz: Nichts wird als fertig bezeichnet, was nicht mit der echten Ziel-App 
 |---|---|---|---|
 | Dart-Erkennung per Kamera | **teilweise** – funktioniert mit simulierten Kamerabildern | an echter Scheibe nicht gemessen | Messmodus an der echten Scheibe (docs/TESTPLAN.md) |
 | Punkteberechnung (X01, Cricket, Around the Clock) | **funktioniert** | Unit- und Browser-Tests | – |
-| Übertragung an **DartCounter** | **nicht umgesetzt** | keine offizielle Schnittstelle bekannt; Auto-Scoring nur für Partner-Hardware (Target Omni) laut Suchergebnissen | schriftliche Partner-/Entwickleranfrage an DartCounter |
-| Übertragung an **Darts Scorer 180** | **nicht umgesetzt** | keine öffentliche API gefunden; Nutzungsbedingungen erwähnen *mögliche* Integrationen für Auto-Scoring und verbieten unbefugten Zugriff (laut Suchergebnissen) | Anfrage an den Anbieter (Appitized GmbH) |
-| Wo genau scheitert die Übertragung? | – | Es gibt **keinen** Übertragungsweg zu diesen Apps: kein Adapter, keine Verbindung. Die vorhandene Schnittstelle sendet nur an eigene Empfänger (WebSocket, Webhook, Bridge). Bisher ohne Bestätigung – das ist jetzt behoben. | – |
+| **DartCounter**, automatisch eintragen | **vom Anbieter ohne Zustimmung untersagt** | Nutzungsbedingungen „Data Usage“; Auto-Scoring nur mit Target Omni | Anfrage senden: [PARTNERANFRAGE.md](PARTNERANFRAGE.md) |
+| **DartCounter**, Eintrag-Hilfe | **umgesetzt, nicht an der echten App geprüft** | braucht keinen Zugriff auf DartCounter | Spieltest Teil E ([SPIELTEST.md](SPIELTEST.md)) |
+| **Darts Scorer 180**, automatisch eintragen | **vom Anbieter ohne Zustimmung untersagt** | Nutzungsbedingungen §§ 11, 14, 15; § 13 sieht Anbindungen für Auto-Scoring ausdrücklich vor | Anfrage senden (Appitized GmbH) |
+| **Darts Scorer 180**, Eintrag-Hilfe | **umgesetzt, nicht an der echten App geprüft** | wie oben | Spieltest Teil E |
 | Simulierte Werte / Testdaten im Produktcode? | **keine** | Testdoppel gibt es nur in `test/` und sind dort benannt („TESTDOUBLE“, „TESTEMPFÄNGER“) | – |
-| Eigene Schnittstelle mit Bestätigung | **funktioniert (lokal)** | mit Testempfänger an der Bridge getestet, nicht mit einem fremden Programm | eigenes Scoreboard/Plattform anbinden (docs/API.md) |
+| Eigene Schnittstelle mit Bestätigung | **funktioniert (lokal)** | mit Testempfänger über die echte Bridge getestet, nicht mit einem fremden Programm | eigenes Scoreboard/Plattform anbinden (docs/API.md) |
 | Userscript für eigene Web-Seiten | **funktioniert (lokal)** | nur eigene Seiten; auf DartCounter/Darts-Scorer-Seiten gesperrt | – |
 | Kamera im Hintergrund (iPad, Safari) | **nicht möglich** | Safari/WebKit hält die Kamera bei unsichtbarer Seite an | Hinweis in der App (umgesetzt); native Split-View-Variante prüfen (siehe 2) |
 | Live-Video an Online-Gegner, 2 Perspektiven | **funktioniert (lokal)** | lokaler Verbindungsserver, simulierte Kameras; Internet/TURN nicht getestet | Test über zwei Internetanschlüsse |
@@ -54,50 +58,66 @@ automatisch ein. **Das geht so nicht**, aus zwei voneinander unabhängigen Grün
 
 ### b) Eintragen in die andere App
 
-Selbst wenn die Kamera liefe: iOS erlaubt keiner App, in eine andere App zu tippen. Ohne offizielle
-Schnittstelle der Ziel-App gibt es keinen legalen Weg (keine Bedienungsautomatisierung, kein
-Reverse-Engineering).
+Selbst wenn die Kamera liefe: iOS erlaubt keiner App, in eine andere App zu tippen. Ohne Zustimmung des
+Anbieters gibt es keinen erlaubten Weg (keine Bedienungsautomatisierung, kein Reverse-Engineering) –
+Belege in Abschnitt 3.
 
 ### Umsetzbare Alternativen (bewertet)
 
 | Variante | Funktioniert? | Bewertung |
 |---|---|---|
 | **A. In DartKamm spielen** (lokal, gegen Bot oder online gegen DartKamm-Spieler) | **ja** – vollautomatisch | **Empfehlung**, wenn vollautomatisches Zählen das Ziel ist |
-| **B. Gegner spielt in DartCounter, sieht dich per Zuschauer-Link** | ja (Video + DartKamm-Spielstand im Browser); die Punkte trägst du in DartCounter selbst ein | **Empfehlung für Spiele gegen DartCounter-Nutzer** |
-| C. Zwei Geräte: DartCounter auf dem iPad, DartKamm auf iPhone(s) im Vordergrund | Erkennung läuft (iPhone ist im Vordergrund), DartKamm sagt jede Aufnahme an – **Eintragen in DartCounter bleibt manuell** | praktisch: ein Tipp pro Aufnahme |
+| **B. Gegner spielt in DartCounter, sieht dich per Zuschauer-Link** | ja (Video + DartKamm-Spielstand im Browser); die Punkte tippst du mit der **Eintrag-Hilfe** selbst ein | **Empfehlung für Spiele gegen DartCounter-Nutzer** |
+| C. Zwei Geräte: DartCounter auf dem iPad, DartKamm auf iPhone(s) im Vordergrund | Erkennung läuft (iPhone ist im Vordergrund), DartKamm sagt jede Aufnahme an und zeigt sie als Eintrag-Hilfe – **Eintippen in DartCounter bleibt Handarbeit** | praktisch: eine Zahl und ein Tipp pro Aufnahme |
 | D. Split View / Stage Manager: DartKamm (Safari) neben DartCounter | **ungeprüft** (siehe a) | am iPad testen: Kamera starten, DartCounter daneben öffnen, ob das Live-Bild weiterläuft |
 | E. Native iPad-App mit Multitasking-Kamera | technisch möglich, solange DartKamm sichtbar bleibt; braucht Mac/Xcode und App-Store-Prüfung | großer Aufwand; löst Teil b) nicht |
 | F. Bild-im-Bild (PiP) | PiP zeigt Video an, hält aber keine Kamera-Auswertung in Safari am Laufen | ungeeignet |
-| G. Offizielle Integration (Partnerschaft) | nur mit Zustimmung von DartCounter bzw. Darts Scorer 180 | einziger Weg zu echtem automatischen Eintragen; Adapter-Schicht ist dafür vorbereitet |
+| G. Offizielle Integration (Partnerschaft) | nur mit Zustimmung von DartCounter bzw. Darts Scorer 180 | einziger Weg zu echtem automatischen Eintragen; Anschreiben: [PARTNERANFRAGE.md](PARTNERANFRAGE.md), Adapter-Schicht ist dafür vorbereitet |
 
-## 3. DartCounter und Darts Scorer 180 (Aufgabe C)
+## 3. DartCounter und Darts Scorer 180
 
-**Wichtige Einschränkung:** `dartcounter.net` und `dartsscorer.app` sind aus der Entwicklungsumgebung
-nicht erreichbar (DNS-Sperre, nicht umgangen). Die Angaben stammen aus Suchergebnissen vom 29.11.2026
-und sind **nicht direkt an der Quelle geprüft**.
+**Am 23.12.2026 auf den Seiten der Anbieter selbst gelesen** (nicht nur in Suchergebnissen). Mit „DartScorer“
+ist hier **Darts Scorer 180** (Appitized GmbH, dartsscorer.app) gemeint – es gibt mehrere ähnlich benannte Apps.
 
 | Frage | DartCounter | Darts Scorer 180 |
 |---|---|---|
-| Offizielle API / SDK / Doku | keine gefunden | keine gefunden |
-| Externe Punkteübermittlung | nur integrierte Partner-Hardware (Target Omni, laut Händler-/Testberichten); für Dritte kein Weg bekannt | Nutzungsbedingungen: Anbieter *kann* Integrationen für Auto-Scoring-Systeme anbieten; konkrete Integration nicht gefunden |
-| In laufendes Spiel / live | für Dritte unbekannt | unbekannt |
-| Private / Online-Spiele | für Dritte unbekannt | Store-Text beschreibt v. a. Offline-Spiele; „Live-Modus“ zeigt ein Spiel per 6-stelligem Code im Browser an (Ausgabe, keine Eingabe) |
-| Gegner nutzt seine normale App weiter? | ja (DartKamm greift nicht ein) | ja |
-| Gegner muss etwas installieren? | nein (Zuschauer-Link läuft im Browser) | nein |
-| Freigabe durch Anbieter nötig? | **ja** – Partnerschaft | **ja** – Bedingungen verbieten unbefugten Zugriff auf Schnittstellen/Server |
-| Authentifizierung | unbekannt (keine Schnittstelle) | unbekannt |
-| Eigene Video-Funktion | „Externe Kamera“: zweites Gerät streamt die Scheibe, Kopplung per Code und Passwort (laut Suchergebnis zur Hilfeseite) – zum **Streamen**, nicht zum Zählen; DartKamm kann diese Funktion nicht beliefern | „Live-Modus“ zeigt den Spielstand im Browser |
-| Sprach-Eingabe | eigene App „DartSense“ von DartCounter mit Spracheingabe (Store-Eintrag) – nicht weiter geprüft | Spracheingabe laut Store-Text |
+| Öffentliche API, SDK, Entwicklerdoku | keine gefunden | keine gefunden |
+| Zugriff durch andere Programme | ohne vorherige schriftliche Zustimmung untersagt: „access or collect Data on behalf of one or more users through account connections, login credentials, session information, authentication tokens, APIs, endpoints or other technical means“ und „use automated means, including bots, crawlers, scripts, browser automation“. **Die Erlaubnis des Nutzers reicht ausdrücklich nicht** | § 11: „use unauthorized bots or automation“ und „manipulate communication with servers, APIs or realtime systems“ verboten; § 14: kein Reverse Engineering, kein Auslesen interner Protokolle; § 15: kein Zugriff auf APIs oder Echtzeitverbindungen ohne Erlaubnis |
+| Folge bei Verstoß | technische Anbindungen sperren, **Konto sperren oder kündigen** | Spiele ungültig, Online-Zugang eingeschränkt oder gesperrt |
+| Vorgesehenes Auto-Scoring | nur **Target Omni** (in der App unter „Smart Devices“) | § 13: „may provide interfaces or integrations with third-party hardware or software, including automatic darts scoring systems“ – **Tür ist offen, braucht aber die Zustimmung** |
+| Fehler berichtigen | Omni: Dart antippen → „Edit Score“. Online: Änderungsanfrage („score edit request“), der Gegner nimmt an | nicht dokumentiert gefunden |
+| Eigene Video-Funktion | „External Camera“: zweites Gerät streamt die Scheibe – zum Zeigen, nicht zum Zählen | „Live Mode“: Spiel per Code im Browser ansehen – Ausgabe, keine Eingabe |
 
-**Folgerung:** Beide Adapter (`DartCounterAdapter`, `DartsScorer180Adapter` in `js/integrations.js`)
-übertragen nichts und melden „keine offizielle Schnittstelle“. Sobald ein Anbieter eine Schnittstelle
-freigibt, wird dort ein echter Adapter eingesetzt – Erkennung und Wertung bleiben unverändert.
+**Was DartKamm deshalb nicht tut:** keine Bedienung dieser Apps oder Webseiten per Skript, keine nachgebauten
+Zugriffe, kein Auslesen des Spielstands, keine Abfrage von Zugangsdaten. Das Userscript ist auf den Seiten beider
+Anbieter gesperrt. DartKamm behauptet auch nie, mit diesen Apps verbunden zu sein.
+
+**Was stattdessen geht – die Eintrag-Hilfe** (`js/integration/companion.js`, je ein eigener Adapter):
+
+1. Nach der Korrekturzeit zeigt eine Karte im Spiel: Zahl zum Eintippen, Spieler, Darts, und den Rest, der
+   danach dort stehen muss. Bei einem Checkout zusätzlich die Zahl der Darts.
+2. Du tippst die Zahl dort ein und bestätigst mit „✓ Eingetragen – zeigt 416“. Ein Tipp prüft Eintrag **und** Stand.
+3. Steht dort etwas anderes: „Zeigt etwas anderes“ → Zahl eingeben. DartKamm **hält an**, nennt die Ursache, soweit
+   sie sich aus den Zahlen ergibt (fehlt, doppelt, falscher Wert, falscher Spieler, überworfen, Checkout fehlt), und
+   bietet an: dort berichtigt · noch nicht eingetragen · Stand der anderen App hier übernehmen.
+4. „Rückgängig“ und Korrekturen: Ist die Aufnahme noch nicht eingetragen, ändert sich nur die Karte. Ist sie es
+   schon, sagt die Karte, was dort zu ändern ist („statt 85 eintragen: 60“).
+5. Mehrere Aufnahmen hintereinander gehen nicht verloren: Die Karte zählt sie der Reihe nach auf, auch nach einem
+   Neustart der App.
+
+**Laufendes Online-Spiel:** Unter „Neues Spiel“ „+ Gegner in der anderen App“ hinzufügen. DartKamm zählt dann nur
+deine Aufnahmen; den Rest des Gegners kennt es nicht und zeigt „–“. Gewinnt er ein Leg, tippst du „… hat das Leg
+gewonnen“. Nur bei X01.
+
+**Genehmigt ein Anbieter eine Schnittstelle**, bekommt sein Adapter `transmit()` und `onAck()` wie
+`js/integration/api-adapter.js`; Warteschlange, Korrekturen, Abgleich, Verlauf und Oberfläche bleiben.
+Anschreiben an beide Anbieter: [PARTNERANFRAGE.md](PARTNERANFRAGE.md).
 
 ## 4. Vier verschiedene Fähigkeiten
 
 | Fähigkeit | Stand |
 |---|---|
-| 1. Punkte **an** die Dart-App senden | DartCounter/Darts Scorer 180: **nicht möglich**; eigene Schnittstelle: **ja**, mit Bestätigung |
+| 1. Punkte **an** die Dart-App senden | DartCounter/Darts Scorer 180: **nicht automatisch**, nur Eintrag-Hilfe; eigene Schnittstelle: **ja**, mit Bestätigung |
 | 2. Live-Video **an den Gegner** streamen | **ja** – DartKamm-Online-Spiel (beide Perspektiven) und Zuschauer-Link |
 | 3. Video **in** der Dart-App anzeigen | **nein** – keine Schnittstelle für fremde Videoquellen bekannt |
 | 4. Video **getrennt** per Link/Begleitseite | **ja** – Zuschauer-Link (Browser, ohne Installation) |
@@ -111,11 +131,10 @@ flowchart LR
     DET1 --> FUS[Fusion aller Kameras]
     FUS --> ENG[Spielkern / Wertung<br/>X01 · Cricket · ATC]
     ENG --> CM[Korrekturfenster<br/>CommitManager]
-    CM --> AD{Ziel-Adapter}
-    AD --> AI[InternalScoringAdapter]
+    CM --> AD[IntegrationManager<br/>Verteilen · Speichern · Verlauf]
     AD --> AA[DartKammApiAdapter<br/>Bestätigung · Wiederholung · Abgleich]
-    AD -.-> ADC[DartCounterAdapter<br/>keine Schnittstelle]
-    AD -.-> ADS[DartsScorer180Adapter<br/>keine Schnittstelle]
+    AD --> ADC[DartCounterAdapter<br/>Eintrag-Hilfe]
+    AD --> ADS[DartsScorer180Adapter<br/>Eintrag-Hilfe]
     CAM1 --> ENC[Video-Encoder<br/>≤ 1280 px, ≤ 1,5 Mbit/s]
     ST[Statusanzeigen ×5] --- ENG
   end
@@ -125,6 +144,8 @@ flowchart LR
   end
   DET2 -- Treffer (Datenkanal) --> FUS
   ENC2 -- Video (WebRTC) --> IPAD
+  ADC -. du tippst ein .-> DC[DartCounter]
+  ADS -. du tippst ein .-> DS[Darts Scorer 180]
   AA -- WebSocket --> BR[Bridge / eigener Server]
   BR -- Ereignisse / ack, state --> EXT[Eigenes Programm<br/>Scoreboard, Plattform]
   ENC -- WebRTC Video ×2 --> OPP[Online-Gegner<br/>DartKamm]
@@ -133,6 +154,20 @@ flowchart LR
   SIG -.- OPP
   SIG -.- VIEW
 ```
+
+* **Punkteübertragung (`js/integration/`):** Das Spiel kennt keine externe App. Es meldet jede gewertete Aufnahme
+  (`turn_completed`) an den `IntegrationManager`; der verteilt sie an alle eingeschalteten Ziele. Ein Fehler in einem
+  Ziel hält weder das Spiel noch die anderen Ziele an.
+
+  | Datei | Aufgabe |
+  |---|---|
+  | `turn.js` | einheitliches Ereignis: Aufnahme mit allen Würfen, Spielstand für den Abgleich |
+  | `adapter.js` | Grundlage aller Ziele: geordnete Warteschlange, Korrektur, Rücknahme, Neustart, Konflikt |
+  | `api-adapter.js` | überträgt selbst: Bestätigung, Wiederholung, Freigabe, Abgleich, Probelauf |
+  | `companion.js` | Eintrag-Hilfe und Fehlerdiagnose; je ein Adapter für DartCounter und Darts Scorer 180 |
+  | `manager.js` | Ziele ein-/ausschalten, verteilen, speichern, wiederherstellen |
+  | `log.js`, `retry.js`, `config.js` | Verlauf ohne Geheimnisse, Wartezeiten, Einstellungen und Adressprüfung |
+  | `ui.js` | Karten im Spiel, Tab „Dart-Apps“, „Verbindung testen“, Live-Status, Verlauf |
 
 * **Match-Backend:** Es gibt keinen eigenen Server mit Spielständen. Der Spielstand liegt auf dem iPad
   (Gastgeber); Online-Gegner und Zuschauer bekommen ihn direkt (Peer-to-Peer). Für den Verbindungsaufbau
@@ -172,33 +207,43 @@ flowchart LR
 | Akku | Kamera + Video-Kodierung dauerhaft: Geräte ans Netzteil |
 | Speicher | gering (keine Aufzeichnung) |
 
-## 7. Spiel-Zuordnung und Abgleich (Abschnitt 6 des Auftrags)
+## 7. Reihenfolge, Korrekturen und Abgleich
 
-Umgesetzt für die eigene Schnittstelle (docs/API.md):
+Für **alle** Ziele gilt:
 
-1. Ziel wählen (Tab „Schnittstelle“ → „Ziel für die Punkte“).
-2. Das empfangende Programm verknüpft sich mit dem laufenden Spiel (`linkMatch` mit der `matchId`) –
-   bis dahin zeigt DartKamm „Bitte Spiel verbinden“.
-3. Jede Aufnahme trägt `matchId`, `eventId`, Spieler und Leg.
-4. Als übertragen gilt sie erst nach `ack` mit `status: "accepted"`. `entered` = eingetragen, aber vom Ziel
-   nicht bestätigt. Kommt keine Bestätigung: bis zu 3 Wiederholungen mit derselben `eventId` (nach 4 s, dann
-   3 s und 8 s), 15 s nach der letzten „Punkteübertragung fehlgeschlagen“. Doppelte Bestätigungen ändern nichts.
-5. Bestätigung für ein anderes Spiel → abgelehnt.
-6. Meldet der Empfänger seinen Spielstand (`state`) und er weicht ab (Punkte, Spielerzahl, Namen/
-   Reihenfolge), hält DartKamm die Übertragung an und zeigt den Konflikt. Auflösung nur durch den Spieler:
-   „DartKamm-Stand erneut senden“ (`score_resync`) oder „Geprüft – DartKamm stimmt“. Beides wird protokolliert.
+1. Übertragen wird nur, was gewertet ist – nach der Korrekturzeit und nie mit einem nicht erkannten Dart.
+2. Es geht immer nur **eine** Aufnahme hinaus. Die nächste folgt erst, wenn diese erledigt ist.
+3. Jede Aufnahme hat eine feste Kennung (`turnId`). Sie steht nie zweimal in der Schlange.
+4. Offene Aufnahmen sind gespeichert und kommen nach einem Neustart wieder (höchstens 300 je Ziel).
+5. Bei einer Abweichung wird nichts weiter übertragen, bis der Spieler entschieden hat.
 
-Für DartCounter/Darts Scorer 180 entfällt das – es gibt keine Schnittstelle, über die ein Spiel verknüpft
-werden könnte.
+Zusätzlich für die **eigene Schnittstelle** (Protokoll: [API.md](API.md)):
+
+* Als übertragen gilt eine Aufnahme erst nach `ack` mit `status: "accepted"`. `entered` = eingetragen, aber vom Ziel
+  nicht bestätigt.
+* Kommt keine Bestätigung, wird dieselbe Nachricht mit derselben `eventId` wiederholt: nach 4 s, dann mit
+  verdoppeltem Abstand (höchstens 30 s), bis zu dreimal. Wartezeit und Anzahl sind einstellbar. Danach bleibt die
+  Aufnahme stehen: „Erneut senden“ oder „Dort von Hand erledigt – weiter“.
+* Nach einem Verbindungsabbruch wartet sie und geht nach dem Verbinden von selbst hinaus. Ein Abbruch zählt nicht als
+  Fehlversuch.
+* Ging nur die Bestätigung verloren, erkennt DartKamm das am gemeldeten Spielstand (`state`) und hakt ab.
+* Weicht der Stand ab (Punkte, Namen, Spielerzahl, Spieler am Wurf), hält die Übertragung an. Auflösung durch den Spieler:
+  „DartKamm-Stand erneut senden“ (`score_resync`) oder „Geprüft – DartKamm stimmt, weiter“. Beides steht im Verlauf.
+* Freigabe vor dem Senden: automatisch (Standard), nur bei unsicherer Erkennung nachfragen, oder jede Aufnahme selbst.
+* Probelauf: Alles läuft und steht im Verlauf, gesendet wird keine Aufnahme.
 
 ## 8. Statusanzeigen (Abschnitt 7)
 
 Fünf getrennte Anzeigen über dem Spielstand: **Kamera-Erkennung** („Kamerasystem bereit · Dart-Erkennung
 aktiv · iPhone verbunden“, „Hintergrundbetrieb eingeschränkt“), **Punkteberechnung**, **Dart-App / Ziel**
-(„Punkteübertragung erfolgreich/fehlgeschlagen“, „Bitte Spiel verbinden“, „DartCounter: keine offizielle
-Schnittstelle …“), **Live-Video** („Live-Übertragung aktiv · Zweite Perspektive verfügbar“) und **Gegner**
-(„Verbunden mit …“, „Verbindung zum Gegner unterbrochen“). „Mit DartCounter verbunden“ bzw. „Mit Darts
+(„Punkteübertragung erfolgreich/fehlgeschlagen“, „Bitte Spiel verbinden“, „DartCounter – bitte eintragen: Anna: 85“,
+„DartCounter: Stand von dir bestätigt“), **Live-Video** („Live-Übertragung aktiv · Zweite Perspektive verfügbar“) und
+**Gegner** („Verbunden mit …“, „Verbindung zum Gegner unterbrochen“). „Mit DartCounter verbunden“ bzw. „Mit Darts
 Scorer 180 verbunden“ erscheint **nie**, weil es diese Verbindung nicht gibt.
+
+Im Tab „Dart-Apps“: **Verbindung testen** (prüft nur, was prüfbar ist, und sendet nie Punkte), **Live-Status**
+(App, Spiel, Leg, Spieler am Wurf, zuletzt übertragen, letzte Bestätigung, Abgleich) und **Verlauf** (letzte 200
+Einträge, bleibt nach einem Neustart, ohne Token, als Datei speicherbar).
 
 ## 9. Netzwerk für den Betrieb (Abschnitt 8)
 
@@ -217,22 +262,33 @@ Scorer 180 verbunden“ erscheint **nie**, weil es diese Verbindung nicht gibt.
 |---|---|---|
 | Dart-Erkennung | `test/detector.test.js`, Browser `normal`, `schwierig`, `mehrere-kameras` (simulierte Videos) | bestanden |
 | Punkteberechnung | `test/core.test.js`, `atc`, `cricket` | bestanden |
-| Doppelte Ereignisse | `test/integrations.test.js` (doppelte Bestätigung), Bridge-Duplikatfilter, Userscript trägt Wiederholungen nicht doppelt ein | bestanden |
-| Bestätigung, Wiederholung, Abgleich | `test/integrations.test.js`, Browser `uebertragung-bestaetigung.cjs` (Testempfänger) | bestanden |
+| Punkteübertragung: Kern | `test/uebertragung.test.js`, `test/gegner-andere-app.test.js`, `test/commit.test.js` | bestanden |
+| Zehn Fehlerszenarien und zufällige Matches | `test/uebertragung-szenarien.test.js`: Empfänger zählt mit, am Ende müssen beide Stände gleich sein – mit Abbrüchen, verlorenen Bestätigungen, doppelten Meldungen, Rücknahmen und Neustarts | bestanden |
+| Übertragung im Browser | `uebertragung-bestaetigung.cjs` (App → echte Bridge mit Token → **Testempfänger**) | bestanden |
+| Eintrag-Hilfe im Browser | `eintrag-hilfe.cjs` (**ohne** DartCounter/Darts Scorer 180, der „Spieler“ ist das Testprogramm) | bestanden |
+| Doppelte Ereignisse | Bridge-Duplikatfilter, Userscript trägt Wiederholungen nicht doppelt ein | bestanden |
 | Vordergrund/Hintergrund | Browser `hintergrund.cjs` (Sichtbarkeit nachgestellt): Hinweis, Ereignisse `detection_paused/resumed` beim Empfänger, Knopf „Kamera wieder starten“, wenn der Neustart verweigert wird | bestanden – **am echten iPad nicht getestet** |
 | Verbindungsabbrüche | Gegner weg (Lebenszeichen), Zusatzkamera weg, Bridge-Ausfall | bestanden (lokal) |
 | Video-Verzögerung | Zuschauer misst ≈ 70 ms (lokal) | gemessen lokal – **über das Internet nicht** |
 | Video ↔ Spielstand | `test/videosync.test.js`, Browser: Spielstand erscheint nach ≈ 140 ms bei ≈ 70 ms Zurückhalten | bestanden (lokal) |
 | Beide Perspektiven | Browser: Gegner und Zuschauer erhalten 2 Videos | bestanden (lokal, simulierte Kameras) |
-| DartCounter / Darts Scorer 180 | – | **nicht testbar** (keine Schnittstelle, Seiten nicht erreichbar) |
+| Mit den echten Apps DartCounter / Darts Scorer 180 | – | **nicht getestet** – hier gibt es weder die Apps noch Konten; Anleitung: [SPIELTEST.md](SPIELTEST.md), Teil E |
 
-## Quellen (Suche am 29.11.2026; Originalseiten der Anbieter nicht erreichbar)
+## Quellen
 
-* [DartCounter – External Camera Setup](https://dartcounter.net/camera)
+Im Original gelesen am 23.12.2026:
+
+* [DartCounter – Terms of Service](https://dartcounter.net/terms-of-service), Abschnitt „Data Usage“
+* DartCounter – Code of Conduct (Ranked, „score edit requests“)
+* [DartCounter – Omni Auto Scoring](https://dartcounter.net/darts-manual/omni-auto-scoring) („Edit Score“)
+* [DartCounter – External Camera](https://dartcounter.net/camera)
+* [Darts Scorer 180 – Terms](https://dartsscorer.app/en/terms) (Stand laut Seite: August 2026)
+
+Suche am 29.11.2026:
+
 * [DartCounter Feedback – Auto scoring with cameras (Target OMNI)](https://requests.dartcounter.net/74)
 * [OfflineDarts (Drittanbieter, virtuelle Webcam)](https://offlinedarts.com/)
 * [Darts Scorer 180 – App Store](https://apps.apple.com/us/app/darts-scorer-180/id1438279364)
-* [Darts Scorer 180 – Nutzungsbedingungen](https://dartsscorer.app/de/terms)
 * [DartSense – App Store (Spracheingabe, DartCounter)](https://apps.apple.com/us/app/id6470947519)
 * [Apple WWDC22 – Multitasking-Kamera](https://developer.apple.com/videos/play/wwdc2022/110429/)
 * [Apple Developer Forum – Multitasking Camera Access](https://developer.apple.com/forums/thread/710193)

@@ -18,12 +18,11 @@ export class DartKammApiAdapter extends ScoreAdapter {
     this.linkedMatch = null;   // vom Empfänger bestätigtes Spiel
     this.receiverSeen = false;
     this.recent = new Map();   // eventId → Endzustand (doppelte Bestätigungen erkennen)
+    this.resyncReason = null;  // Grund, warum der ganze Spielstand gesendet werden muss
   }
 
-  capabilities() { return { autoSubmit: true, readsState: true, acknowledges: true, corrections: true }; }
-
   /** Eine schon gesendete Schluss-Aufnahme darf nach „Neues Spiel“ noch ankommen – sie trägt ihre eigene matchId. */
-  keepsAcrossMatches(e) { return e.state === 'sent' || e.state === 'queued'; }
+  keepsAcrossMatches(e) { return this.transport.configured() && (e.state === 'sent' || e.state === 'queued'); }
 
   /** Freigabe nötig? (Einstellung „Freigabe vor dem Senden“ bzw. „Korrekturen“) */
   admit(e) {
@@ -48,6 +47,7 @@ export class DartKammApiAdapter extends ScoreAdapter {
   }
 
   pump() {
+    if (this.resyncReason && !this.conflict && !this.disposed) this.sendState();
     while (!this.disposed && !this.conflict && this.head?.state === 'queued') {
       const e = this.head;
       if (this.cfg.dryRun) {
@@ -68,8 +68,10 @@ export class DartKammApiAdapter extends ScoreAdapter {
     // „corrected“ aus Sicht des Empfängers: nur, wenn er diese Aufnahme schon kennt (hier geändert vor dem ersten Senden zählt nicht)
     const payload = { ...e.payload, corrected: e.kind === 'correct' };
     if (e.kind === 'correct') payload.previous = { score: e.prev.score, bust: e.prev.bust, darts: e.prev.darts };
-    if (e.msg) this.transport.resend(e.msg, e.attempts);
-    else e.msg = this.transport.send(type, payload, { matchId: e.matchId });
+    try {
+      if (e.msg) this.transport.resend(e.msg, e.attempts);
+      else e.msg = this.transport.send(type, payload, { matchId: e.matchId });
+    } catch (err) { this.fail(e, `nicht gesendet: ${err.message}`); return; }
     this.note('sent', describe(e), e);
     if (!e.msg?.eventId) { this.fail(e, 'nicht gesendet'); return; }
     if (this.transport.oneWay?.()) {
@@ -204,13 +206,27 @@ export class DartKammApiAdapter extends ScoreAdapter {
       if (flying) return null; // etwas ist unterwegs: Der Stand kann von einem Augenblick dazwischen sein
     }
     const problems = this.compare(s, ext);
+    if (!problems.length) problems.push(...this.wrongPlayer(ext));
     if (!problems.length) return null;
     // Zählt der Empfänger die laufende Aufnahme schon mit oder hat er das nächste Leg begonnen, ist das auch richtig
-    if (!this.compare(this.getState(), ext).length || (s.legOver && !this.compare(freshLeg(s), ext).length)) return null;
+    if (this.compare(s, ext).length && (!this.compare(this.getState(), ext).length || (s.legOver && !this.compare(freshLeg(s), ext).length))) return null;
     this.conflict = { text: problems.join(' · '), matchId: s.matchId, at: this.now() };
     this.note('conflict', `Abweichung: ${this.conflict.text} – Übertragung angehalten`);
     this.onChange();
     return this.conflict;
+  }
+
+  /**
+   * Falscher Spieler am Wurf? Nur wenn der Empfänger „current“ mitschickt (Platz in seiner Spielerliste) und hier gerade
+   * niemand in der Aufnahme ist – sonst kann eine Seite schon weitergeschaltet haben.
+   */
+  wrongPlayer(ext) {
+    const live = this.getState();
+    const theirs = ext.players[ext.current];
+    if (!Number.isInteger(ext.current) || !theirs || !live || live.inTurn || live.legOver || this.queue.length) return [];
+    const mine = live.players[live.current];
+    const same = typeof theirs.name === 'string' ? theirs.name.trim().toLowerCase() === mine.name.trim().toLowerCase() : ext.current === live.current;
+    return same ? [] : [`Am Wurf: DartKamm ${mine.name}, Empfänger ${theirs.name ?? `Spieler ${ext.current + 1}`}`];
   }
 
   /** Wie viele der offenen Aufnahmen hat der Empfänger laut seinem Stand schon? null = passt zu keinem Zwischenstand, -1 = nicht eindeutig. */
@@ -252,21 +268,44 @@ export class DartKammApiAdapter extends ScoreAdapter {
     const c = this.conflict;
     if (!c) return false;
     this.conflict = null;
-    if (how === 'resend') {
-      this.transport.send('score_resync', { reason: c.text, state: this.getSettled() });
-      for (const e of this.queue.filter((x) => x.matchId === c.matchId)) this.finish(e, 'resynced');
-      if (this.last) this.last = { ...this.last, state: 'resynced' };
-    }
+    if (how === 'resend') this.resyncReason = c.text; // changed() → pump() sendet ihn
     this.note('resolved', `Abweichung aufgelöst (${how === 'resend' ? 'DartKamm-Stand erneut gesendet' : 'vom Spieler geprüft'}): ${c.text}`);
     this.changed();
     return true;
   }
 
-  /** Stand hat sich ohne Aufnahme geändert (z. B. aus der anderen App übernommen): kompletten Stand senden. */
+  /** Stand hat sich ohne Aufnahme geändert (aus der anderen App übernommen, Leg des Gegners, …): kompletten Stand senden. */
   resync(reason) {
-    if (this.cfg.dryRun || !this.transport.connected()) return;
-    this.transport.send('score_resync', { reason, state: this.getSettled() });
-    this.note('sent', `Spielstand gesendet (${reason})`);
+    this.resyncReason = reason;
+    this.changed();
+  }
+
+  /**
+   * Kompletten Stand senden, sobald die Verbindung steht. Alle wartenden Aufnahmen dieses Spiels sind darin schon
+   * enthalten – einzeln nachgesendet, würden sie beim Empfänger doppelt zählen.
+   */
+  sendState() {
+    const state = this.getSettled();
+    if (!state) { this.resyncReason = null; return; }
+    if (this.cfg.dryRun) { this.note('dry', `Probelauf, Spielstand nicht gesendet (${this.resyncReason})`); this.resyncReason = null; return; }
+    if (!this.transport.connected() && !this.transport.oneWay?.()) return;
+    this.transport.send('score_resync', { reason: this.resyncReason, state });
+    this.note('sent', `ganzer Spielstand (${this.resyncReason})`);
+    for (const e of this.queue.filter((x) => x.matchId === state.matchId)) this.finish(e, 'resynced');
+    if (this.last) this.last = { ...this.last, state: 'resynced' };
+    this.resyncReason = null;
+  }
+
+  startMatch(matchId) {
+    if (this.matchId !== null && matchId !== this.matchId) this.resyncReason = null;
+    super.startMatch(matchId);
+  }
+
+  toJSON() { return { ...super.toJSON(), resyncReason: this.resyncReason }; }
+
+  restore(j, matchId) {
+    if (j?.matchId === matchId && typeof j.resyncReason === 'string') this.resyncReason = j.resyncReason;
+    return super.restore(j, matchId);
   }
 
   status() {

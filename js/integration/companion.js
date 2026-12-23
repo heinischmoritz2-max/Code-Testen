@@ -38,10 +38,7 @@ export class CompanionAdapter extends ScoreAdapter {
     super(TARGETS.find((t) => t.id === id), deps);
     this.info = info;
     this.adopt = deps.adopt || (() => false); // (Spieler, Unterschied) → true, wenn DartKamm den Stand übernommen hat
-    this.verified = null; // { player, score, at } zuletzt vom Spieler bestätigter Stand dort
   }
-
-  capabilities() { return { autoSubmit: false, readsState: false, acknowledges: 'player', corrections: 'player' }; }
 
   get ask() { return this.cfg[this.id]?.ask !== false; }
 
@@ -90,7 +87,6 @@ export class CompanionAdapter extends ScoreAdapter {
 
   complete(e, shown) {
     this.note('entered', `eingetragen${shown != null ? ` und Stand ${shown} bestätigt` : ''}: ${describe(e)}`, e);
-    this.verified = { player: e.payload.player?.name ?? null, score: shown, at: this.now() };
     this.finish(e, 'entered');
     if (shown != null) this.last.remaining = shown; // bei „übernehmen“ oder neuem Leg nicht der hier errechnete Rest
     this.settleAssumed();
@@ -101,14 +97,6 @@ export class CompanionAdapter extends ScoreAdapter {
     const e = this.head;
     if (!e || this.conflict) return false;
     this.complete(e, this.expected(e));
-    this.changed();
-    return true;
-  }
-
-  /** Alle offenen Aufnahmen auf einmal bestätigen (nur wenn der letzte Stand dort stimmt). */
-  confirmAll() {
-    if (this.conflict || !this.queue.length) return false;
-    while (this.queue.length) this.complete(this.head, this.expected(this.head));
     this.changed();
     return true;
   }
@@ -136,7 +124,6 @@ export class CompanionAdapter extends ScoreAdapter {
     if (!p || !Number.isFinite(p.score) || (s.mode || 'x01') !== 'x01') return 'invalid';
     if (n === p.score) {
       this.conflict = null;
-      this.verified = { player: p.name, score: n, at: this.now() };
       this.note('entered', `Stand geprüft: ${p.name} ${n}`);
       this.changed();
       return 'same';
@@ -185,10 +172,7 @@ export class CompanionAdapter extends ScoreAdapter {
     this.conflict = null;
     const how2 = { fixed: `dort berichtigt auf ${c.expected}`, open: 'noch nicht eingetragen', adopt: `Stand ${c.shown} hier übernommen` }[how] || how;
     this.note('resolved', `Abweichung aufgelöst (${how2})`, e);
-    if (how !== 'open') {
-      if (e) this.complete(e, how === 'adopt' ? c.shown : c.expected);
-      else this.verified = { player: c.name, score: how === 'adopt' ? c.shown : c.expected, at: this.now() };
-    }
+    if (how !== 'open' && e) this.complete(e, how === 'adopt' ? c.shown : c.expected);
     this.changed();
     return true;
   }
@@ -217,7 +201,7 @@ export class CompanionAdapter extends ScoreAdapter {
     const c = this.conflict;
     const s = this.getSettled();
     const p = s?.players[c?.player];
-    if (!c || !p || s.legOver || c.shown === 0 || c.expected === 0) return false;
+    if (!c || !p || s.legOver || this.getState()?.legOver || c.shown === 0 || c.expected === 0) return false; // auch nicht, wenn die laufende Aufnahme das Leg gerade beendet hat
     if (c.entry && this.head?.payload.leg !== s.leg) return false;
     const next = p.score + c.shown - c.expected;
     return next >= 2 && next <= s.startScore && next !== p.score;
@@ -254,7 +238,7 @@ export class DartCounterAdapter extends CompanionAdapter {
 export class DartsScorer180Adapter extends CompanionAdapter {
   constructor(deps) {
     super('dartsscorer180', {
-      why: 'Darts Scorer 180 verbietet unbefugte Automatisierung und den Zugriff auf Server und Schnittstellen ohne schriftliche Erlaubnis. Der Anbieter sieht Anbindungen für Auto-Scoring-Systeme aber ausdrücklich vor – dafür braucht es seine Zustimmung (Anfrage liegt bereit: docs/PARTNERANFRAGE.md).',
+      why: 'Darts Scorer 180 verbietet unbefugte Automatisierung und den Zugriff auf Server und Schnittstellen ohne schriftliche Erlaubnis. Der Anbieter sieht Anbindungen für Auto-Scoring-Systeme aber ausdrücklich vor – dafür braucht es seine Zustimmung.',
       source: 'https://dartsscorer.app/en/terms', sourceName: 'Nutzungsbedingungen, Abschnitte 11 und 13–15, gelesen am 23.12.2026',
       fix: 'In Darts Scorer 180 die Eingabe zurücknehmen oder ändern.',
     }, deps);

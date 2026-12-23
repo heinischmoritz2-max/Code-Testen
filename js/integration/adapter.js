@@ -11,6 +11,7 @@
 export const st = (state, text, detail = '') => ({ state, text, detail });
 
 const MAX_DONE = 60;
+const MAX_QUEUE = 300; // z. B. Ziel eingeschaltet, aber nie erreichbar – der Speicher darf nicht volllaufen
 const STATES = ['held', 'queued', 'sent', 'failed', 'rejected'];
 
 /** Was in die andere App gehört: bei „überworfen“ zählt die Aufnahme 0. */
@@ -46,9 +47,6 @@ export class ScoreAdapter {
 
   get cfg() { return this.getConfig(); }
   get head() { return this.queue[0] || null; }
-
-  /** Was dieses Ziel kann – für die Anzeige „Was geht“. In den Unterklassen überschrieben. */
-  capabilities() { return { autoSubmit: false, readsState: false, acknowledges: false, corrections: false }; }
 
   note(kind, text, e = null) {
     this.log({ kind, target: this.id, text, turnId: e?.turnId, eventId: e?.msg?.eventId, attempt: e?.attempts || undefined });
@@ -110,6 +108,7 @@ export class ScoreAdapter {
     const entry = { ...e, state: 'queued', attempts: 0, tries: 0, reason: '', at: this.now(), msg: null };
     this.admit(entry);
     this.queue.push(entry);
+    if (this.queue.length > MAX_QUEUE) { this.note('error', `Zu viele offene Aufnahmen – verworfen: ${describe(this.head)}`, this.head); this.queue.shift(); }
     this.note('queued', `${describe(entry)}${entry.state === 'held' ? ` – ${entry.reason}` : ''}`, entry);
     return entry;
   }

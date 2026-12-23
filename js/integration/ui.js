@@ -66,6 +66,7 @@ export function apiCard(a) {
 export function mountIntegration({ cards, root, manager, api, toast, deliverFile, getConnection, save, live, externals, onExternalLeg }) {
   let asking = null;  // { id, name, player } – Karte, in der gerade nach dem Stand gefragt wird
   let onlyErrors = false;
+  let confirmedAt = 0; // Doppeltipp auf „✓ Eingetragen“ darf nicht gleich die nächste Aufnahme mit abhaken
   const cache = new Map(); // Behälter → zuletzt gezeichneter Inhalt (nur bei Änderungen neu zeichnen, sonst ginge der Tastaturfokus verloren)
   const draw = (el, html) => { if (el && cache.get(el) !== html) { cache.set(el, html); el.innerHTML = html; return true; } return false; };
 
@@ -116,7 +117,7 @@ export function mountIntegration({ cards, root, manager, api, toast, deliverFile
     const a = b && manager.get(b.closest('[data-id]')?.dataset.id);
     if (!a) return;
     const act = {
-      confirm: () => a.confirm(),
+      confirm: () => { if (Date.now() - confirmedAt > 600) { confirmedAt = Date.now(); a.confirm(); } },
       other: () => ask(a),
       cancel: () => { asking = null; },
       check: () => compare(a),

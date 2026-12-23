@@ -187,12 +187,12 @@ Auf dem Startbildschirm wählst du, wie gezählt wird. Beide Modi nutzen **diese
 * **Schnittstelle** für eigene Programme: WebSocket, Webhook, postMessage, dazu eine **Bridge**
   (REST, Server-Sent Events). Ereignisse mit eindeutiger ID (keine Doppelzählung), Nachsenden nach
   Verbindungsabbruch. Modus *Nur Erkennung* leitet Würfe nur weiter. → [API-Dokumentation](docs/API.md)
-* **DartCounter / Darts Scorer 180:** Für beide wurde **keine offizielle Schnittstelle** gefunden;
-  DartKamm überträgt dorthin **nichts** – die automatische Punkteübertragung an diese Apps funktioniert
-  nicht und ist ohne Zustimmung der Anbieter auch nicht zulässig. Die App zeigt das unter
-  *Schnittstelle → Ziel für die Punkte* offen an. Alternative für Spiele gegen Nutzer dieser Apps:
-  **Zuschauer-Link** (dein Gegner sieht deine Scheibe aus allen Perspektiven und den Spielstand im
-  Browser). Details, Quellen und Stand: [INTEGRATION.md](docs/INTEGRATION.md).
+* **DartCounter / Darts Scorer 180 – Eintrag-Hilfe:** DartKamm zählt und zeigt nach jeder Aufnahme groß, was du dort
+  eintippst und welcher Rest danach dort stehen muss. Stimmt er nicht, hält sie an und hilft zurück auf gleichen
+  Stand. Einschalten: ⚙ Einstellungen oder Tab *Dart-Apps*. Auch für Online-Spiele dort („+ Gegner in der anderen
+  App“). **Automatisch** eintragen darf DartKamm nicht: Beide Anbieter untersagen das ohne schriftliche Zustimmung.
+  Für den Gegner gibt es zusätzlich den **Zuschauer-Link**. Belege: [INTEGRATION.md](docs/INTEGRATION.md),
+  Anschreiben an die Anbieter: [PARTNERANFRAGE.md](docs/PARTNERANFRAGE.md).
 * **Hintergrundbetrieb:** Auf dem iPad hält Safari die Kamera an, sobald DartKamm nicht sichtbar ist.
   DartKamm zeigt dann „Hintergrundbetrieb eingeschränkt“ und meldet die Lücke an angeschlossene Programme.
 * **Live-Video:** Im Online-Spiel bekommt der Gegner automatisch **alle Perspektiven** (iPad + iPhone);
@@ -336,7 +336,8 @@ npm install
 npm start                      # http/ws auf Port 8787
 ```
 
-In DartKamm unter *Schnittstelle → WebSocket-URL* die Adresse der Bridge eintragen.
+In DartKamm im Tab *Dart-Apps* die „DartKamm-Schnittstelle“ einschalten und bei *WebSocket-URL* die Adresse der
+Bridge eintragen. „Verbindung testen“ zeigt, ob sie antwortet und ein Programm angemeldet ist.
 Andere Programme bekommen die Würfe dann über `ws://<pc>:8787/ws?role=client`,
 `http://<pc>:8787/api/events` (SSE) oder `GET /api/state` – Details in der [API-Dokumentation](docs/API.md).
 
@@ -482,7 +483,7 @@ absichtlich um ≈ 9 mm falsch kalibrierte Kamera bei jedem Dart überstimmt). A
 | Bot im Online-Modus | nicht vorgesehen – Bots spielen nur lokal |
 | Lernen aus Korrekturen | nur Datensammlung (Messexport); kein Training |
 | Native iOS-App (Swift) | nicht begonnen; Entscheidung nach der Messung, braucht Mac + Xcode |
-| Automatische Punkteübertragung an DartCounter / Darts Scorer 180 | **funktioniert nicht** – keine offizielle Schnittstelle; Adapter melden „nicht verfügbar“ ([INTEGRATION.md](docs/INTEGRATION.md)) |
+| Automatische Punkteübertragung an DartCounter / Darts Scorer 180 | **nicht möglich** – von beiden Anbietern ohne Zustimmung untersagt; Ersatz: Eintrag-Hilfe, an den echten Apps noch nicht geprüft ([INTEGRATION.md](docs/INTEGRATION.md)) |
 | Kamera im Hintergrund (iPad) | **nicht möglich** mit Safari; Hinweis in der App; Split View am echten iPad ungeprüft |
 | Video über das Internet (TURN), echte Geräte | **nicht getestet** – nur lokal mit simulierten Kameras |
 
@@ -519,4 +520,5 @@ Aufbau:
 | `js/backup.js` | Datensicherung: Export, Prüfung, Zusammenführen/Ersetzen |
 | `js/net.js` | Gerätekopplung und Online-Spiele (WebRTC) |
 | `js/api.js` | Schnittstelle (WebSocket, Webhook, postMessage) |
+| `js/integration/` | Punkteübertragung: Warteschlange, eigene Schnittstelle, Eintrag-Hilfe für DartCounter und Darts Scorer 180, Verlauf, Oberfläche |
 | `bridge/` | Bridge-Server und Userscript |

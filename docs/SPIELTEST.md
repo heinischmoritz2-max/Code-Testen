@@ -16,7 +16,7 @@ am echten Aufbau. Jeder Schritt hat ein **erwartetes Ergebnis**. Bitte trage ein
 - mindestens eine kalibrierte Kamera
 - für Teil B: zwei USB-Kameras am Hub und/oder ein iPhone als Zusatzkamera
 
-**Protokoll der App:** Tab „Schnittstelle“ unter der Scheibe → „Letzte Ereignisse“. Dort steht z. B.
+**Protokoll der App:** Tab „Dart-Apps“ unter der Scheibe → „Letzte Ereignisse“. Dort steht z. B.
 „doppeltes ‚Weiter‘ ignoriert“, „späte Meldung dem letzten Dart zugeordnet“ oder „Meldung verworfen“.
 Bei einem Fehler bitte davon ein Bildschirmfoto machen.
 
@@ -82,6 +82,26 @@ Vorbereitung: Tab „Kameraverwaltung“ unter der Scheibe öffnen. Es zeigt all
 | B9 | „Alle Verbindungen trennen“, dann „Alle Kameras verbinden“. | Alle stoppen bzw. starten. Die Meldung nennt fehlgeschlagene Kameras **mit Namen**. | [Simuliert ✓] [Gerät] |
 | B10 | Mit zwei laufenden Kameras 10 Aufnahmen werfen (wie A4). | Jeder Dart genau einmal. Wurde der Dart von beiden gesehen, zeigt die Scheibe beide Kamera-Punkte. | [Gerät] |
 
+## Teil E – Eintrag-Hilfe mit der echten DartCounter- oder Darts-Scorer-180-App
+
+**Noch nie mit den echten Apps gemacht** – die automatischen Tests spielen nur DartKamm durch. Am besten zwei Geräte: DartKamm
+auf dem einen, die andere App auf dem anderen. Zuerst ein **privates Übungsspiel**, kein gewertetes.
+
+Vorbereitung: ⚙ Einstellungen → „Eintrag-Hilfe“ → App einschalten. In beiden Apps ein neues Spiel **501, Double Out**.
+
+| Nr | Schritt | Erwartet | Art |
+|---|---|---|---|
+| E1 | T20, S20, S5 werfen oder eintippen, Korrekturzeit abwarten. | Karte: groß **85**, „danach zeigt DartCounter **416**“. | [Simuliert ✓] [Gerät] |
+| E2 | 85 in der anderen App eintippen. | Dort steht **416**. | [Gerät] |
+| E3 | „✓ Eingetragen – zeigt 416“ tippen. | Die Karte wird ruhig, „Stand von dir bestätigt“. | [Simuliert ✓] [Gerät] |
+| E4 | Absichtlich falsch: 60 werfen, dort **100** eintippen. Dann „Zeigt etwas anderes“ und die Zahl von dort eingeben. | DartKamm hält an: „Dort wurden 100 statt 60 Punkte eingetragen.“ | [Simuliert ✓] [Gerät] |
+| E5 | Dort berichtigen, dann „Dort berichtigt“ tippen. | Beide Stände gleich, es geht weiter. Bitte notieren, **wie** sich die Eingabe dort ändern ließ. | [Gerät] |
+| E6 | Eine schon eingetragene Aufnahme in DartKamm mit „Rückgängig“ zurücknehmen und anders eintragen. | Karte: „statt … eintragen“ bzw. „zurücknehmen“. | [Simuliert ✓] [Gerät] |
+| E7 | Überwerfen. | Karte: „überworfen – 0 eintragen“. Bitte notieren, was die App bei „überworfen“ verlangt (0 oder die Punkte). | [Gerät] |
+| E8 | Leg mit einem Checkout beenden. | Karte nennt Punkte und Zahl der Darts. Bitte notieren, wonach die App fragt. | [Gerät] |
+| E9 | Online gegen einen Freund in der anderen App: „Neues Spiel“ → du und „+ Gegner in der anderen App“. | DartKamm zählt nur dich. Gewinnt der Gegner, „… hat das Leg gewonnen“ tippen → neues Leg, richtiger Beginner. | [Simuliert ✓] DartKamm-Seite · [Gerät] |
+| E10 | DartKamm mitten im Spiel schließen und öffnen, bevor eingetragen ist. | Die offene Aufnahme steht noch auf der Karte. | [Simuliert ✓] [Gerät] |
+
 ## Ergebnis eintragen
 
 | Nr | Beobachtet | OK / Fehler | Bemerkung (Bildschirmfoto?) |
@@ -104,5 +124,6 @@ npm test                                   # Unit-Tests, u. a. fusion-sammler, i
 npx --yes http-server -p 8080 -c-1 . &     # App lokal
 node test/e2e/manueller-modus.cjs /tmp/mm  # Teil M (ganzes Spiel, sechs Bildschirmgrößen, Bildschirmfotos)
 node test/e2e/zaehlen-integritaet.cjs      # Teil A (Logik, eingespeiste Kamera-Meldungen)
+node test/e2e/eintrag-hilfe.cjs            # Teil E (nur die DartKamm-Seite, ohne die echten Apps)
 node test/e2e/kameraverwaltung.cjs /tmp/dartcam-e2e   # Teil B (braucht zusätzlich PeerJS-Server :9000, siehe test/e2e/README.md)
 ```

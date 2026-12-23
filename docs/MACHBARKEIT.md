@@ -74,9 +74,9 @@ waren, damit wir es am echten Board **messen** statt behaupten.
 
 ## Aufgabe 2 – Kompatibilität mit DartCounter und Darts Scorer 180
 
-> **Aktualisiert am 29.11.2026:** erneute Recherche, Hintergrundbetrieb auf iPadOS, Adapter-Schicht,
-> Live-Video und Zuschauer-Link → [INTEGRATION.md](INTEGRATION.md). Ergebnis unverändert: keine
-> offizielle Schnittstelle, keine automatische Übertragung an diese Apps.
+> **Überholt durch [INTEGRATION.md](INTEGRATION.md) (23.12.2026):** Die Bedingungen beider Anbieter wurden im Original
+> gelesen. Automatische Übertragung ist ohne schriftliche Zustimmung untersagt; stattdessen gibt es die Eintrag-Hilfe.
+> Die Tabellen unten zeigen den Stand vom 28.11.2026.
 
 **Methodik und Einschränkung:** Recherche am 28.11.2026 per Websuche. Die Originalseiten
 (dartcounter.net, apps.apple.com, play.google.com, dartsscorer.app) konnten aus der
@@ -187,8 +187,8 @@ flowchart LR
   D2 -- "nur Metadaten (~200 Byte/Dart)" --> F
   EV --> A1[InternalScoringAdapter<br/>eigene Online-Räume]
   EV --> A2[Schnittstelle<br/>WebSocket / Webhook / Bridge]
-  EV -.-> A3[DartCounterAdapter<br/>nicht verfügbar – keine API]
-  EV -.-> A4[DartsScorer180Adapter<br/>nicht verfügbar – keine API]
+  EV --> A3[DartCounterAdapter<br/>Eintrag-Hilfe]
+  EV --> A4[DartsScorer180Adapter<br/>Eintrag-Hilfe]
   A1 <--> G[Gegner im Browser<br/>Link, ohne Installation]
 ```
 
@@ -210,8 +210,8 @@ flowchart LR
 Der Spielkern (`js/game.js`) kennt keine externe App. Adapter hängen nur am Ereignisstrom:
 * `InternalScoringAdapter` – eigener Online-Modus (umgesetzt).
 * `ExternalApi`/Bridge – offenes Protokoll für eigene/erlaubte Programme (umgesetzt).
-* `DartCounterAdapter`, `DartsScorer180Adapter` – **nicht gebaut**, weil keine offizielle Schnittstelle
-  existiert. Sie werden erst angelegt, wenn ein Anbieter eine dokumentierte Schnittstelle bereitstellt.
+* `DartCounterAdapter`, `DartsScorer180Adapter` – seit 23.12.2026 als **Eintrag-Hilfe** (der Spieler tippt ein und
+  bestätigt). Automatisch erst, wenn ein Anbieter zustimmt.
 
 ### Fair Play (Abschnitt 11)
 

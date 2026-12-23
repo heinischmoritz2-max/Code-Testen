@@ -36,8 +36,9 @@ node test/e2e/mehrere-kameras.cjs /tmp/dartcam-e2e 4              # iPad + 3 Zus
 BADCAM=1 node test/e2e/mehrere-kameras.cjs /tmp/dartcam-e2e 4     # eine Kamera falsch kalibriert → wird überstimmt
 
 # Übertragung, Live-Video, Hintergrund (Bridge auf :8787, PeerServer auf 127.0.0.1:9000). Die Tests mit Bridge
-# (uebertragung-bestaetigung, userscript, hintergrund) nacheinander starten: Sie hören sonst die Ereignisse des anderen mit
-node test/e2e/uebertragung-bestaetigung.cjs                    # Bestätigung, Wiederholung, Abgleich, DartCounter „nicht verfügbar“
+# (userscript, hintergrund) nacheinander starten: Sie hören sonst die Ereignisse des anderen mit
+node test/e2e/uebertragung-bestaetigung.cjs                    # eigene Bridge mit Token auf :8788: Bestätigung, Wiederholung, Abbruch, Neustart, Abgleich, Freigabe, Probelauf
+node test/e2e/eintrag-hilfe.cjs                                # Eintrag-Hilfe DartCounter/Darts Scorer 180, Gegner in anderer App (ohne die echten Apps; ohne Bridge)
 node test/e2e/userscript.cjs                                   # Userscript: eigene Seite ja, DartCounter-Seite nein; Ablehnung, Wiederholung, Neuladen, Korrektur
 node test/e2e/live-video.cjs /tmp/dartcam-e2e                  # 2 Perspektiven an Gegner + Zuschauer-Link, Synchronisation
 node test/e2e/hintergrund.cjs /tmp/dartcam-e2e                 # App-Wechsel nachgestellt, Kamera-Neustart nur nach Tipp

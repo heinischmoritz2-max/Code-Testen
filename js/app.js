@@ -998,12 +998,13 @@ const master = {
 
   /** Der Gegner, der in der anderen App spielt, hat dort das Leg gewonnen. */
   externalLeg(i) {
-    const legNo = this.game?.state.legNo;
-    const done = this.bookBetweenTurns((g) => g.externalLeg(i));
+    let legNo, sets;
+    const done = this.bookBetweenTurns((g) => { ({ legNo } = g.state); sets = g.summary().players[i]?.sets; return g.externalLeg(i); });
     if (!done) return false;
     const s = this.game.summary();
     const winner = { id: i, name: s.players[i].name };
     this.commits.emit('leg_completed', { winner, legNo, legs: s.players.map((p) => p.legs) });
+    if (s.players[i].sets > sets) this.commits.emit('set_completed', { winner, setNo: s.players.reduce((a, p) => a + p.sets, 0), sets: s.players.map((p) => p.sets) });
     if (s.finished) {
       this.matchEndSent = s.matchId;
       this.commits.emit('match_completed', { winner, players: s.players });
@@ -1800,7 +1801,7 @@ const master = {
     }
     const before = this.game.summary();
     const g = this.game;
-    let ok = false;
+    let ok = false, booking = false;
     const cams = Number.isInteger(a.k) && a.k > 0 ? Array(Math.min(a.k, 8)).fill(0) : undefined;
     if (a.kind === 'dart') {
       ok = g.dart(seg(a.n, a.m), { point: a.p, source: a.src, reasons: a.why, rid: a.rid, confidence: a.c, errMm: a.e, method: a.mt, cams });
@@ -1813,6 +1814,7 @@ const master = {
       ok = g.next();
       if (ok) this.lastNextAt = Date.now();
     } else if (a.kind === 'undo') {
+      booking = ['adjust', 'extleg'].includes(g.actions.at(-1)?.type);
       if (this.mode === 'online' && !g.state.turn.darts.length && g.state.turn.total == null) { if (from === 'me') toast('Nur Darts der laufenden Aufnahme können zurückgenommen werden'); return; }
       ok = g.undo();
     } else if (a.kind === 'correct') {
@@ -1822,6 +1824,7 @@ const master = {
     }
     if (!ok) return;
     this.afterGameChange(before);
+    if (booking) this.transfer.resync('Buchung zurückgenommen');
     if (this.mode === 'online') this.online.send({ t: 'game', game: g.toJSON(), by: from === 'remote' ? 'guest' : 'host' });
   },
 

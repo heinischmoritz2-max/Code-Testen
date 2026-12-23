@@ -197,6 +197,66 @@ test('Abgleich: laufende und unbestätigte Aufnahmen sind keine Abweichung; verl
   for (const bad of [null, {}, { players: 3 }, { players: [null, null] }]) assert.doesNotThrow(() => m.manager.onExternalState(bad));
 });
 
+test('Falscher Spieler am Wurf: nur gemeldet, wenn beide Seiten sicher zwischen zwei Aufnahmen sind', () => {
+  const m = match({ integration: API });
+  const ext = (current, a = 441, b = 501) => m.manager.onExternalState({ matchId: 'M1', current, players: [{ name: 'Anna', score: a }, { name: 'Ben', score: b }] });
+  m.turn('S20 S20 S20');
+  assert.equal(ext(0), null, 'Aufnahme noch unbestätigt');
+  if (m.api().head) ackHead(m);
+  assert.equal(ext(1), null);
+  m.dart('S1');
+  assert.equal(ext(0), null, 'mitten in der Aufnahme sagt der Platz nichts');
+  m.undo();
+  assert.match(ext(0).text, /Am Wurf: DartKamm Ben, Empfänger Anna/);
+  assert.equal(m.api().resolve('accept'), true);
+  assert.equal(ext(7), null);
+});
+
+test('Stand ohne Aufnahme geändert: ganzer Stand geht hinaus, auch erst nach dem Verbinden, wartende Aufnahmen zählen nicht doppelt', async () => {
+  const m = match({ integration: { ...API, ...DC } });
+  m.link.receiver = new Receiver(['Anna', 'Ben'], 501);
+  m.turn('S20 S20 S20'); await settle();
+  m.link.down();
+  m.turn('S5 S5 S5');
+  m.dc().confirm(); m.dc().report(476); // Ben: dort 25 statt 15
+  assert.equal(m.dc().resolve('adopt'), true);
+  assert.deepEqual(m.scores(), [441, 476]);
+  assert.match(m.api().status().text, /nicht verbunden/);
+  const saved = m.saved();
+  const link = new Link(m.timers); link.n = 50; link.receiver = m.link.receiver; link.up = false;
+  const k = match({ restore: saved, store: m.store, link, timers: m.timers, integration: { ...API, ...DC } }); // Neustart dazwischen
+  link.connect(); await settle();
+  assert.deepEqual(link.sent.map((x) => x.type), ['score_resync']);
+  assert.deepEqual(link.receiver.scores(1), [441, 476]);
+  k.turn('S1 S1 S1'); await settle();
+  assert.deepEqual(link.receiver.scores(1), k.scores());
+  assert.equal(k.api().status().state, 'ok');
+});
+
+test('Eintrag-Hilfe: Hat die laufende Aufnahme das Leg beendet, wird kein Stand mehr übernommen', () => {
+  const m = match({ integration: DC, startScore: 101, legsToWin: 2 });
+  m.turn('S20 S20 S20');
+  m.dart('T20'); m.dart('S1'); m.dart('D20'); // Ben beendet das Leg
+  m.dc().report(51);
+  assert.equal(m.dc().conflict.code, 'value');
+  assert.equal(m.dc().canAdopt(), false);
+  assert.equal(m.dc().resolve('adopt'), false);
+  assert.equal(m.dc().resolve('fixed'), true);
+});
+
+test('Ziel an, aber nie eingerichtet: alte Spiele sammeln sich nicht an', () => {
+  const m = match({ integration: API });
+  m.link.configured = () => false; m.link.up = false;
+  for (let i = 0; i < 5; i++) m.turn('S1 S1 S1');
+  assert.equal(m.api().queue.length, 5);
+  m.manager.startMatch('M2');
+  assert.equal(m.api().queue.length, 0);
+  const n = match({ integration: API, startScore: 1001 });
+  n.link.up = false;
+  for (let i = 0; i < 640; i++) n.turn('0 0 0');
+  assert.equal(n.api().queue.length, 300);
+});
+
 test('Neues Spiel: alter Erfolg, alte Abweichung und alte Aufnahmen gelten nicht mehr', () => {
   const m = match({ integration: { ...API, ...DC } });
   m.turn('S20 S20 S20'); ackHead(m);
@@ -350,7 +410,7 @@ test('Mehrere Ziele sind unabhängig: Ein Fehler in einem stört weder das ander
   assert.deepEqual(m.scores(), [321, 498]);
   assert.equal(m.dc().queue.length, 2);
   assert.equal(m.manager.get('dartsscorer180').queue.length, 2);
-  assert.match(m.manager.history.text(), /interner Fehler: Leitung kaputt/);
+  assert.match(m.manager.history.text(), /Leitung kaputt/);
   m.dc().report(400);
   assert.ok(!m.manager.get('dartsscorer180').conflict);
   assert.match(m.manager.status().text, /DartCounter: Stand weicht ab/, 'das Dringendste steht oben');

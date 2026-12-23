@@ -39,6 +39,7 @@ export function matchState(game) {
   const s = game.summary();
   return {
     matchId: s.matchId, mode: game.config.mode || 'x01', startScore: game.config.startScore, leg: s.legNo, legOver: s.legOver, finished: s.finished,
+    current: s.current, inTurn: s.turn.darts.length > 0 || s.turn.total != null,
     players: s.players.map((p) => ({ name: p.name, score: p.score, ...(p.external ? { external: true } : {}) })),
   };
 }
