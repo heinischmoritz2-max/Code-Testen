@@ -10,9 +10,9 @@ Stand 24.12.2026. „Geprüft“ heißt: automatisch gestartet und bedient. Ein 
 | Microsoft Edge | 155 | alle Tests | bestanden |
 | Firefox | 153 ESR | 13 Kernprüfungen | 13 von 13 |
 | WebKitGTK (Technik von Safari, aber unter Linux) | 2.52.6 | 13 Kernprüfungen | 13 von 13 |
-| Safari auf dem Mac (Rechner bei GitHub) | 27.2 | App-Start | Start bestanden, dann brach die Fernsteuerung ab. Rest **offen** |
-| Safari im iPad-Simulator | – | – | **offen**, Fernsteuerung kam nicht zustande |
-| Safari im iPhone-Simulator | – | – | **offen**, Fernsteuerung kam nicht zustande |
+| Safari auf dem Mac (Rechner bei GitHub) | 27.2 | 13 Kernprüfungen | 13 von 13 |
+| Safari im iPad-Simulator (iPad Pro 11) | 18.5 | 7 der 13 Prüfungen, dann Abbruch | Start und Schnittstelle bestanden, 5 **nicht bestanden**: einzelne Tipps kamen nicht an. Ursache **offen** (App oder Fernsteuerung) |
+| Safari im iPhone-Simulator (iPhone 16 Pro) | 18.5 | 7 der 13 Prüfungen, dann Abbruch | Start, erste Aufnahme und Schnittstelle bestanden, 4 **nicht bestanden**, gleiche Ursache **offen** |
 | Safari auf echtem iPad und iPhone | – | – | **nicht geprüft**, dafür [HANDTESTS.md](HANDTESTS.md) |
 
 **Die 13 Kernprüfungen:** Start, ein Spiel über 301 mit Überwerfen, Rückgängig, Neuladen und Checkout 121, Schnittstelle, 57 Ansichten
@@ -23,7 +23,8 @@ die Sicherheitsregel.
 Die Kamera war in allen Browsern ein künstliches Bild.
 
 Die Safari-Prüfung läuft bei GitHub (`.github/workflows/safari.yml`) auf geliehenen Macs. Die sind oft ausgebucht; dann bricht GitHub nach
-15 Minuten ab. Man kann sie dort jederzeit neu starten: Actions → Safari → „Run workflow“.
+15 Minuten ab. Ob im Simulator schnelle Tipps verloren gehen, misst `test/e2e/tipp-probe.cjs`: in der App und zum Vergleich auf einer leeren
+Seite. In Firefox und WebKitGTK kommt bis zu einem Tipp alle 100 ms jeder an. Man kann die Prüfung dort jederzeit neu starten: Actions → Safari → „Run workflow“.
 
 ## Bildschirme und Geräteprofile
 

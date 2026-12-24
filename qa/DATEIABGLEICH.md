@@ -7,11 +7,11 @@ Seite: https://dartkamm-app.netlify.app · geprüft 2026-12-24T04:30:48.582Z · 
 | Unverändert, übertragen und geprüft | 64 |
 | Geändert, übertragen und geprüft | 13 |
 | Übertragen, nicht einzeln vergleichbar | 3 |
-| Bewusst nicht veröffentlicht | 132 |
+| Bewusst nicht veröffentlicht | 133 |
 | Fehlt auf der Seite | 0 |
 | Abweichend | 0 |
 | Auf der Seite, aber nicht im Projekt | 0 |
-| **Zusammen im Projekt** | **212** |
+| **Zusammen im Projekt** | **213** |
 
 Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar mit `sha256sum -c qa/DATEILISTE.sha256`. Nicht in der Liste sind nur die Berichte, die erst danach entstehen (DATEILISTE.sha256, DATEIABGLEICH.md, ABNAHME.md, LEISTUNG.md).
 
@@ -112,8 +112,8 @@ Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar
 | `netlify/edge-functions/zugang.js` | 0.9 KB | `48772b5de61dc3ae` | Einstellungen und Zugangsschutz: Netlify verarbeitet sie, liefert sie aber nicht aus. Ihre Wirkung ist geprüft, nicht die Datei selbst. |
 | `netlify/zugang/core.js` | 22.2 KB | `efbaee97b444a2e1` | Einstellungen und Zugangsschutz: Netlify verarbeitet sie, liefert sie aber nicht aus. Ihre Wirkung ist geprüft, nicht die Datei selbst. |
 
-## Bewusst nicht veröffentlicht (132)
+## Bewusst nicht veröffentlicht (133)
 
 - **Werkzeuge und Projektbeschreibung** (12): `.github/workflows/`, `.gitignore`, `LICENSE`, `README.md`, `package-lock.json`, `package.json`, `scripts/`
 - **Bridge: läuft auf dem eigenen Computer** (3): `bridge/`
-- **Tests, Simulation, Prüfberichte** (117): `qa/`, `sim/`, `test/`, `test/e2e/`, `test/helpers/`
+- **Tests, Simulation, Prüfberichte** (118): `qa/`, `sim/`, `test/`, `test/e2e/`, `test/helpers/`
