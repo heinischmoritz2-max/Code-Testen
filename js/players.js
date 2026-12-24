@@ -64,7 +64,23 @@ export class PlayerStore {
     }
   }
 
-  persist() { this.storage?.save({ players: this.players, history: this.history }); }
+  persist() { this.unsaved = this.storage?.save({ players: this.players, history: this.history }) === false; }
+
+  /**
+   * Die App ist in einem zweiten Fenster offen und hat dort gespeichert: dessen Stand übernehmen. Sonst schriebe dieses
+   * Fenster beim nächsten Speichern seinen alten Stand darüber – neue Spieler und Spiele wären weg.
+   */
+  adopt() {
+    if (this.unsaved) return false; // hier liegt Neueres, das nicht gespeichert werden konnte (Speicher voll)
+    const d = readable(this.storage?.load());
+    // „Rückgängig nach Spielende“ stellt alte Statistiken wieder her – nur erlaubt, wenn sie inzwischen niemand geändert hat
+    const stats = (list, id) => JSON.stringify(list.find((p) => p.id === id)?.stats);
+    if (this.lastRecord && [...this.lastRecord.stats.keys()].some((id) => stats(d.players, id) !== stats(this.players, id))) this.lastRecord = null;
+    this.players = d.players;
+    this.history = d.history;
+    this.players.forEach((p) => this.separateSoloWins(p));
+    return true;
+  }
 
   list() { return [...this.players].sort((a, b) => a.name.localeCompare(b.name, 'de')); }
   get(id) { return this.players.find((p) => p.id === id) || null; }

@@ -423,6 +423,10 @@ const master = {
     this.configureApi();
     setInterval(() => this.renderStatus(), 2000); // Verbindungen ändern sich auch ohne Spielaktion
     this.playerStore = new PlayerStore({ load: () => store.get('players', null), save: (d) => store.set('players', d) });
+    // Zweites Fenster derselben App: dort Gespeichertes übernehmen, sofort und beim Zurückkommen (iPadOS hält Fenster im Hintergrund an)
+    const fromOtherWindow = () => { if (this.playerStore.adopt() && $('#dlg-players').open) this.renderPlayers(); };
+    window.addEventListener('storage', (e) => { if (e.key === 'dartcam.players') fromOtherWindow(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) fromOtherWindow(); });
     this.mode = this.baseMode();
     this.restoreLocalGame({ announce: true });
     this.bindUi();

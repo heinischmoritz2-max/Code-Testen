@@ -151,3 +151,22 @@ test('Beschädigte Spielerdaten: App startet, Unbeschädigtes bleibt unveränder
   assert.deepEqual(st.get('p1'), gut); assert.deepEqual(st.history, [spiel]);
   assert.deepEqual(st.get('p2').throws, [{ x: 3, y: 4 }]); assert.equal(st.get('p2').stats.matches, 0);
 });
+
+test('Zwei Fenster: der Stand des anderen Fensters wird übernommen, nichts wird still überschrieben', () => {
+  let disk = null; const voll = { an: false };
+  const fenster = () => new PlayerStore({ load: () => structuredClone(disk), save: (d) => { if (voll.an) return false; disk = structuredClone(d); return true; } });
+  const a = fenster(), b = fenster();
+  a.create('Anna'); b.adopt(); b.create('Ben'); a.adopt();
+  assert.deepEqual(a.list().map((p) => p.name), ['Anna', 'Ben']);
+  assert.throws(() => a.create('ben'), /schon/, 'gleicher Name auch aus dem anderen Fenster');
+  // Spiel in Fenster A, danach eins in B: das Zurücknehmen in A darf das Spiel aus B nicht aus der Statistik werfen
+  const id = a.list()[0].id;
+  const spiel = (st) => { const g = new X01Game({ startScore: 101, legsToWin: 1, players: ['Anna'] }); for (const t of ['T20', 'S1', 'D20']) g.dart(parseSegment(t)); assert.ok(g.state.finished); assert.ok(st.recordMatch(g, [{ profileId: id }])); return g.config.id; };
+  const erstes = spiel(a); b.adopt(); spiel(b); a.adopt();
+  assert.equal(a.get(id).stats.matches, 2); assert.equal(a.history.length, 2);
+  assert.equal(a.unrecordMatch(erstes), false); assert.equal(a.get(id).stats.matches, 2);
+  // Hat nur dieses Fenster gespeichert, geht das Zurücknehmen weiter wie bisher
+  const drittes = spiel(a); a.adopt(); assert.equal(a.unrecordMatch(drittes), true); assert.equal(a.get(id).stats.matches, 2);
+  // Speicher voll: der ungespeicherte Stand bleibt, statt durch den alten ersetzt zu werden
+  voll.an = true; a.create('Cora'); assert.equal(a.adopt(), false); assert.ok(a.list().some((p) => p.name === 'Cora'));
+});
