@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   safari:
-    runs-on: macos-latest
+    runs-on: macos-15-intel # die ARM-Macs sind bei GitHub oft ausgebucht
     timeout-minutes: 40
     strategy:
       fail-fast: false
