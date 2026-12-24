@@ -29,11 +29,11 @@ Auf dem Startbildschirm wählst du, wie gezählt wird. Beide Modi nutzen **diese
   Zahlenraster), iPhone quer und iPad quer (Spielstand links, Tastenfeld rechts mit Besuchs-Übersicht),
   iPad hoch (eine Spalte, große Tasten). Alle Tasten sind mindestens 44 × 44 Punkt groß.
 * **Spielerwechsel** (manueller Modus, ab zwei Spielern): Nach dem letzten Dart steht knapp eine Sekunde (0,95 s) der Name des
-  nächsten Spielers groß im Bild. Solange nimmt die App **keine Eingabe** an – kein vierter Dart, kein Dart beim falschen
+  nächsten Spielers groß im Bild und verschwimmt dann leicht. Solange nimmt die App **keine Eingabe** an – kein vierter Dart, kein Dart beim falschen
   Spieler; danach ist der Nächste dran. „Weiter“ ist nicht mehr nötig. Vertippt? *Rückgängig* gilt auch während der
   Einblendung und danach. Steht nach *Rückgängig* wieder eine volle Aufnahme da, schaltet nichts von selbst: Dart antippen
   und korrigieren, dann „Weiter“. Ist Leg oder Spiel zu Ende, kommt keine Einblendung. „Bewegung reduzieren“ am Gerät
-  zeigt den Namen ruhig und kürzer (0,6 s). Allein bleibt es beim Korrekturfenster.
+  zeigt den Namen kürzer (0,6 s) und ohne Verschwimmen. Allein bleibt es beim Korrekturfenster.
 * **Kameramodus** (🎯): wie bisher – Kameras erkennen die Treffer, Tastenfeld und Scheibe zum Korrigieren.
 * **Wechseln** über den Knopf oben (✍︎ Manuell / 📷 Kamera). Mitten im Spiel fragt die App nach; das Spiel
   bleibt erhalten. Beim Wechsel in den manuellen Modus werden die Kameras dieses Geräts angehalten (ihre

@@ -98,6 +98,9 @@ Neu: Nach dem letzten Dart steht 0,95 s der Name des nächsten Spielers im Bild,
 | Bilder in sieben Bildschirmgrößen angesehen | Name mittig und vollständig |
 | Echtes iPad und iPhone | **nicht geprüft**, dafür Handtest H23 in [HANDTESTS.md](HANDTESTS.md) |
 
+**Nachtrag v42 (gleicher Tag):** Der Name bleibt länger voll stehen und verschwimmt dabei schon, statt gleich auszublenden. Dauer und Sperre
+unverändert. Vollständiges Paket 44 von 44 (1263 Einzelprüfungen), Firefox und WebKitGTK je 16 von 16, Ablauf Bild für Bild angesehen.
+
 ## Urteil
 
 | Teil | Stand |

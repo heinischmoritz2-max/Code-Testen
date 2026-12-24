@@ -7,9 +7,9 @@
 // Zeigen, Verbergen und Ende. Die Sperre hängt nur an diesem Zustand, nie an der Animation – sie gilt also auch bei
 // „Bewegung reduzieren“ und bei verdecktem Fenster.
 
-/** Dauer: 150 ms einblenden, 400 ms stehen, 400 ms ausblenden (Ablauf in styles.css, @keyframes turn-change). */
+/** Dauer: 110 ms einblenden, bis 720 ms voll da (ab 380 ms leicht verschwimmend), dann auflösen (styles.css, @keyframes turn-change-…). */
 export const CHANGE_MS = 950;
-/** Bei „Bewegung reduzieren“: Name kurz zeigen, ohne Animation. */
+/** Bei „Bewegung reduzieren“: Name kürzer zeigen, nur weich ein- und ausblenden, ohne Verschwimmen. */
 export const CHANGE_MS_REDUCED = 600;
 
 export class TurnChange {

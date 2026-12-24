@@ -676,21 +676,18 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
   position: fixed; inset: 0; z-index: 45; pointer-events: none; text-align: center;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
   padding: calc(16px + var(--safe-top)) max(16px, env(safe-area-inset-right, 0px)) calc(16px + var(--safe-bottom)) max(16px, env(safe-area-inset-left, 0px));
-  background: rgba(15, 17, 21, .88); animation: turn-change-veil var(--ms, 950ms) linear both;
+  background: rgba(15, 17, 21, .88); animation: turn-change-fade var(--ms, 950ms) ease-in-out both;
 }
 .turn-change span { font-size: 18px; font-weight: 600; color: var(--muted); }
 .turn-change strong {
   max-width: 100%; font-size: clamp(28px, 100vw / (var(--len, 8) * .64), 96px); font-weight: 800; line-height: 1.15; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
 }
-.turn-change span, .turn-change strong { animation: turn-change var(--ms, 950ms) ease-in-out both; }
-@keyframes turn-change-veil { 0% { opacity: 0; } 16%, 58% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes turn-change {
-  0% { opacity: 0; }
-  16%, 58% { opacity: 1; filter: blur(0); }
-  100% { opacity: 0; filter: blur(6px); }
-}
-@media (prefers-reduced-motion: reduce) { .turn-change, .turn-change span, .turn-change strong { animation: none; } }
+.turn-change span, .turn-change strong { animation: turn-change-blur var(--ms, 950ms) ease-in-out both; }
+/* Der Name bleibt voll stehen, verschwimmt schon dabei und löst sich erst am Ende auf. Unschärfe in em: auf jedem Bildschirm gleich stark. */
+@keyframes turn-change-fade { 0% { opacity: 0; } 12%, 76% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes turn-change-blur { 0%, 40% { filter: blur(0); } 100% { filter: blur(.1em); } }
+@media (prefers-reduced-motion: reduce) { .turn-change span, .turn-change strong { animation: none; } } /* nur weich ein- und ausblenden */
 
 /* iPad quer / große Bildschirme: Spielstand links, Tastenfeld rechts */
 @media (min-width: 861px) {

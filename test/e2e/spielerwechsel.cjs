@@ -65,12 +65,15 @@ const BEKANNT = /Permissions-Policy header: Unrecognized feature: 'bluetooth'|40
   const bild = await p.evaluate(() => {
     const el = document.querySelector('#turn-change-name'), veil = document.querySelector('#turn-change'); const an = [...el.getAnimations(), ...veil.getAnimations()]; an.forEach((a) => a.pause());
     const blur = () => Number((getComputedStyle(el).filter.match(/blur\(([\d.]+)px/) || [0, 0])[1]);
-    return { n: an.length, ms: an.map((a) => a.effect.getTiming().duration), w: [0, 75, 150, 350, 550, 750, 949].map((t) => { an.forEach((a) => { a.currentTime = t; }); return { t, o: +Number(getComputedStyle(el).opacity).toFixed(2), b: +blur().toFixed(1), v: +Number(getComputedStyle(veil).opacity).toFixed(2) }; }) };
+    // sichtbar ist der Name mit der Deckkraft beider Ebenen; Unschärfe im Verhältnis zur Schriftgröße
+    const o = () => +(getComputedStyle(el).opacity * getComputedStyle(veil).opacity).toFixed(2), em = parseFloat(getComputedStyle(el).fontSize);
+    return { n: an.length, ms: an.map((a) => a.effect.getTiming().duration), w: [0, 60, 150, 350, 650, 720, 850, 949].map((t) => { an.forEach((a) => { a.currentTime = t; }); return { t, o: o(), b: +(blur() / em).toFixed(3) }; }) };
   });
-  const [w0, w75, w150, w350, w550, w750, w949] = bild.w;
-  ok('blendet in 150 ms weich ein', w0.o === 0 && w75.o > 0.2 && w75.o < 0.8 && w150.o > 0.95, J(bild.w.slice(0, 3)));
-  ok('bleibt bis 550 ms voll und scharf', w350.o === 1 && w350.b === 0 && w550.o === 1 && w550.b === 0, J([w350, w550]));
-  ok('blendet mit leichter Unschärfe aus (höchstens 6 px)', w750.o > 0.2 && w750.o < 0.8 && w750.b > 1 && w750.b < 5 && w949.o < 0.03 && w949.b <= 6, J([w750, w949]));
+  const [w0, w60, w150, w350, w650, w720, w850, w949] = bild.w;
+  ok('blendet in 150 ms weich ein', w0.o === 0 && w60.o > 0.2 && w60.o < 0.8 && w150.o > 0.95, J(bild.w.slice(0, 3)));
+  ok('steht erst voll und scharf', w350.o === 1 && w350.b === 0, J(w350));
+  ok('verschwimmt leicht, während er noch voll da ist', w650.o === 1 && w650.b > 0.03 && w650.b < 0.07 && w720.o > 0.98 && w720.b > w650.b, J([w650, w720]));
+  ok('löst sich erst am Ende weich auf', w850.o > 0.3 && w850.o < 0.8 && w949.o < 0.03 && w949.b <= 0.1, J([w850, w949]));
   ok('Animation so lang wie die Sperre', bild.ms.every((x) => x === 950), J(bild.ms));
   await fertig(p);
 
@@ -235,7 +238,7 @@ const BEKANNT = /Permissions-Policy header: Unrecognized feature: 'bluetooth'|40
   p = await open({ reducedMotion: 'reduce' }); await spiel(p, ['Anna', 'Ben']); await tippe(p, '1', '1', '1');
   const ruhig = await p.evaluate(() => { const el = document.querySelector('#turn-change-name'); document.querySelector('#dart-pad [data-key="20"]').click(); return { an: document.querySelector('#turn-change').getAnimations({ subtree: true }).length, o: getComputedStyle(el).opacity, f: getComputedStyle(el).filter, name: el.textContent }; });
   await fertig(p); s = await st(p); z = await p.evaluate(() => window.__w.zeiten); const kurz = z[1].t - z[0].t;
-  ok('„Bewegung reduzieren“: Name steht ohne Animation, deutlich kürzer', ruhig.an === 0 && ruhig.o === '1' && ruhig.f === 'none' && ruhig.name === 'Ben' && kurz >= 550 && kurz < 700, `${J(ruhig)} ${Math.round(kurz)} ms`);
+  ok('„Bewegung reduzieren“: Name nur weich ein- und ausgeblendet, kein Verschwimmen, deutlich kürzer', ruhig.an === 1 && ruhig.o === '1' && ruhig.f === 'none' && ruhig.name === 'Ben' && kurz >= 550 && kurz < 700, `${J(ruhig)} ${Math.round(kurz)} ms`);
   ok('… Sperre und Wechsel wie sonst', s.cur === 1 && s.darts === '' && s.next === 1 && s.rest === '498/501', J(s));
   await p.context().close();
 

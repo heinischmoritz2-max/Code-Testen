@@ -19,7 +19,7 @@ Stand 24.12.2026. „Geprüft“ heißt: automatisch gestartet und bedient. Ein 
 und Dialoge ohne seitliches Rollen, Kamerabild kommt an der Erkennung an, Start ohne Internet, keine Skriptfehler, kein Verstoß gegen
 die Sicherheitsregel.
 
-**Drei weitere seit v40:** Einblendung beim Spielerwechsel mit richtigem Namen, Tasten währenddessen gesperrt, Ausblenden mit Unschärfe
+**Drei weitere seit v40:** Einblendung beim Spielerwechsel mit richtigem Namen, Tasten währenddessen gesperrt, Verschwimmen
 und danach der nächste Spieler.
 
 **WebKitGTK ist nicht Safari.** Es benutzt dieselbe Technik für Seitenaufbau und Skripte, aber andere Kamera-, Ton- und Bedienteile.

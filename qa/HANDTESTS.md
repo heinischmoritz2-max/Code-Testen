@@ -11,7 +11,7 @@ Bei einem Fehler hilft ein Bildschirmfoto. Du kannst mir die Ergebnisse auch ein
 | Datum | |
 | Gerät und iOS-/iPadOS-Version | |
 | Adresse der App | dartkamm-app.netlify.app |
-| Stand (steht in der Datei `sw.js`) | dartcam-v41 |
+| Stand (steht in der Datei `sw.js`) | dartcam-v42 |
 
 ## A – Start und Zugang
 
@@ -168,7 +168,7 @@ Bei einem Fehler hilft ein Bildschirmfoto. Du kannst mir die Ergebnisse auch ein
 | Voraussetzung | laufendes Spiel mit zwei Spielern |
 | Gerät | iPad, iPhone |
 | Schritte | 1. Drei Darts eintippen und sofort weiter schnell auf Tasten tippen, solange der Name im Bild steht<br>2. Drei Darts eintippen und noch während der Name steht „↶ Rückgängig“ tippen<br>3. Eine Runde ohne Zusatztipps spielen und nur zuschauen |
-| Erwartet | 1. Kein Tipp landet beim nächsten Spieler. 2. Der Name verschwindet, nur der dritte Dart ist weg. 3. Der Name kommt weich, steht kurz scharf und verschwindet mit leichter Unschärfe, ohne Ruckeln; das Ganze dauert knapp eine Sekunde. |
+| Erwartet | 1. Kein Tipp landet beim nächsten Spieler. 2. Der Name verschwindet, nur der dritte Dart ist weg. 3. Der Name kommt weich, steht kurz scharf, verschwimmt leicht, während er noch voll zu sehen ist, und löst sich dann auf, ohne Ruckeln; das Ganze dauert knapp eine Sekunde. |
 | Was ich gesehen habe | |
 | Ergebnis | [ ] Bestanden  [ ] Fehler  [ ] nicht möglich |
 | Notizen | |

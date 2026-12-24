@@ -41,11 +41,11 @@ const { ok, ende } = require('./pruefer.cjs')(`andere-browser (${art})`);
     await taste('T', '20', 'T', '20', 'T'); // dritter Dart und sofort ein vierter Tipp, in einem Zug in der Seite
     const w = await p.evaluate(() => {
       const t = document.querySelector('#dart-pad [data-key="20"]'); t.click(); t.click(); document.querySelector('#btn-next').click();
-      const box = document.querySelector('#turn-change'), name = document.querySelector('#turn-change-name'); const an = name.getAnimations(); an.forEach((a) => { a.pause(); a.currentTime = 750; }); const c = getComputedStyle(name);
-      return { offen: !box.hidden, name: name.textContent, darts: window.dartcam.master.game.state.turn.darts.length, cur: window.dartcam.master.game.state.current, deckkraft: +Number(c.opacity).toFixed(2), filter: c.filter, n: an.length, ruhig: matchMedia('(prefers-reduced-motion: reduce)').matches };
+      const box = document.querySelector('#turn-change'), name = document.querySelector('#turn-change-name'); const an = name.getAnimations(); [...an, ...box.getAnimations()].forEach((a) => { a.pause(); a.currentTime = 700; }); const c = getComputedStyle(name);
+      return { offen: !box.hidden, name: name.textContent, darts: window.dartcam.master.game.state.turn.darts.length, cur: window.dartcam.master.game.state.current, deckkraft: +Number(getComputedStyle(box).opacity).toFixed(2), filter: c.filter, n: an.length, ruhig: matchMedia('(prefers-reduced-motion: reduce)').matches };
     });
     ok('Nach dem dritten Dart: Name des nächsten Spielers, vierter Tipp und „Weiter“ gesperrt', w.offen && w.name === 'Ben' && w.darts === 3 && w.cur === 0, JSON.stringify(w));
-    ok('… blendet unscharf aus', w.ruhig ? !w.n : w.n === 1 && w.deckkraft > 0.2 && w.deckkraft < 0.8 && /blur/.test(w.filter), JSON.stringify(w));
+    ok('… verschwimmt, während er noch voll da ist', w.ruhig ? !w.n : w.n === 1 && w.deckkraft > 0.9 && /blur\((?!0)/.test(w.filter), JSON.stringify(w));
     await frei(); const z = await p.evaluate(() => window.__z); const ms = Math.round(z[1] - z[0]); ok('… etwa eine Sekunde', w.ruhig ? ms < 750 : ms >= 800 && ms < 1150, `${ms} ms`);
     let s = await stand(); ok('T20 T20 T20 → 121, Ben ist dran', s.scores[0] === 121 && s.cur === 1, JSON.stringify(s));
     await taste('20'); await p.click('#btn-undo'); s = await stand(); ok('Rückgängig nimmt genau einen Dart zurück', s.scores[1] === 301 && !s.darts.length);
