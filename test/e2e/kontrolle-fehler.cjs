@@ -35,7 +35,7 @@ const seg = (t) => ({ n: Number(t.replace(/^[TD]/, '')), m: t === '0' ? 0 : t[0]
     return p;
   };
   const start = (p, cfg, names, starter = 'order') => p.evaluate(([c, n, s]) => window.dartcam.master.startMatch(c, n.map((x) => (typeof x === 'string' ? { name: x } : x)), s), [cfg, names, starter]);
-  const darts = (p, list) => p.evaluate((l) => { const m = window.dartcam.master; for (const a of l) { m.lastNextAt = 0; if (a.kind === 'next' && m.turnChange.active) m.finishTurnChange(); else m.action(a); } }, list.split(' ').map((t) => (t === '>' ? { kind: 'next' } : { kind: 'dart', ...seg(t) })));
+  const darts = (p, list) => p.evaluate((l) => { const m = window.dartcam.master; for (const a of l) { m.nextGuard = null; if (a.kind === 'next' && m.turnChange.active) m.finishTurnChange(); else m.action(a); } }, list.split(' ').map((t) => (t === '>' ? { kind: 'next' } : { kind: 'dart', ...seg(t) })));
   const frei = (p) => p.waitForFunction(() => !window.dartcam.master.inputLocked()); // manueller Modus: kurze Sperre nach Aufnahme und Leg
   const msg = (p) => p.textContent('#message');
   const toastText = (p) => p.textContent('#toast');
@@ -126,7 +126,7 @@ const seg = (t) => ({ n: Number(t.replace(/^[TD]/, '')), m: t === '0' ? 0 : t[0]
       const p = await open();
       await start(p, X01, ['Anna', 'Ben'], 'bull');
       ok('Ausbullen: Tastenfeld ausgeblendet (es gilt nur die Scheibe)', (await state(p)).phase === 'bulloff' && !(await p.isVisible('#dart-pad-wrap')));
-      await p.evaluate(() => { const m = window.dartcam.master; m.bullRecord({ point: { x: 30, y: 0 }, source: 'manual' }); window.__ev.length = 0; m.lastNextAt = 0; m.onApiCommand({ cmd: 'next' }, 'test'); m.onApiCommand({ cmd: 'commit' }, 'test'); });
+      await p.evaluate(() => { const m = window.dartcam.master; m.bullRecord({ point: { x: 30, y: 0 }, source: 'manual' }); window.__ev.length = 0; m.nextGuard = null; m.onApiCommand({ cmd: 'next' }, 'test'); m.onApiCommand({ cmd: 'commit' }, 'test'); });
       const s = await state(p);
       ok('… „Weiter“ und „Jetzt werten“ von außen ändern das Spiel nicht', s.phase === 'bulloff' && s.cur === 0 && s.turns === 0 && !(await types(p)).includes('turn_completed'), JSON.stringify([s, await types(p)]));
       await p.evaluate(() => window.dartcam.master.onApiCommand({ cmd: 'undo' }, 'test'));
@@ -139,7 +139,7 @@ const seg = (t) => ({ n: Number(t.replace(/^[TD]/, '')), m: t === '0' ? 0 : t[0]
       await start(p, X01, ['Anna', { name: 'Bot', bot: 3 }]);
       await darts(p, '20 20 20 >');
       // Bot-Aufnahme ohne Wartezeit durchspielen
-      await p.evaluate(() => { const m = window.dartcam.master; clearTimeout(m.botTimer); m.botTimer = null; for (let i = 0; i < 3; i++) { m.addDart({ number: 1, multiplier: 1, score: 1, name: 'S1' }, { source: 'bot' }); clearTimeout(m.botTimer); m.botTimer = null; } m.lastNextAt = 0; m.action({ kind: 'next' }); });
+      await p.evaluate(() => { const m = window.dartcam.master; clearTimeout(m.botTimer); m.botTimer = null; for (let i = 0; i < 3; i++) { m.addDart({ number: 1, multiplier: 1, score: 1, name: 'S1' }, { source: 'bot' }); clearTimeout(m.botTimer); m.botTimer = null; } m.nextGuard = null; m.action({ kind: 'next' }); });
       const s1 = await state(p);
       await p.click('#btn-undo');
       const s2 = await state(p);
@@ -149,7 +149,7 @@ const seg = (t) => ({ n: Number(t.replace(/^[TD]/, '')), m: t === '0' ? 0 : t[0]
       ok('… und der Bot spielt nicht dazwischen', s3.cur === 0 && s3.darts.length === 3, JSON.stringify(s3));
       // „Weiter“ während der Bot wirft darf seine Aufnahme nicht abschneiden
       await darts(p, '>');
-      await p.evaluate(() => { const m = window.dartcam.master; clearTimeout(m.botTimer); m.botTimer = null; m.addDart({ number: 1, multiplier: 1, score: 1, name: 'S1' }, { source: 'bot' }); m.lastNextAt = 0; });
+      await p.evaluate(() => { const m = window.dartcam.master; clearTimeout(m.botTimer); m.botTimer = null; m.addDart({ number: 1, multiplier: 1, score: 1, name: 'S1' }, { source: 'bot' }); m.nextGuard = null; });
       await p.click('#btn-next');
       const s4 = await state(p);
       ok('„Weiter“ während der Bot wirft: seine Aufnahme bleibt', s4.cur === 1 && s4.darts.length === 1, JSON.stringify(s4));
@@ -178,7 +178,7 @@ const seg = (t) => ({ n: Number(t.replace(/^[TD]/, '')), m: t === '0' ? 0 : t[0]
       await start(p, X01, ['Anna', 'Ben']);
       await p.evaluate(() => { window.__ev.length = 0; });
       await darts(p, 'T20 5');
-      await p.evaluate(() => { const m = window.dartcam.master; m.action({ kind: 'correct', index: 1, n: 20, m: 1 }); m.lastNextAt = 0; m.action({ kind: 'undo' }); });
+      await p.evaluate(() => { const m = window.dartcam.master; m.action({ kind: 'correct', index: 1, n: 20, m: 1 }); m.nextGuard = null; m.action({ kind: 'undo' }); });
       const ids = await p.evaluate(() => { const o = {}; for (const e of window.__ev) if (/^dart_/.test(e.t)) (o[e.t] ||= []).push(e.x.dartId ?? 'fehlt'); return o; });
       const [d1, d2] = ids.dart_detected || [];
       ok('Jeder Dart hat eine feste Kennung – auch in Korrektur und Rücknahme', !!d1 && d1 !== 'fehlt' && d1 !== d2 && ids.dart_corrected?.join() === d2 && ids.dart_removed?.join() === d2, JSON.stringify(ids));

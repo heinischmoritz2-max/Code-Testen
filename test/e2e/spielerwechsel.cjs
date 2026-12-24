@@ -157,6 +157,8 @@ const BEKANNT = /Permissions-Policy header: Unrecognized feature: 'bluetooth'|40
   await p.waitForFunction(() => !document.querySelector('#dlg-newgame').open && window.dartcam.master.game.actions.length === 0); s = await st(p);
   ok('„Neues Spiel“ während des Übergangs: Einblendung sofort weg, frisches Spiel', !s.an && !s.box && s.akt === 0 && s.cur === 0 && s.rest === '501/501', J(s));
   await tippe(p, '20'); await p.waitForTimeout(1200); s = await st(p); ok('… der alte Zeitgeber ändert das neue Spiel nicht, die Eingabe ist frei', s.darts === 'S20' && s.next === 0 && s.cur === 0, J(s));
+  await spiel(p, ['Anna', 'Ben']); await tippe(p, '1', '1', '1'); await fertig(p); await spiel(p, ['Cleo', 'Dora']); await p.click('#btn-next'); s = await st(p);
+  ok('neues Spiel kurz nach einem Wechsel: „Weiter“ gilt sofort, der Schutz stammt nicht mehr aus dem alten Spiel', s.cur === 1 && s.n === 1, J(s));
   await spiel(p, ['Anna', 'Ben']); await tippe(p, '1', '1', '1'); await p.click('#view-master [data-go="home"]'); s = await st(p);
   ok('Startbildschirm während des Übergangs: abgebrochen', !s.an && !s.box, J(s));
   await p.waitForTimeout(1300); s = await st(p); ok('… und dort schaltet nichts von selbst weiter', s.cur === 0 && s.next === 0 && s.darts === 'S1 S1 S1', J(s));
@@ -199,7 +201,7 @@ const BEKANNT = /Permissions-Policy header: Unrecognized feature: 'bluetooth'|40
     for (const cfg of arten) for (const wer of [2, 3]) {
       m.startMatch(cfg, ['Anna', 'Ben', 'Cem'].slice(0, wer).map((name) => ({ name })), 'order'); let guard = 0; const art = out.arten[cfg.mode] ||= { wechsel: 0, ende: 0 };
       while (!m.game.state.finished && guard++ < 600) {
-        const g = m.game; if (g.state.legOver) { m.lastNextAt = 0; m.action({ kind: 'next' }); continue; }
+        const g = m.game; if (g.state.legOver) { m.nextGuard = null; m.action({ kind: 'next' }); continue; }
         const n = rnd() < 0.75 ? 1 + Math.floor(rnd() * 20) : 25; m.addDart({ number: n, multiplier: n === 25 ? 1 + Math.floor(rnd() * 2) : 1 + Math.floor(rnd() * 3), score: 0, name: '' }, { source: 'manual' });
         if (!m.turnChange.active) continue;
         const zeigt = document.querySelector('#turn-change-name').textContent; const vor = g.state.current; m.finishTurnChange(); out.n++; art.wechsel++;

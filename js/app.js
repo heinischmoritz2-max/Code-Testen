@@ -369,7 +369,7 @@ const master = {
   selected: -1,      // ausgewählter Dart zur Korrektur
   heldChange: null,  // Spielerwechsel, der beim Verlassen des Spielbildschirms angehalten wurde
   legOverAt: -Infinity, // wann das letzte Leg zu Ende ging (performance.now)
-  lastNextAuto: false, // letztes „Weiter“ kam vom Spielerwechsel, nicht vom Knopf
+  nextGuard: null,   // letztes „Weiter“ in diesem Spiel { at, auto }: Schutz vor doppeltem „Weiter“; auto = vom Spielerwechsel
   detectTurn: [],
   lastTakeout: 0,
   apiLog: [],
@@ -1610,6 +1610,7 @@ const master = {
     clearTimeout(this.botTimer); this.botTimer = null;
     this.turnChange.cancel();
     this.heldChange = null;
+    this.nextGuard = null;
     this.matchRecorded = false;
     this.commits?.reset();
     this.game = createGame(rest);
@@ -1868,14 +1869,14 @@ const master = {
       const st = this.mode === 'detect' ? null : this.game.state;
       // Summen-Eingabe zählt als gefüllte Aufnahme (sie hat keine Einzeldarts)
       const inTurn = this.mode === 'detect' ? this.detectTurn.length : st.turn.darts.length || (st.turn.total != null ? 1 : 0);
-      if (isRepeatedNext(this.lastNextAt, Date.now(), inTurn, !!st?.legOver, this.lastNextAuto)) {
+      if (isRepeatedNext(this.nextGuard?.at, Date.now(), inTurn, !!st?.legOver, this.nextGuard?.auto)) {
         this.logApi('doppeltes „Weiter“ ignoriert');
         toast('Schon weitergeschaltet – für eine leere Aufnahme kurz warten und erneut „Weiter“', 2500);
         return;
       }
     }
     if (from === 'me' && this.mode !== 'detect') this.measureAction(a);
-    if (this.mode === 'detect') { if (a.kind === 'next') this.lastNextAt = Date.now(); return this.detectAction(a); }
+    if (this.mode === 'detect') { if (a.kind === 'next') this.nextDone(); return this.detectAction(a); }
 
     if (a.kind === 'next' && from === 'me') {
       const view = this.turnView();
@@ -1914,7 +1915,7 @@ const master = {
       ok = g.unknownDart({ guesses: a.g, reasons: a.why, point: a.p, rid: a.rid, source: a.src, confidence: a.c, errMm: a.e, cams });
     } else if (a.kind === 'next') {
       ok = g.next();
-      if (ok) { this.lastNextAt = Date.now(); this.lastNextAuto = !!a.auto; }
+      if (ok) this.nextDone(a.auto);
     } else if (a.kind === 'undo') {
       booking = ['adjust', 'extleg'].includes(g.actions.at(-1)?.type);
       if (this.mode === 'online' && !g.state.turn.darts.length && g.state.turn.total == null) { if (from === 'me') toast('Nur Darts der laufenden Aufnahme können zurückgenommen werden'); return; }
@@ -1928,6 +1929,12 @@ const master = {
     this.afterGameChange(before);
     if (booking) this.transfer.resync('Buchung zurückgenommen');
     if (this.mode === 'online') this.online.send({ t: 'game', game: g.toJSON(), by: from === 'remote' ? 'guest' : 'host' });
+  },
+
+  /** „Weiter“ ausgeführt: Zeitpunkt merken (gegen verspätete Kamera-Meldungen und gegen doppeltes „Weiter“). */
+  nextDone(auto = false) {
+    this.lastNextAt = Date.now();
+    this.nextGuard = { at: this.lastNextAt, auto };
   },
 
   /**

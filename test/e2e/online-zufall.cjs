@@ -20,7 +20,7 @@ const r = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffff
   let fremd = 0, schief = 0, spiele = 0; const arten = {};
   for (let i = 0; i < N; i++) {
     const eins = (p, ich) => p.evaluate(([ich, w, n, k, idx]) => {
-      const m = window.dartcam.master, g = m.game; m.lastNextAt = 0; const vorher = g.state.players[1 - ich].score, dran = g.state.current; const v = n === 0 ? { n: 0, m: 0 } : { n, m: n === 25 ? Math.min(k, 2) : k };
+      const m = window.dartcam.master, g = m.game; m.nextGuard = null; const vorher = g.state.players[1 - ich].score, dran = g.state.current; const v = n === 0 ? { n: 0, m: 0 } : { n, m: n === 25 ? Math.min(k, 2) : k };
       const a = w < .62 ? { kind: 'dart', ...v, src: 'manual' } : w < .8 ? { kind: 'next' } : w < .9 ? { kind: 'undo' } : w < .97 ? { kind: 'correct', index: idx, ...v } : { kind: 'total', s: n * k }; m.action(a); return { a: a.kind, fremd: dran !== ich && g.state.players[1 - ich].score !== vorher && a.kind === 'dart' };
     }, [ich, r(), [20, 20, 19, 18, 5, 1, 0, 25, 16, 8][Math.floor(r() * 10)], 1 + Math.floor(r() * 3), Math.floor(r() * 3)]);
     const beide = r() < .25; const p = r() < .5; const e = await Promise.all([...(beide || p ? [eins(wirt, 0)] : []), ...(beide || !p ? [eins(gast, 1)] : [])]);

@@ -419,7 +419,8 @@ seitliches Scrollen, Tasten ≥ 44 px). **Nicht** auf einem echten iPhone/iPad g
 
 **Spielerwechsel (24.12.2026):** Einblendung und Eingabesperre im manuellen Modus, geprüft mit `test/turnchange.test.js` und
 `test/e2e/spielerwechsel.cjs` (alle Eingabewege, schnelles Tippen, Leg- und Spielende, Rückgängig, Korrektur, neues Spiel,
-Verlassen, Neuladen, Bot, alle Spielarten, sieben Bildschirmgrößen). Dabei behoben: Ohne Kamera wurde eine Aufnahme mit zwei
+Verlassen, Neuladen, Bot, alle Spielarten, sieben Bildschirmgrößen) und `test/e2e/spielerwechsel-zufall.cjs` (wahllose
+Eingaben gegen eine zweite, unabhängige Rechnung). Dabei behoben: Ohne Kamera wurde eine Aufnahme mit zwei
 Darts gewertet, wenn der dritte in der Korrekturzeit zurückgenommen wurde; ein langer Name ohne Leerzeichen machte die Seite
 breiter als den Bildschirm. **Nicht** auf einem echten iPhone/iPad getestet.
 

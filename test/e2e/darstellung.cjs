@@ -133,7 +133,7 @@ function scan() {
       m.startMatch({ mode: 'x01', startScore: 1001, legsToWin: 3 }, [{ name: names[2] }, { name: names[1], external: true }], 'order');
     }, NAMES);
     await check('Eintrag-Hilfe bereit', 'view-master');
-    const turnOf = (n) => app((x) => { const m = window.dartcam.master; for (let i = 0; i < 3; i++) m.addDart({ number: x, multiplier: 3, score: 0, name: '' }, { source: 'manual' }); m.commits.flush(); m.lastAdvance = 0; m.lastNextAt = 0; if (m.game.state.turn.complete) m.advanceTurn(); }, n);
+    const turnOf = (n) => app((x) => { const m = window.dartcam.master; for (let i = 0; i < 3; i++) m.addDart({ number: x, multiplier: 3, score: 0, name: '' }, { source: 'manual' }); m.commits.flush(); m.lastAdvance = 0; m.nextGuard = null; if (m.game.state.turn.complete) m.advanceTurn(); }, n);
     await turnOf(20); await turnOf(19);
     await check('Eintrag-Hilfe mit offenen Aufnahmen', 'view-master');
     await p.click('#transfer-cards [data-id=dartcounter] [data-t=other]');

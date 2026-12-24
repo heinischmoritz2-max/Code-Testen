@@ -85,7 +85,7 @@ const ok = (n, c, i = '') => { results.push(!!c); console.log(`${c ? 'OK    ' : 
   await darts(p, ['S15', 'D20']); await p.waitForTimeout(200);
   ok('Checkout: Hinweise für die Nachfragen der App', /55 \| Anna – Checkout eintragen.*mit 2 Darts, 1 davon auf ein mögliches Finish/.test(await card(p)), await card(p));
   await tap(p, 'confirm');
-  await p.evaluate(() => { window.dartcam.master.lastNextAt = 0; window.dartcam.master.action({ kind: 'next' }); });
+  await p.evaluate(() => { window.dartcam.master.nextGuard = null; window.dartcam.master.action({ kind: 'next' }); });
   await p.click('#transfer-cards [data-ext]'); await p.waitForTimeout(150);
   await p.click('#transfer-cards [data-ext]'); await p.waitForTimeout(300);
   s = await st(p);

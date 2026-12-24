@@ -51,7 +51,7 @@ async function bridgeUp() {
   const target = () => p.evaluate(() => document.querySelector('[data-st=target] span').textContent);
   const targetIs = (re, timeout = 8000) => p.waitForFunction((s) => new RegExp(s).test(document.querySelector('[data-st=target] span').textContent), re, { timeout }).then(() => true, () => false);
   const cards = () => p.evaluate(() => (document.querySelector('#transfer-cards').hidden ? '' : document.querySelector('#transfer-cards').innerText.replace(/\s*\n+\s*/g, ' | ')));
-  const act = (kind, extra = {}) => p.evaluate((a) => { const m = window.dartcam.master; m.lastNextAt = 0; m.action(a); }, { kind, ...extra });
+  const act = (kind, extra = {}) => p.evaluate((a) => { const m = window.dartcam.master; m.nextGuard = null; m.action(a); }, { kind, ...extra });
   const turn = async (n) => { await p.evaluate((x) => { const m = window.dartcam.master; for (let i = 0; i < 3; i++) m.manualDart({ number: x, multiplier: 1, score: x, name: `S${x}` }); }, n); }; // ohne Korrekturzeit schaltet die App danach selbst weiter
   const mine = () => p.evaluate(() => window.dartcam.master.game.state.players.map((x) => x.score));
   const same = async () => { const m = await mine(); return m.join() === [rx.score(0, 501), rx.score(1, 501)].join() ? true : `${m} ≠ ${rx.score(0, 501)},${rx.score(1, 501)}`; };

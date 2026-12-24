@@ -9,7 +9,7 @@ Nachweisen, dass DartKamm nach dem Umzug vollständig ist, richtig zählt, gesch
 | Bereich | Automatisch | Von Hand |
 |---|---|---|
 | Regeln und Rechnen (alle 9 Spiele, Legs, Sätze, Checkout-Wege, Average) | `unit` mit zweiter Auswertung (`gegenrechner.test.js`), `manueller-modus`, `weitere-spiele`, `around-the-clock`, `cricket-heatmap-sicherung`, `checkout-trainer-verlauf` | H10–H19 |
-| Spielerwechsel im manuellen Modus: Einblendung, Eingabesperre, Sonderfälle | `spielerwechsel`, `unit` (`turnchange.test.js`), `andere-browser.cjs` | H23 |
+| Spielerwechsel im manuellen Modus: Einblendung, Eingabesperre, Sonderfälle | `spielerwechsel`, `spielerwechsel-zufall` (wahllose Eingaben gegen eine zweite Rechnung), `unit` (`turnchange.test.js`), `andere-browser.cjs` | H23 |
 | Eingabe, Rückgängig, Korrigieren, Neuladen | `tastenfeld`, `zaehlen-integritaet`, `timer-streifen`, `seite-bleibt-stehen` | H11, H14, H16 |
 | Erkennung per Kamera | `normal`, `schwierig`, `bulloff`, `weiter-vor-ziehen`, `mehrere-kameras-*`, `fischauge` (gezeichnete Videos) | H30–H33, docs/TESTPLAN.md |
 | Kameras verwalten, USB, Bluetooth | `kameraverwaltung`, `usb-hub`, `bluetooth-ui`, `hintergrund`, `live-video` | H33, H34, docs/SPIELTEST.md |
