@@ -77,6 +77,7 @@ const { ok, ende } = require('./pruefer.cjs')(`andere-browser (${art})`);
     const offline = await p.goto(`${BASE}/`).then(() => p.waitForFunction(() => window.dartcam?.master && document.title.startsWith('DartKamm'), null, { timeout: 8000 })).then(() => true, (e) => e.message.slice(0, 100));
     ok('Ohne Server: App startet aus dem Offline-Speicher', offline === true, offline === true ? '' : offline);
     if (offline === true) { const f = JSON.parse(await p.evaluate(() => sessionStorage.getItem('fehler') || '[]')); ok('Keine Skriptfehler, keine Verstöße gegen die Sicherheitsregel', !f.length, [...new Set(f)].join(' | ')); }
+    if (p.ersatzklicks) console.log(`–      ${p.ersatzklicks} Klicks nahm die Fernsteuerung nicht an, sie liefen per Skript`);
   } finally { await p.close(); server.close(); }
   ende();
-})().catch((e) => { console.error('FEHLER Abbruch:', e.message.split('\n').slice(0, 3).join(' '), process.env.ALLES ? e.stack : ''); process.exit(1); });
+})().catch((e) => { console.error('FEHLER Abbruch:', e.message.split('\n').slice(0, 3).join(' '), process.env.ALLES || process.env.GITHUB_ACTIONS ? e.stack : ''); process.exit(1); });

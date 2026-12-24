@@ -18,11 +18,12 @@ exports.starten = async function starten({ treiber, art, browser, port = 4599, l
   const ruf = async (method, path, body) => {
     const r = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { 'content-type': 'application/json' }, body: method === 'POST' ? JSON.stringify(body || {}) : undefined, signal: AbortSignal.timeout(path === '/session' ? 600000 : 60000) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || j.value?.error) throw new Error(`${j.value?.error || r.status}: ${j.value?.message || ''}`);
+    if (!r.ok || j.value?.error) throw new Error(`${j.value?.error || r.status}: ${j.value?.message || ''} (${method} ${path.replace(/^\/session\/[^/]+/, '')})`);
     return j.value;
   };
-  for (let i = 0; ; i++) { try { await ruf('GET', '/status'); break; } catch (e) { if (i > 50) throw new Error(`Treiber startet nicht: ${e.message}`, { cause: e }); await warte(200); } }
-  const s = await ruf('POST', '/session', { capabilities: { alwaysMatch: { ...FAEHIGKEITEN[art](browser), unhandledPromptBehavior: 'accept' } } });
+  for (let i = 0; ; i++) { try { await ruf('GET', '/status'); break; } catch (e) { if (i > 300) throw new Error(`Treiber startet nicht: ${e.message}`, { cause: e }); await warte(200); } }
+  // Safari im frisch gestarteten Simulator ist beim ersten Mal oft noch nicht bereit → bis zu dreimal versuchen
+  let s; for (let i = 0; !s; i++) { try { s = await ruf('POST', '/session', { capabilities: { alwaysMatch: { ...FAEHIGKEITEN[art](browser), unhandledPromptBehavior: 'accept' } } }); } catch (e) { if (i >= 2) { p.kill(); throw e; } console.log(`–      Sitzung kommt nicht zustande, neuer Versuch: ${e.message.slice(0, 120)}`); await warte(5000); } }
   const b = `/session/${s.sessionId}`;
   const evaluate = (fn, arg) => ruf('POST', `${b}/execute/async`, { script: `const cb = arguments[arguments.length - 1]; Promise.resolve().then(() => (${fn})(arguments[0])).then((v) => cb({ v: v === undefined ? null : v }), (e) => cb({ e: String(e && e.message || e) }));`, args: [arg ?? null] })
     .then((r) => { if (r.e) throw new Error(r.e); return r.v; });
@@ -36,7 +37,16 @@ exports.starten = async function starten({ treiber, art, browser, port = 4599, l
       for (let i = 0; i < 60; i++) { if (await evaluate((v) => performance.timeOrigin !== v && document.readyState === 'complete', vorher).catch(() => false)) return; await warte(50); }
     },
     reload: () => ruf('POST', `${b}/refresh`),
-    click: async (sel) => { const id = await element(sel); await ruf('POST', `${b}/element/${id}/click`); },
+    // Lehnt Safaris Fernsteuerung einen Klick mit „unknown error“ ab, klickt ein Skript; gezählt und am Ende ausgegeben, damit man es weiß.
+    // (Sollte der erste Klick doch gewirkt haben, stimmt danach der Spielstand nicht und die Prüfung schlägt fehl.)
+    ersatzklicks: 0,
+    click: async (sel) => {
+      const klick = async () => { const id = await element(sel); await ruf('POST', `${b}/element/${id}/click`); };
+      try { await klick(); } catch (e) {
+        if (!/^unknown error/.test(e.message)) throw new Error(`${e.message} bei ${sel}`, { cause: e });
+        page.ersatzklicks++; await evaluate((x) => document.querySelector(x).click(), sel);
+      }
+    },
     fill: async (sel, text) => { const id = await element(sel); await ruf('POST', `${b}/element/${id}/clear`); await ruf('POST', `${b}/element/${id}/value`, { text }); },
     textContent: (sel) => evaluate((x) => document.querySelector(x).textContent, sel),
     waitForTimeout: warte,
