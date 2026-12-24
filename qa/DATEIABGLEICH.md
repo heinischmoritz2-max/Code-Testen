@@ -1,23 +1,23 @@
 # Dateiabgleich
 
-Seite: https://dartkamm-app.netlify.app · geprüft 2026-12-24T08:41:14.301Z · erzeugt mit `scripts/dateiabgleich.mjs` · „geändert“ meint: seit Stand e7b4b6c
+Seite: https://dartkamm-app.netlify.app · geprüft 2026-12-24T13:54:38.865Z · erzeugt mit `scripts/dateiabgleich.mjs` · „geändert“ meint: seit Stand e7b4b6c
 
 | Klasse | Dateien |
 |---|---|
-| Unverändert, übertragen und geprüft | 64 |
-| Geändert, übertragen und geprüft | 13 |
+| Unverändert, übertragen und geprüft | 62 |
+| Geändert, übertragen und geprüft | 16 |
 | Übertragen, nicht einzeln vergleichbar | 3 |
-| Bewusst nicht veröffentlicht | 133 |
+| Bewusst nicht veröffentlicht | 136 |
 | Fehlt auf der Seite | 0 |
 | Abweichend | 0 |
 | Auf der Seite, aber nicht im Projekt | 0 |
-| **Zusammen im Projekt** | **213** |
+| **Zusammen im Projekt** | **217** |
 
 Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar mit `sha256sum -c qa/DATEILISTE.sha256`. Nicht in der Liste sind nur die Berichte, die erst danach entstehen (DATEILISTE.sha256, DATEIABGLEICH.md, ABNAHME.md, LEISTUNG.md).
 
 **Was „geprüft“ heißt:** Jede Datei wurde von der veröffentlichten Seite heruntergeladen und ihre Prüfsumme mit der Datei im Projekt verglichen.
 
-## Unverändert, übertragen und geprüft (64)
+## Unverändert, übertragen und geprüft (62)
 
 | Datei | Größe | SHA-256 (Anfang) | Hinweis |
 |---|---|---|---|
@@ -55,7 +55,6 @@ Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar
 | `js/camcenter.js` | 25.0 KB | `37a11f4cec136e73` |  |
 | `js/camera.js` | 20.9 KB | `d622f37c7923a89a` |  |
 | `js/camregistry.js` | 10.6 KB | `209b91b4939710e3` |  |
-| `js/commit.js` | 9.2 KB | `1d3ef83de5029497` |  |
 | `js/cricket.js` | 7.8 KB | `8e72ffe1be7df4a3` |  |
 | `js/detector.js` | 24.5 KB | `50ee979f7acf1654` |  |
 | `js/fusion.js` | 16.5 KB | `99e217387ad474b7` |  |
@@ -76,7 +75,6 @@ Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar
 | `js/progress.js` | 12.6 KB | `85531396de37f11e` |  |
 | `js/scrollanchor.js` | 3.1 KB | `94a3926f8c700ff2` |  |
 | `js/setupcheck.js` | 5.7 KB | `5fec6050d5089637` |  |
-| `js/speech.js` | 4.6 KB | `64d10f4e76a7e3cd` |  |
 | `js/training.js` | 34.4 KB | `111caba307bd4e7e` |  |
 | `js/videosync.js` | 3.6 KB | `b97818e1abcc0379` |  |
 | `js/videowall.js` | 3.7 KB | `5e6ae7a123ab48d7` |  |
@@ -86,23 +84,26 @@ Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar
 | `vendor/peerjs.min.js` | 90.7 KB | `ad5d8870d1e38991` |  |
 | `vendor/qrcode-generator.js` | 55.4 KB | `18ae399f81182bc9` |  |
 
-## Geändert, übertragen und geprüft (13)
+## Geändert, übertragen und geprüft (16)
 
 | Datei | Größe | SHA-256 (Anfang) | Hinweis |
 |---|---|---|---|
 | `docs/INTEGRATION.md` | 23.9 KB | `e3b69eda22c5c6ac` |  |
-| `docs/SPIELTEST.md` | 12.4 KB | `61ef20f91b3367b7` |  |
+| `docs/SPIELTEST.md` | 13.1 KB | `22cd39360b1dd4c7` |  |
 | `docs/ZUGANG.md` | 9.4 KB | `101866221a376a59` |  |
-| `index.html` | 41.6 KB | `d654dd2a730009a3` | Netlify fügt Kommentar und Abzeichen ein |
-| `js/app.js` | 219.0 KB | `bf191d144520aba0` |  |
+| `index.html` | 42.1 KB | `8ffba47153bd3841` | Netlify fügt Kommentar und Abzeichen ein |
+| `js/app.js` | 225.8 KB | `547d4461bead2a49` |  |
 | `js/board.js` | 4.4 KB | `435e4e086a309b47` |  |
-| `js/game.js` | 27.1 KB | `9f40021c2fa3cdcb` |  |
-| `js/keypad.js` | 3.5 KB | `1cb21ad67a545649` |  |
+| `js/commit.js` | 9.4 KB | `7b39bf734fc3a80a` |  |
+| `js/game.js` | 27.3 KB | `d695f092e193a916` |  |
+| `js/keypad.js` | 4.6 KB | `29e7d2ef7ac85146` |  |
 | `js/measure.js` | 9.8 KB | `48a5ce5bda8c2f45` |  |
 | `js/net.js` | 33.9 KB | `9aaf488f3d5141f8` |  |
 | `js/players.js` | 12.8 KB | `4d0f772c8039747c` |  |
-| `styles.css` | 54.3 KB | `d984b0bacc8f3f8f` |  |
-| `sw.js` | 2.8 KB | `000c12574b5996b0` |  |
+| `js/speech.js` | 4.8 KB | `f016cda04021675f` |  |
+| `js/turnchange.js` | 2.3 KB | `80ed0ed683e09544` |  |
+| `styles.css` | 55.9 KB | `5e0d8b03d9e5484a` |  |
+| `sw.js` | 2.8 KB | `4d77cab3b87dc6b2` |  |
 
 ## Übertragen, nicht einzeln vergleichbar (3)
 
@@ -112,8 +113,8 @@ Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar
 | `netlify/edge-functions/zugang.js` | 0.9 KB | `48772b5de61dc3ae` | Einstellungen und Zugangsschutz: Netlify verarbeitet sie, liefert sie aber nicht aus. Ihre Wirkung ist geprüft, nicht die Datei selbst. |
 | `netlify/zugang/core.js` | 22.2 KB | `efbaee97b444a2e1` | Einstellungen und Zugangsschutz: Netlify verarbeitet sie, liefert sie aber nicht aus. Ihre Wirkung ist geprüft, nicht die Datei selbst. |
 
-## Bewusst nicht veröffentlicht (133)
+## Bewusst nicht veröffentlicht (136)
 
 - **Werkzeuge und Projektbeschreibung** (12): `.github/workflows/`, `.gitignore`, `LICENSE`, `README.md`, `package-lock.json`, `package.json`, `scripts/`
 - **Bridge: läuft auf dem eigenen Computer** (3): `bridge/`
-- **Tests, Simulation, Prüfberichte** (118): `qa/`, `sim/`, `test/`, `test/e2e/`, `test/helpers/`
+- **Tests, Simulation, Prüfberichte** (121): `qa/`, `sim/`, `test/`, `test/e2e/`, `test/helpers/`
