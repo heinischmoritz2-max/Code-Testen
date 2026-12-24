@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  sign, verify, makeInvite, safeNext, handle, readCookie, isNavigation, COOKIE, REFRESH_AFTER_MS, GATE_HEADER,
+  sign, verify, makeInvite, safeNext, handle, readCookie, isNavigation, randomPassword, cleanPassword, COOKIE, REFRESH_AFTER_MS, GATE_HEADER,
 } from '../netlify/zugang/core.js';
 
 const SECRET = 'test-geheimnis-0123456789abcdef';
@@ -205,7 +205,7 @@ test('Verwaltung: ich, Link erstellen, Geräteliste, sperren, abmelden', async (
   const admin = await adminCookie(store);
   const ich = await handle(req('/_zugang/ich', { cookie: admin, nav: false }), { secret: SECRET, store, next: APP });
   const me = await ich.json();
-  assert.equal(me.role, 'admin'); assert.equal(me.roleText, 'Verwalter');
+  assert.equal(me.role, 'admin'); assert.equal(me.roleText, 'Hauptgerät');
 
   const mk = await handle(post('/_zugang/link', admin, { role: 'device', name: 'iPhone <Kamera>', days: 3, next: '/?join=X#camera' }), { secret: SECRET, store, next: APP });
   assert.equal(mk.status, 200);
@@ -426,4 +426,171 @@ test('Sperrseiten haben eigene strenge Sicherheitsköpfe und keine Ereignis-Attr
     assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
     assert.doesNotMatch(await res.text(), /\son[a-z]+=/);
   }
+});
+
+// ------------------------------------------------------------------ Freigabe-Passwörter und Hauptgeräte
+async function geraet(role, store, extra = {}) {
+  const { token } = await makeInvite({ role, name: role, ...extra }, SECRET);
+  return cookieOf(await redeemAs(token, { store }));
+}
+const sende = (route, cookie, body, o) => handle(req(`/_zugang/${route}`, { cookie, nav: false, method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify(body) }), o);
+const werBin = async (cookie, o) => (await handle(req('/_zugang/ich', { cookie, nav: false }), o)).json();
+
+test('Passwort: Zeichen gleichmäßig verteilt, keine Verwechsler; Eingabe großzügig, Falsches nie gültig', () => {
+  const zaehler = new Map(); const n = 4000; const alle = new Set();
+  for (let i = 0; i < n; i++) {
+    const pw = randomPassword(); alle.add(pw);
+    assert.match(pw, /^[A-HJKMNP-Z2-9]{5}-[A-HJKMNP-Z2-9]{5}$/);
+    for (const c of pw.replace('-', '')) zaehler.set(c, (zaehler.get(c) || 0) + 1);
+  }
+  assert.equal(alle.size, n);
+  assert.equal(zaehler.size, 31);
+  const soll = n * 10 / 31; // ≈ 1290, Streuung ≈ 35
+  for (const [c, k] of zaehler) assert.ok(Math.abs(k - soll) < 6 * Math.sqrt(soll), `${c}: ${k} statt etwa ${soll.toFixed(0)}`);
+  for (const t of ['K7MX4-TQ9HP', 'k7mx4tq9hp', ' K7MX4 – TQ9HP ', 'k7mx4_tq9hp.']) assert.equal(cleanPassword(t), 'K7MX4TQ9HP', t);
+  for (const t of ['', null, undefined, 'K7MX4-TQ9H', 'K7MX4-TQ9HPP', 'K7MX4-TQ9H0', 'K7MX4-TQ9HI', 'x'.repeat(9999), 'Ä7MX4-TQ9HP']) assert.equal(cleanPassword(t), null, String(t));
+});
+
+test('Hauptgerät erstellt ein Passwort: auf einem anderen Gerät einmal gültig, danach verbraucht', async () => {
+  const store = memStore(); const o = { secret: SECRET, store, next: APP };
+  const chef = await geraet('admin', store);
+  const r = await (await sende('passwort', chef, { name: 'Tablet' }, o)).json();
+  assert.equal(r.ok, true);
+  assert.equal(r.seite, `${ORIGIN}/freigabe`);
+  assert.deepEqual([r.invite.role, r.invite.name, r.invite.once], ['device', 'Tablet', true]);
+  assert.ok(Math.abs(r.invite.exp - Date.now() - 7 * 864e5) < 5000, '7 Tage');
+  const roh = r.passwort.replace('-', '');
+  for (const [k, v] of store.m) assert.ok(!`${k}${JSON.stringify(v)}`.toUpperCase().includes(roh), 'das Passwort steht nirgends im Speicher');
+  // Vorschau und HEAD verbrauchen es nicht
+  assert.equal((await handle(req(`/?freigabe=${r.passwort}`, { headers: { 'user-agent': 'WhatsApp/2.0' } }), o)).status, 404);
+  const ein = await redeemAs(r.passwort.toLowerCase().replace('-', '%20'), { store });
+  assert.equal(ein.status, 303);
+  assert.equal(ein.headers.get('location'), '/');
+  const tablet = cookieOf(ein);
+  assert.equal((await handle(req('/', { cookie: tablet }), o)).status, 200);
+  assert.deepEqual([(await werBin(tablet, o)).role, (await werBin(tablet, o)).name], ['device', 'Tablet']);
+  const nochmal = await redeemAs(r.passwort, { store });
+  assert.equal(nochmal.status, 403);
+  assert.match(await nochmal.text(), /Passwort schon benutzt/);
+  assert.equal(nochmal.headers.get('set-cookie'), null);
+  // Das neue Gerät steht in der Liste und lässt sich sperren
+  const { geraete } = await (await handle(req('/_zugang/geraete', { cookie: chef, nav: false }), o)).json();
+  const eintrag = geraete.find((g) => g.name === 'Tablet');
+  assert.equal((await sende('sperren', chef, { id: eintrag.id }, o)).status, 200);
+  assert.equal((await handle(req('/', { cookie: tablet }), o)).status, 404);
+  assert.equal((await redeemAs(r.passwort, { store, cookie: tablet })).status, 403, 'mit dem alten Passwort kommt es nicht zurück');
+});
+
+test('Passwort erstellen dürfen nur Hauptgeräte; Zuschauer bekommen keines', async () => {
+  const store = memStore(); const o = { secret: SECRET, store, next: APP };
+  const chef = await geraet('admin', store), normal = await geraet('device', store), gast = await geraet('watch', store);
+  const vorher = store.m.size;
+  assert.equal((await sende('passwort', normal, {}, o)).status, 403);
+  assert.equal((await sende('passwort', gast, {}, o)).status, 403);
+  assert.equal((await sende('passwort', null, {}, o)).status, 404);
+  assert.equal((await sende('passwort', chef, { role: 'watch' }, o)).status, 400);
+  const fremd = await handle(req('/_zugang/passwort', { cookie: chef, nav: false, method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://boese.example' }, body: '{}' }), o);
+  assert.equal(fremd.status, 403);
+  assert.equal(store.m.size, vorher, 'nichts angelegt');
+  const zweiter = await (await sende('passwort', chef, { role: 'admin', name: 'iPhone' }, o)).json();
+  const c = cookieOf(await redeemAs(zweiter.passwort, { store }));
+  assert.equal((await werBin(c, o)).role, 'admin');
+  assert.equal((await sende('passwort', c, { name: 'x' }, o)).status, 200, 'das neue Hauptgerät darf selbst freigeben');
+  assert.equal((await sende('passwort', chef, { role: 'chef' }, o)).status, 200);
+});
+
+test('Falsches, abgelaufenes oder fremdes Passwort; Speicher gestört', async () => {
+  const store = memStore(); const o = { secret: SECRET, store, next: APP }; const now = Date.now();
+  const chef = await geraet('admin', store);
+  const { passwort } = await (await sende('passwort', chef, {}, o)).json();
+  const falsch = passwort.slice(0, -1) + (passwort.endsWith('A') ? 'B' : 'A');
+  for (const t of [falsch, 'hallo', 'AAAAA-AAAAA', 'passwort/x']) {
+    const r = await redeemAs(encodeURIComponent(t), { store });
+    assert.equal(r.status, 403, t);
+    const html = await r.text();
+    assert.match(html, /Passwort stimmt nicht/); assert.match(html, /id="k"/, 'gleich noch einmal versuchen');
+    assert.doesNotMatch(html, /DartKamm/); assert.equal(r.headers.get('set-cookie'), null);
+    assert.equal(r.headers.get(GATE_HEADER), null);
+  }
+  const spaet = await redeemAs(passwort, { store, now: now + 8 * 864e5 });
+  assert.match(await spaet.text(), /Passwort abgelaufen/);
+  assert.equal((await handle(req(`/?freigabe=${passwort}`), { secret: 'ein-anderer-schluessel', store, next: APP })).status, 403, 'nach Schlüsselwechsel ungültig');
+  assert.equal((await redeemAs(passwort, { store: null })).status, 503);
+  assert.equal((await redeemAs(passwort, { store: { ...store, async get() { throw new Error('weg'); } } })).status, 503);
+  assert.equal((await redeemAs(passwort, { store: { ...store, async setJSON() { throw new Error('weg'); } } })).status, 503);
+  assert.equal((await redeemAs(passwort, { store })).status, 303, 'die Fehlversuche haben es nicht verbraucht');
+  // Abgelaufene Passwörter werden beim nächsten Erstellen weggeräumt, gültige bleiben
+  await sende('passwort', chef, {}, o);
+  const spaeter = { ...o, now: now + 8 * 864e5 };
+  await sende('passwort', chef, {}, spaeter);
+  assert.equal([...store.m.keys()].filter((k) => k.startsWith('passwort/')).length, 1);
+});
+
+test('Seite /freigabe: fragt nach dem Passwort, nennt keinen Namen; freigegebene Geräte landen in der App', async () => {
+  const store = memStore(); const o = { secret: SECRET, store, next: APP };
+  for (const p of ['/freigabe', '/freigabe/']) {
+    const r = await handle(req(p), o);
+    assert.equal(r.status, 200);
+    const html = await r.text();
+    assert.match(html, /Freigabe-Passwort/); assert.doesNotMatch(html, /DartKamm|Dart/i);
+    assert.equal(r.headers.get('x-robots-tag'), 'noindex'); assert.ok(r.headers.get('content-security-policy').includes("default-src 'none'"));
+  }
+  assert.equal((await handle(req('/freigabe', { nav: false }), o)).status, 404);
+  assert.equal((await handle(req('/freigabex'), o)).status, 404);
+  const cookie = await geraet('device', store);
+  const da = await handle(req('/freigabe', { cookie }), o);
+  assert.deepEqual([da.status, da.headers.get('location')], [303, '/']);
+  const gast = await geraet('watch', store);
+  assert.equal((await handle(req('/freigabe', { cookie: gast }), o)).status, 200, 'ein Zuschauer darf ein Passwort eingeben');
+});
+
+test('Hauptgerät bleibt Hauptgerät: Geräte- und Zuschauer-Links stufen nicht herab und werden nicht verbraucht', async () => {
+  const store = memStore(); const o = { secret: SECRET, store, next: APP };
+  const chef = await geraet('admin', store), normal = await geraet('device', store);
+  const { token: einmal } = await makeInvite({ role: 'device', name: 'Oma', next: '/?join=ABC#camera' }, SECRET);
+  const { token: gast } = await makeInvite({ role: 'watch', next: '/?watch=RAUM#watch' }, SECRET);
+  for (const c of [chef, normal]) {
+    const a = await redeemAs(einmal, { store, cookie: c });
+    assert.deepEqual([a.status, a.headers.get('location'), a.headers.get('set-cookie')], [303, '/?join=ABC#camera', null]);
+    const b = await redeemAs(gast, { store, cookie: c });
+    assert.deepEqual([b.status, b.headers.get('location'), b.headers.get('set-cookie')], [303, '/?watch=RAUM#watch', null]);
+  }
+  assert.equal((await werBin(chef, o)).role, 'admin');
+  assert.ok(cookieOf(await redeemAs(einmal, { store })), 'der Einmal-Link ist noch frei für Oma');
+});
+
+test('Freigegebenes Gerät wird mit einem Hauptlink aufgestuft – ein Eintrag, kein zweiter', async () => {
+  const store = memStore(); const o = { secret: SECRET, store, next: APP };
+  const alt = await geraet('device', store);
+  const id = (await werBin(alt, o)).id;
+  const { token } = await makeInvite({ role: 'admin', name: 'iPad' }, SECRET);
+  const neu = cookieOf(await redeemAs(token, { store, cookie: alt }));
+  const me = await werBin(neu, o);
+  assert.deepEqual([me.id, me.role, me.name], [id, 'admin', 'iPad']);
+  assert.equal([...store.m.keys()].filter((k) => k.startsWith('geraet/')).length, 1);
+  // gesperrtes Gerät: wird nicht mit seiner alten Kennung wieder freigeschaltet, sondern neu eingetragen
+  const chef = await geraet('admin', store);
+  await sende('sperren', chef, { id }, o);
+  const { token: t2 } = await makeInvite({ role: 'device', name: 'iPad neu' }, SECRET);
+  const wieder = cookieOf(await redeemAs(t2, { store, cookie: neu }));
+  assert.notEqual((await werBin(wieder, o)).id, id);
+  assert.ok(store.m.get(`geraet/${id}`).revoked, 'der gesperrte Eintrag bleibt gesperrt');
+  // Zuschauer wird zum Gerät
+  const gast = await geraet('watch', store);
+  const { token: t3 } = await makeInvite({ role: 'device' }, SECRET);
+  assert.equal((await werBin(cookieOf(await redeemAs(t3, { store, cookie: gast })), o)).role, 'device');
+});
+
+test('Link mit begrenzter Zahl von Geräten (max)', async () => {
+  const store = memStore();
+  const { token, invite } = await makeInvite({ role: 'admin', name: 'iPad', max: 3 }, SECRET);
+  assert.deepEqual([invite.once, invite.max], [true, 3]);
+  const st = []; for (let i = 0; i < 5; i++) st.push((await redeemAs(token, { store })).status);
+  assert.deepEqual(st, [303, 303, 303, 403, 403]);
+  const gleichzeitig = memStore(); // gleichzeitig: trotzdem nie mehr als drei
+  const alle = await Promise.all(Array.from({ length: 8 }, () => redeemAs(token, { store: gleichzeitig })));
+  assert.equal(alle.filter((r) => r.status === 303).length, 3);
+  const max = async (m) => (await makeInvite({ max: m }, SECRET)).invite.max;
+  assert.deepEqual([await max(0), await max(1), await max(2.9), await max(99), await max('x')], [undefined, undefined, 2, 5, undefined]);
+  assert.equal((await makeInvite({ role: 'watch', max: 3 }, SECRET)).invite.max, undefined);
 });

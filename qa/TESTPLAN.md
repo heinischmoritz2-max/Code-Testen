@@ -16,7 +16,7 @@ Nachweisen, dass DartKamm nach dem Umzug vollständig ist, richtig zählt, gesch
 | Kameras verwalten, USB, Bluetooth | `kameraverwaltung`, `usb-hub`, `bluetooth-ui`, `hintergrund`, `live-video` | H33, H34, docs/SPIELTEST.md |
 | Verbindung zwischen Geräten | `netz-ausfall`, `online-zufall`, `live-video`, `unit` | H33 |
 | Schnittstelle, Eintrag-Hilfe | `uebertragung-bestaetigung`, `eintrag-hilfe`, `userscript` | H40, H41 |
-| Zugang und Sicherheit | `zugang`, `sicherheit`, `scripts/pruefe-live.mjs` | H01–H03 |
+| Zugang und Sicherheit | `zugang`, `sicherheit`, `scripts/pruefe-live.mjs` | H01–H03, H24 |
 | Beschädigte und alte Daten, Sicherung | `kaputte-daten`, `cricket-heatmap-sicherung`, `unit` | H05, H50 |
 | Voller Speicher, zwei offene Fenster | `speicher` | – |
 | Update auf eine neue Version und zurück, mitten im Spiel | `aktualisierung` | – |

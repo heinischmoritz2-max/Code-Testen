@@ -107,6 +107,13 @@ Nach dem Ausbullen rückt der Gewinner auf den ersten Platz, die übrigen Spiele
 „Neues Spiel“, „Reihenfolge wie oben“ und „Zufällig“ bleiben unverändert. Neuer Browser-Test `ausbullen-reihenfolge` (36 Prüfungen); ohne
 die Änderung schlagen 19 davon an. Vollständiges Paket 45 von 45 (1299 Einzelprüfungen). Echtes iPad und iPhone: **nicht geprüft**.
 
+## Hauptgeräte und Freigabe-Passwörter (v44, 24.12.2026)
+
+Ein Hauptgerät erstellt in der App kurze Passwörter, mit denen sich andere Geräte unter `/freigabe` selbst freischalten. Die Hauptadresse
+allein zeigt weiter nur „Seite nicht gefunden“. Geprüft: vollständiges Paket 45 von 45 (1321 Einzelprüfungen), davon 48 allein
+zum Zugang; Eingabeseite zusätzlich in WebKitGTK (6 von 6); Skript gegen die nachgebaute Seite.
+Echtes iPad und iPhone: **nicht geprüft**, dafür Handtest H24 in [HANDTESTS.md](HANDTESTS.md).
+
 ## Urteil
 
 | Teil | Stand |

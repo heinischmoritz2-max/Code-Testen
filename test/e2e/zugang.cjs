@@ -2,10 +2,13 @@
 // Braucht: Zugangs-Testserver unter http://localhost:8090 (node test/e2e/zugang-server.mjs) und
 // PeerJS-Server unter 127.0.0.1:9000 (für den Kopplungscode und den Zuschauer-Link, siehe test/e2e/README.md).
 //
+// Optional: DARTKAMM_BILDER=<Ordner> legt Bildschirmfotos ab.
+//
 // Prüft den Zugangsschutz im echten Browser (Chromium), mit getrennten Browser-Profilen als „Geräte“:
 //   fremdes Gerät sieht nur „Seite nicht gefunden“ (404, kein Name – Seite UND Dateien) · Hauptschlüssel-Link → App ·
 //   Verwalter erstellt Geräte-Link in der App · zweites Gerät löst ihn ein · drittes Gerät mit demselben Link abgelehnt ·
 //   Link über das versteckte Feld (5× auf „Seite nicht gefunden“ tippen) einfügen ·
+//   Freigabe-Passwort in der App erstellen und unter /freigabe eintippen · Hauptgerät bleibt Hauptgerät ·
 //   Sperren in der Geräteliste → Gerät ausgesperrt · Zuschauer-Link nur für die Zuschaueransicht · Kopplungs-QR mit Freigabe.
 // Der Netlify-Rand ist hier nachgebaut (gleiche Logik, Speicher im Arbeitsspeicher). Das beweist NICHT, wie sich
 // Safari/iPadOS (z. B. die Home-Bildschirm-App mit eigenem Cookie-Speicher) verhält.
@@ -77,7 +80,7 @@ const preset = (s) => { if (!localStorage.getItem('dartcam.settings')) localStor
   await admin.p.evaluate(() => document.querySelector('#btn-settings').click());
   await admin.p.click('#btn-zugang');
   await admin.p.waitForSelector('#zg-make');
-  ok('Dialog zeigt Rolle Verwalter', /Verwalter/.test(await admin.p.locator('#zg-body').innerText()));
+  ok('Dialog zeigt Rolle Hauptgerät', /Hauptgerät/.test(await admin.p.locator('#zg-body').innerText()));
   await admin.p.fill('#zg-name', 'Testhandy');
   await admin.p.click('#zg-make');
   await admin.p.waitForSelector('#zg-result:not([hidden])');
@@ -95,7 +98,7 @@ const preset = (s) => { if (!localStorage.getItem('dartcam.settings')) localStor
   await handy.p.click('#btn-zugang');
   await handy.p.waitForSelector('#zg-logout');
   const hb = await handy.p.locator('#zg-body').innerText();
-  ok('Normales Gerät: keine Verwaltung', /Testhandy/.test(hb) && /nur der Verwalter/.test(hb) && await handy.p.locator('#zg-make').count() === 0);
+  ok('Normales Gerät: keine Verwaltung', /Testhandy/.test(hb) && /nur auf einem Hauptgerät/.test(hb) && await handy.p.locator('#zg-make, #zg-pw').count() === 0);
   r = await handy.p.request.post(`${BASE}/_zugang/link`, { data: { role: 'admin' }, headers: { origin: BASE } });
   ok('Normales Gerät darf keine Links erstellen (Server)', r.status() === 403);
 
@@ -174,6 +177,62 @@ const preset = (s) => { if (!localStorage.getItem('dartcam.settings')) localStor
   ok('iPhone: Freigabe + Kopplung in einem Schritt (Kameraansicht, am Verwalter-Gerät verbunden)', r.status() === 200 && /#camera$/.test(iphone.p.url()) && coupled, iphone.p.url());
   const normalDev = await device('normal-ohne-schutz');
   await normalDev.ctx.close();
+
+  // 8b) Freigabe-Passwort: in der App erstellen, auf dem anderen Gerät unter /freigabe eintippen
+  const bild = (p, n) => (process.env.DARTKAMM_BILDER ? p.screenshot({ path: `${process.env.DARTKAMM_BILDER}/${n}.png` }) : null);
+  await ap.setViewportSize({ width: 390, height: 844 });
+  await ap.evaluate(() => { if (!document.querySelector('#dlg-settings, #dlg-zugang')?.open) document.querySelector('#btn-zugang').click(); });
+  if (!await ap.locator('#zg-pw').isVisible()) await ap.evaluate(() => document.querySelector('#btn-zugang').click());
+  await ap.selectOption('#zg-role', 'watch');
+  ok('Zuschauer: kein Passwort-Knopf (nur Link)', !(await ap.locator('#zg-pw').isVisible()));
+  await ap.selectOption('#zg-role', 'device');
+  await ap.fill('#zg-name', 'Omas Tablet');
+  await ap.click('#zg-pw');
+  await ap.waitForSelector('#zg-pw-result:not([hidden])');
+  const pw1 = await ap.inputValue('#zg-code'); const pwText = await ap.locator('#zg-pw-result').innerText();
+  ok('Passwort mit Anleitung angezeigt', /^[A-Z2-9]{5}-[A-Z2-9]{5}$/.test(pw1) && /localhost:8090\/freigabe/.test(pwText) && /Omas Tablet/.test(pwText), pwText.replace(/\s+/g, ' '));
+  ok('… passt aufs iPhone (nichts ragt heraus, Passwort ganz sichtbar)', await ap.evaluate(() => { const d = document.querySelector('#dlg-zugang'), c = document.querySelector('#zg-code'); return d.scrollWidth <= d.clientWidth && c.scrollWidth <= c.clientWidth; }));
+  await bild(ap, 'passwort-dialog');
+  const oma = await device('oma'); await oma.p.setViewportSize({ width: 390, height: 844 });
+  r = await oma.p.goto(`${BASE}/freigabe`);
+  ok('Eingabeseite: Feld sichtbar, kein App-Name', r.status() === 200 && await oma.p.locator('#k').isVisible() && !/dart/i.test(await oma.p.content()));
+  await bild(oma.p, 'eingabe');
+  const tippe = async (p, w) => { await p.locator('#k').pressSequentially(w); await Promise.all([p.waitForNavigation(), p.click('#f button')]); };
+  await tippe(oma.p, 'AAAAA-BBBBB');
+  ok('Falsches Passwort: Hinweis und neuer Versuch', /Passwort stimmt nicht/.test(await text(oma.p)) && await oma.p.locator('#k').isVisible());
+  await bild(oma.p, 'eingabe-falsch');
+  await tippe(oma.p, pw1.toLowerCase().replace('-', ' '));
+  await oma.p.waitForTimeout(800);
+  ok('Richtiges Passwort (klein, mit Leerzeichen getippt) öffnet die App', await oma.p.locator('#btn-settings').count() === 1 && oma.p.url() === `${BASE}/`, oma.p.url());
+  r = await oma.p.goto(`${BASE}/freigabe`);
+  ok('Freigegebenes Gerät landet auch über /freigabe in der App', r.status() === 200 && await oma.p.locator('#btn-settings').count() === 1);
+  const opa = await device('opa'); await opa.p.goto(`${BASE}/freigabe`);
+  await tippe(opa.p, pw1);
+  ok('Dasselbe Passwort auf einem zweiten Gerät: schon benutzt', /schon benutzt/.test(await text(opa.p)));
+  // Hauptgerät freigeben: ganze Nachricht einfügen, wie sie „Teilen“ verschickt
+  await ap.selectOption('#zg-role', 'admin'); await ap.fill('#zg-name', 'Opas iPhone'); await ap.click('#zg-pw');
+  await ap.waitForFunction((alt) => document.querySelector('#zg-code').value !== alt && !document.querySelector('#zg-pw-result').hidden, pw1);
+  const pw2 = await ap.inputValue('#zg-code');
+  await opa.p.fill('#k', `Freigabe für DartKamm: Öffne ${BASE}/freigabe und gib dieses Passwort ein: ${pw2}`);
+  await Promise.all([opa.p.waitForNavigation(), opa.p.click('#f button')]);
+  const rolle = (p) => p.evaluate(async () => (await (await fetch('/_zugang/ich')).json()).role);
+  ok('Ganze Nachricht eingefügt: zweites Hauptgerät freigegeben', await rolle(opa.p) === 'admin');
+  await openMaster(opa.p); await opa.p.evaluate(() => document.querySelector('#btn-settings').click()); await opa.p.click('#btn-zugang');
+  await opa.p.fill('#zg-name', 'Von Opa'); await opa.p.click('#zg-pw'); await opa.p.waitForSelector('#zg-pw-result:not([hidden])');
+  ok('Das zweite Hauptgerät kann selbst Passwörter erstellen', /^[A-Z2-9]{5}-[A-Z2-9]{5}$/.test(await opa.p.inputValue('#zg-code')));
+  await opa.p.waitForSelector('.zg-dev');
+  ok('… und sieht alle Geräte', /Omas Tablet/.test(await opa.p.locator('#zg-list').innerText()));
+  await opa.p.goto(watchUrl); await opa.p.goto(devLink);
+  ok('Zuschauer- und Geräte-Link stufen ein Hauptgerät nicht herab', await rolle(opa.p) === 'admin');
+  // Home-Bildschirm-App (eigener Speicher): Feld ist dort sofort da
+  const icon = await device('symbol');
+  await icon.p.addInitScript(() => Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true }));
+  r = await icon.p.goto(`${BASE}/`);
+  ok('Vom Home-Bildschirm ohne Freigabe: Eingabefeld sofort sichtbar', r.status() === 404 && await icon.p.locator('#k').isVisible());
+  await bild(icon.p, 'home-bildschirm');
+  await tippe(icon.p, await opa.p.evaluate(async () => (await (await fetch('/_zugang/passwort', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Symbol' }) })).json()).passwort));
+  await icon.p.waitForTimeout(500);
+  ok('… Passwort dort eingeben öffnet die App', await icon.p.locator('#btn-settings').count() === 1);
 
   // 9) Abmelden
   await openMaster(dritt.p);

@@ -1,12 +1,13 @@
 // Zugangsschutz für DartKamm: Die App ist nur für freigegebene Geräte erreichbar.
 //
 // Ablauf
-//   1. Der Verwalter erstellt in der App einen Freigabe-Link  …/?freigabe=<Einladung>
-//   2. Wer ihn öffnet, bekommt ein signiertes Zugangs-Cookie für dieses Gerät (HttpOnly, 400 Tage, verlängert sich).
+//   1. Ein Hauptgerät erstellt in der App ein Freigabe-Passwort (einzugeben unter …/freigabe) oder einen Link …/?freigabe=<Einladung>
+//   2. Wer es einlöst, bekommt ein signiertes Zugangs-Cookie für dieses Gerät (HttpOnly, 400 Tage, verlängert sich).
 //   3. Jede Anfrage (Seite UND jede Datei) wird am Netlify-Rand geprüft – ohne gültiges Cookie gibt es nur die Sperrseite.
 //
 // Einladungen und Cookies sind mit HMAC-SHA256 signiert (Schlüssel nur als Umgebungsvariable bei Netlify),
-// lassen sich also nicht fälschen oder verändern. Geräte-Links gelten einmal: Ein weitergeleiteter Link nützt
+// lassen sich also nicht fälschen oder verändern. Passwörter sind kurze Stellvertreter für eine solche Einladung: zufällig, einmal gültig,
+// im Speicher nur als Prüfwert abgelegt. Geräte-Links gelten einmal: Ein weitergeleiteter Link nützt
 // nichts mehr, wenn er schon benutzt wurde. Freigegebene Geräte stehen in einem kleinen Speicher (Netlify Blobs)
 // und können dort gesperrt werden.
 //
@@ -16,7 +17,8 @@
 export const COOKIE = '__Host-dk_zugang';
 export const DEVICE_DAYS = 400;            // längste Laufzeit, die Browser für Cookies zulassen
 export const REFRESH_AFTER_MS = 7 * 864e5; // Cookie bei Benutzung wöchentlich erneuern (gleitend)
-export const ROLES = { admin: 'Verwalter', device: 'Gerät', watch: 'Zuschauer' };
+export const ROLES = { admin: 'Hauptgerät', device: 'Gerät', watch: 'Zuschauer' };
+const RANG = { watch: 0, device: 1, admin: 2 };
 const DAY = 864e5;
 
 // ------------------------------------------------------------------ Signatur
@@ -71,16 +73,55 @@ const cleanName = (n, fallback) => String(n || '').replace(/[\u0000-\u001f<>]/g,
  *   device: einmal einlösbar, Link 7 Tage gültig (einstellbar 1–30), Zugang danach dauerhaft
  *   watch:  mehrfach einlösbar (mehrere Zuschauer), Link und Zugang 1 Tag (einstellbar 1–7)
  *   admin:  wie device, aber mit Verwaltungsrechten; multi=true nur für den ersten „Hauptschlüssel“
+ *   max:    für wie viele Geräte ein Einmal-Link reicht (1–5, z. B. Safari und Home-Bildschirm-App getrennt)
  */
-export async function makeInvite({ role = 'device', name = '', days, next = '/', multi, now = Date.now() }, secret) {
+export async function makeInvite({ role = 'device', name = '', days, next = '/', multi, max, now = Date.now() }, secret) {
   if (!ROLES[role]) throw new Error('Unbekannte Rolle');
   const d = role === 'watch' ? Math.min(7, Math.max(1, Number(days) || 1)) : Math.min(30, Math.max(1, Number(days) || 7));
   const inv = {
     t: 'inv', id: randomId(), role, name: cleanName(name, ROLES[role]),
     exp: now + d * DAY, once: multi === undefined ? role !== 'watch' : !multi, next: safeNext(next),
   };
+  if (inv.once && max > 1) inv.max = Math.min(5, Math.floor(max));
   if (multi && role === 'admin') delete inv.exp; // Hauptschlüssel: ohne Ablauf (Widerruf nur durch neuen Schlüssel bei Netlify)
   return { token: await sign(inv, secret), invite: inv };
+}
+
+// ------------------------------------------------------------------ Freigabe-Passwörter
+// 10 Zeichen ohne Verwechsler (kein I, L, O, 0, 1): 31^10 ≈ 8 · 10^14 Möglichkeiten. Selbst 1000 Versuche je Sekunde über die ganzen
+// 7 Tage treffen eines mit weniger als 1 : 1 000 000 – deshalb braucht es keine Sperre nach Fehlversuchen, die auch dich aussperren könnte.
+const PW_ZEICHEN = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const PW_LAENGE = 10;
+export function randomPassword() {
+  let s = '';
+  while (s.length < PW_LAENGE) for (const b of crypto.getRandomValues(new Uint8Array(16))) if (b < 248 && s.length < PW_LAENGE) s += PW_ZEICHEN[b % 31]; // 248 = 8 · 31: jedes Zeichen gleich wahrscheinlich
+  return `${s.slice(0, 5)}-${s.slice(5)}`;
+}
+
+/** Eingabe vereinheitlichen (klein, Leerzeichen, Striche egal). null = kann kein Passwort sein. */
+export function cleanPassword(s) {
+  const t = String(s ?? '').slice(0, 60).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return t.length === PW_LAENGE && [...t].every((c) => PW_ZEICHEN.includes(c)) ? t : null;
+}
+
+/** Speicherplatz eines Passworts: nur ein Prüfwert, das Passwort selbst steht nirgends. */
+async function passwordKey(clean, secret) {
+  return `passwort/${b64u(new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey(secret), enc.encode(`passwort:${clean}`))))}`;
+}
+
+async function makePassword(o, { secret, store, now, log }) {
+  const { token, invite } = await makeInvite({ ...o, multi: undefined, now }, secret);
+  for (let i = 0; i < 3; i++) {
+    const pw = randomPassword();
+    const { modified } = await store.setJSON(await passwordKey(cleanPassword(pw), secret), { token, exp: invite.exp }, { onlyIfNew: true });
+    if (!modified) continue; // schon vergeben (praktisch unmöglich) → neues würfeln
+    try { // Abgelaufene wegräumen
+      const { blobs } = await store.list({ prefix: 'passwort/' });
+      await Promise.all(blobs.slice(0, 50).map(async (b) => { if ((await store.get(b.key, { type: 'json' }))?.exp < now) await store.delete(b.key); }));
+    } catch (e) { log('Aufräumen nicht möglich', e); }
+    return { pw, invite };
+  }
+  throw new Error('Kein freies Passwort');
 }
 
 /** Zugang (Cookie-Inhalt) für ein Gerät aus einer Einladung. */
@@ -132,8 +173,8 @@ export const GATE_HEADER = 'x-dartkamm-zugang';
 // teils ohne Cookie (z. B. das Manifest) – das darf auf einem freigegebenen Gerät nicht die Offline-Kopie löschen.
 const SHELL = /^\/(?:manifest\.webmanifest|favicon\.ico|icons\/|bridge\/)/;
 
-// Eingefügten Link (oder nur den Schlüssel daraus) einlösen – für die Home-Bildschirm-App ohne Adresszeile
-const EINFUEGEN = `<script>document.getElementById('f').addEventListener('submit',function(e){e.preventDefault();var v=this.k.value.trim();var m=v.match(/freigabe=([A-Za-z0-9_.-]+)/);var t=m?m[1]:v.replace(/\\s+/g,'');if(t)location.href='/?freigabe='+encodeURIComponent(t)});</script>`;
+// Passwort oder eingefügten Link (auch mitten in einer Nachricht) einlösen
+const EINFUEGEN = `<script>document.getElementById('f').addEventListener('submit',function(e){e.preventDefault();var v=this.k.value.trim();var m=v.match(/freigabe=([A-Za-z0-9_.-]+)/);var p=v.match(/\\b[A-HJKMNP-Z2-9]{5}-[A-HJKMNP-Z2-9]{5}\\b/);var t=m?m[1]:p?p[0]:v.replace(/\\s+/g,'');if(t)location.href='/?freigabe='+encodeURIComponent(t)});</script>`;
 
 // Eigene Sicherheitsköpfe: Die Regeln aus netlify.toml gelten nur für Dateien, nicht für Antworten dieser Funktion.
 // Die Sperrseiten laden nichts nach, dürfen nicht eingebettet werden und verraten ihre Adresse (mit Schlüssel) nicht weiter.
@@ -158,8 +199,8 @@ small{color:#8c94a3}
 </style></head><body><main>
 <div class="lock">🔒</div><h1>${esc(title)}</h1>${text.split('\n').map((t) => `<p>${esc(t)}</p>`).join('')}
 ${form ? `<form id="f">
-<label for="k">Freigabe-Link hier einfügen (z. B. in der Home-Bildschirm-App)</label>
-<input id="k" name="k" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…/?freigabe=…">
+<label for="k">Freigabe-Passwort eingeben (oder Freigabe-Link einfügen)</label>
+<input id="k" name="k" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" maxlength="4000" placeholder="XXXXX-XXXXX">
 <button>Freigeben</button></form>${EINFUEGEN}` : ''}
 </main></body></html>`;
   const headers = { ...SEITENSCHUTZ, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
@@ -171,8 +212,8 @@ ${form ? `<form id="f">
 
 /**
  * Antwort für alle ohne Freigabe: sieht aus, als gäbe es hier nichts (kein Name, kein Schloss, Status 404).
- * Für die Home-Bildschirm-App (eigener Cookie-Speicher, keine Adresszeile) liegt ein Feld zum Einfügen
- * eines Freigabe-Links versteckt darunter – es erscheint nach 5 Tipps auf die Überschrift.
+ * Für die Home-Bildschirm-App (eigener Cookie-Speicher, keine Adresszeile) liegt ein Feld für Passwort oder Link versteckt
+ * darunter. Dort erscheint es von selbst (wer das Symbol hat, kennt die App), im Browser erst nach 5 Tipps auf die Überschrift.
  */
 export function notFound({ nav = true, cookie, gate = true } = {}) {
   const headers = { ...SEITENSCHUTZ, 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
@@ -187,8 +228,8 @@ h1{font-size:20px;font-weight:600;margin:0;-webkit-user-select:none;user-select:
 input,button{font:inherit;padding:10px;border:1px solid #ccc;border-radius:8px}</style></head><body><main>
 <h1 id="h">Seite nicht gefunden</h1>
 <form id="f">
-<input id="k" name="k" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Link einfügen" aria-label="Link einfügen"><button>Öffnen</button></form>
-${EINFUEGEN}<script>var n=0;document.getElementById('h').addEventListener('click',function(){if(++n>=5)document.getElementById('f').style.display='flex'});</script>
+<input id="k" name="k" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" maxlength="4000" placeholder="Passwort oder Link" aria-label="Passwort oder Link"><button>Öffnen</button></form>
+${EINFUEGEN}<script>var n=0,z=function(){document.getElementById('f').style.display='flex'};document.getElementById('h').addEventListener('click',function(){if(++n>=5)z()});if(navigator.standalone||matchMedia('(display-mode: standalone)').matches)z();</script>
 </main></body></html>`;
     res = new Response(html, { status: 404, headers: { ...headers, 'content-type': 'text/html; charset=utf-8' } });
   }
@@ -233,6 +274,12 @@ export async function handle(request, { secret, store, next, now = Date.now(), l
     }
   }
 
+  // Seite zum Eingeben eines Passworts. Sie nennt keinen Namen; wer nur die Hauptadresse öffnet, sieht sie nicht.
+  if (nav && /^\/freigabe\/?$/.test(url.pathname)) {
+    if (access && access.role !== 'watch' && !(await isRevoked(access, store, log))) return redirect('/');
+    return page('Freigabe', 'Gib hier das Freigabe-Passwort ein, das du bekommen hast.', { status: 200 });
+  }
+
   // Ohne Freigabe: nichts verraten – auch nicht, dass es hier eine App gibt
   if (!access) return notFound({ nav, gate: !SHELL.test(url.pathname) });
 
@@ -272,33 +319,53 @@ export async function currentAccess(request, secret, now = Date.now()) {
 
 async function redeem(request, url, { secret, store, now, log }) {
   if (request.method !== 'GET' || isPreview(request)) return notFound({ gate: false });
-  const token = url.searchParams.get('freigabe') || '';
+  let token = url.searchParams.get('freigabe') || '';
+  const perPasswort = !!token && !token.includes('.'); // signierte Einladungen enthalten immer einen Punkt
+  const was = perPasswort ? 'Passwort' : 'Freigabe-Link';
+  const speicherWeg = () => page('Freigabe gerade nicht möglich', 'Der Speicher für Freigaben ist nicht erreichbar. Bitte in einer Minute noch einmal versuchen.', { status: 503 });
+  if (perPasswort) {
+    const clean = cleanPassword(token);
+    let rec = null;
+    if (clean) {
+      if (!store) return speicherWeg();
+      try { rec = await store.get(await passwordKey(clean, secret), { type: 'json' }); } catch (e) { log('Passwort nicht lesbar', e); return speicherWeg(); }
+    }
+    if (!rec) return page('Passwort stimmt nicht', 'Bitte prüfe jedes Zeichen und versuch es noch einmal. Ein Passwort gilt nur einmal und nur für begrenzte Zeit.');
+    token = rec.token;
+  }
   const inv = await verify(token, secret);
   // Gefälscht/verändert/unvollständig: wie „gibt es nicht“ (ein freigegebenes Gerät behält seine Offline-Kopie)
   if (!inv || inv.t !== 'inv' || !ROLES[inv.role]) return notFound({ gate: false });
   if (inv.exp && inv.exp < now) {
-    return page('Freigabe-Link abgelaufen', 'Dieser Freigabe-Link ist nicht mehr gültig. Bitte den Besitzer um einen neuen Link.');
+    return page(`${was} abgelaufen`, `Die Zeit zum Einlösen ist vorbei. Bitte lass dir ${perPasswort ? 'ein neues Passwort' : 'einen neuen Link'} geben.`);
   }
   url.searchParams.delete('freigabe');
   // Ziel immer als Pfad dieser Seite (ein Aufruf wie „//andere-seite.de/?freigabe=…“ darf nicht wegleiten)
   const target = safeNext(inv.next && inv.next !== '/' ? inv.next : `${url.pathname}${url.search}`);
-  const existing = await currentAccess(request, secret, now);
-  // Derselbe Link auf demselben Gerät noch einmal geöffnet → einfach weiter
-  if (existing && existing.inv === inv.id) return redirect(target);
+  let existing = await currentAccess(request, secret, now);
+  if (existing && await isRevoked(existing, store, log)) existing = null; // gesperrt zählt nicht als freigegeben
+  // Derselbe Link auf demselben Gerät noch einmal geöffnet → einfach weiter. Ebenso, wenn das Gerät schon mindestens so viel darf:
+  // Es bleibt, was es ist (ein Hauptgerät wird durch einen Geräte- oder Zuschauer-Link nicht herabgestuft), und nichts wird verbraucht.
+  if (existing && (existing.inv === inv.id || (existing.role !== 'watch' && RANG[existing.role] >= RANG[inv.role]))) return redirect(target);
   if (inv.once) {
-    if (!store) return page('Freigabe gerade nicht möglich', 'Der Speicher für Freigaben ist nicht erreichbar. Bitte in einer Minute noch einmal versuchen.', { status: 503 });
+    if (!store) return speicherWeg();
+    const plaetze = Math.min(5, Math.max(1, Math.floor(inv.max) || 1));
     let modified = false;
     try {
-      ({ modified } = await store.setJSON(`einladung/${inv.id}`, { at: now, role: inv.role, name: inv.name }, { onlyIfNew: true }));
+      for (let i = 1; i <= plaetze && !modified; i++) {
+        ({ modified } = await store.setJSON(`einladung/${inv.id}${i > 1 ? `~${i}` : ''}`, { at: now, role: inv.role, name: inv.name }, { onlyIfNew: true }));
+      }
     } catch (e) {
       log('Einladung nicht speicherbar', e);
-      return page('Freigabe gerade nicht möglich', 'Der Speicher für Freigaben ist nicht erreichbar. Bitte in einer Minute noch einmal versuchen.', { status: 503 });
+      return speicherWeg();
     }
     if (!modified) {
-      return page('Freigabe-Link schon benutzt', 'Dieser Link wurde bereits auf einem anderen Gerät eingelöst und gilt nur einmal. Bitte den Besitzer um einen neuen Link.');
+      return page(`${was} schon benutzt`, perPasswort ? 'Dieses Passwort wurde bereits eingelöst und gilt nur einmal. Bitte lass dir ein neues geben.'
+        : 'Dieser Link wurde bereits auf einem anderen Gerät eingelöst. Bitte lass dir einen neuen Link geben.');
     }
   }
   const acc = accessFor(inv, now);
+  if (existing && existing.role !== 'watch') acc.id = existing.id; // aufgestuft: dasselbe Gerät, kein zweiter Eintrag in der Liste
   if (store) {
     try { await store.setJSON(`geraet/${acc.id}`, { name: acc.name, role: acc.role, inv: inv.id, created: now, ua: (request.headers.get('user-agent') || '').slice(0, 160) }); } catch (e) { log('Gerät nicht speicherbar', e); }
   }
@@ -345,8 +412,15 @@ async function api(request, url, access, { secret, store, now, log }) {
   if (route === 'link' && request.method === 'POST') {
     const b = await readBody(request);
     const role = ROLES[b.role] ? b.role : 'device';
-    const { token, invite } = await makeInvite({ role, name: b.name, days: b.days, next: b.next, now }, secret);
+    const { token, invite } = await makeInvite({ role, name: b.name, days: b.days, next: b.next, max: b.max, now }, secret);
     return json({ ok: true, url: `${url.origin}/?freigabe=${token}`, invite: { role: invite.role, name: invite.name, exp: invite.exp, once: invite.once } });
+  }
+  if (route === 'passwort' && request.method === 'POST') {
+    const b = await readBody(request);
+    if (b.role === 'watch') return json({ ok: false, error: 'Zuschauer bekommen einen Link, kein Passwort' }, 400);
+    if (!store) return json({ ok: false, error: 'Speicher nicht verfügbar' }, 503);
+    const { pw, invite } = await makePassword({ role: b.role === 'admin' ? 'admin' : 'device', name: b.name, days: b.days }, { secret, store, now, log });
+    return json({ ok: true, passwort: pw, seite: `${url.origin}/freigabe`, invite: { role: invite.role, name: invite.name, exp: invite.exp, once: true } });
   }
   if (route === 'geraete' && request.method === 'GET') {
     if (!store) return json({ ok: false, error: 'Speicher nicht verfügbar' }, 503);

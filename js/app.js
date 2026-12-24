@@ -1548,7 +1548,7 @@ const master = {
           url = j.url;
           zInfo.textContent = 'Der Link enthält eine Zuschauer-Freigabe (24 Stunden, mehrfach nutzbar, nur Zuschauen).';
         } catch (e) { zInfo.textContent = `Zuschauer-Freigabe nicht möglich (${e.message}) – Zuschauer kommen so nicht in die App.`; }
-      } else if (zugang.aktiv) zInfo.textContent = 'DartKamm ist privat: Zuschauer brauchen eine Freigabe, die nur der Verwalter erstellen kann.';
+      } else if (zugang.aktiv) zInfo.textContent = 'DartKamm ist privat: Zuschauer brauchen eine Freigabe, die nur ein Hauptgerät erstellen kann.';
       $('#watch-url').value = url;
       renderQr($('#watch-qr'), url);
       $('#watch-share').hidden = false;

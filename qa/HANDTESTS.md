@@ -11,7 +11,7 @@ Bei einem Fehler hilft ein Bildschirmfoto. Du kannst mir die Ergebnisse auch ein
 | Datum | |
 | Gerät und iOS-/iPadOS-Version | |
 | Adresse der App | dartkamm-app.netlify.app |
-| Stand (steht in der Datei `sw.js`) | dartcam-v43 |
+| Stand (steht in der Datei `sw.js`) | dartcam-v44 |
 
 ## A – Start und Zugang
 
@@ -89,6 +89,19 @@ Bei einem Fehler hilft ein Bildschirmfoto. Du kannst mir die Ergebnisse auch ein
 | Gerät | iPad, iPhone |
 | Schritte | 1. App schließen, Flugmodus an<br>2. App öffnen, ein paar Darts eintippen<br>3. Flugmodus aus |
 | Erwartet | App startet, Tasten zählen normal. |
+| Was ich gesehen habe | |
+| Ergebnis | [ ] Bestanden  [ ] Fehler  [ ] nicht möglich |
+| Notizen | |
+
+### H24 · Freigabe-Passwort
+
+| | |
+|---|---|
+| Zweck | Ein Hauptgerät schaltet ein anderes Gerät frei |
+| Voraussetzung | Hauptlink auf dem ersten Gerät geöffnet; ein zweites Gerät ohne Freigabe (oder ein privates Safari-Fenster) |
+| Gerät | iPad, iPhone |
+| Schritte | 1. Hauptgerät: Einstellungen → „🔒 Zugang & Freigaben“ → „Freigabe-Passwort erstellen“<br>2. Zweites Gerät: `dartkamm-app.netlify.app/freigabe` öffnen, Passwort eintippen<br>3. Dasselbe Passwort in einem weiteren privaten Fenster eingeben<br>4. Hauptgerät: das zweite Gerät in der Liste sperren und dort neu laden |
+| Erwartet | 2. Die App öffnet sich. 3. „Passwort schon benutzt“. 4. „Seite nicht gefunden“. |
 | Was ich gesehen habe | |
 | Ergebnis | [ ] Bestanden  [ ] Fehler  [ ] nicht möglich |
 | Notizen | |
