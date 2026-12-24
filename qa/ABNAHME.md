@@ -101,6 +101,12 @@ Neu: Nach dem letzten Dart steht 0,95 s der Name des nächsten Spielers im Bild,
 **Nachtrag v42 (gleicher Tag):** Der Name bleibt länger voll stehen und verschwimmt dabei schon, statt gleich auszublenden. Dauer und Sperre
 unverändert. Vollständiges Paket 44 von 44 (1263 Einzelprüfungen), Firefox und WebKitGTK je 16 von 16, Ablauf Bild für Bild angesehen.
 
+## Ausbullen: Der Gewinner steht vorne (v43, 24.12.2026)
+
+Nach dem Ausbullen rückt der Gewinner auf den ersten Platz, die übrigen Spieler folgen in der gewohnten Wurffolge. Die Aufstellung unter
+„Neues Spiel“, „Reihenfolge wie oben“ und „Zufällig“ bleiben unverändert. Neuer Browser-Test `ausbullen-reihenfolge` (36 Prüfungen); ohne
+die Änderung schlagen 19 davon an. Vollständiges Paket 45 von 45 (1299 Einzelprüfungen). Echtes iPad und iPhone: **nicht geprüft**.
+
 ## Urteil
 
 | Teil | Stand |

@@ -63,6 +63,7 @@ const TESTS = [
   T('bluetooth-ui', 'Bluetooth: Fußpedal, GoPro (nachgebaut)', { videos: ['board.y4m'] }),
   T('seite-bleibt-stehen', 'Seite springt beim Eintippen nicht'),
   T('schwierig', 'Dart am Draht, Abpraller, Kamera verschoben', { gruppe: 'kamera', videos: ['board2.y4m'] }),
+  T('ausbullen-reihenfolge', 'Ausbullen: Der Gewinner steht vorne (2 bis 4 Spieler, Bot, Weiter spielen, Neuladen, Statistik)', { ohneOrdner: true }),
   T('bulloff', 'Ausbullen per Kamera', { gruppe: 'kamera', videos: ['board3.y4m'] }),
   T('weiter-vor-ziehen', '„Weiter“ vor dem Ziehen erzeugt keinen Phantom-Dart', { gruppe: 'kamera', videos: ['board.y4m'] }),
   T('weiter-vor-ziehen-einzeln', 'Dasselbe, Darts einzeln gezogen', { gruppe: 'kamera', datei: 'weiter-vor-ziehen', args: ['board-einzeln.y4m'], videos: ['board-einzeln.y4m'] }),

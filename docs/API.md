@@ -53,7 +53,7 @@ oder eigene Online-Plattformen anbinden.
 | `hello` | Verbindung aufgebaut | `{ app, protocol }` |
 | `game_started` | neues Spiel oder nach Neuladen fortgesetztes Spiel | `{ config, participants?, resumed? }` (`participants`: `{name, profileId?, bot?}` je Platz; `resumed: true` = gespeichertes Spiel wird fortgesetzt, `config.id` bleibt gleich) |
 | `bull_throw` | Wurf beim Ausbullen | `{ player, distanceMm, source }` (`distanceMm` = `null` bei daneben) |
-| `bull_decided` | Ausbullen entschieden | `{ winner, manual }` |
+| `bull_decided` | Ausbullen entschieden | `{ winner, manual }`. `winner.id` und `player.id` bei `bull_throw` zählen in der Aufstellung **vor** dem Ausbullen. Danach steht der Gewinner vorne: Es gilt die Reihenfolge aus dem folgenden `game_started` |
 | `dart_detected` | ein Dart wurde erkannt oder eingetragen (vorläufig). Bei **nicht sicher erkannten** Darts ist `segment` = `null`, `uncertain` = `true` und `candidates` nennt mögliche Felder | Dart-Objekt (s. u.) |
 | `dart_confirmed` | Wert steht fest – **erst nach Ablauf der Korrekturzeit** (Standard 5 s, abschaltbar; jede Korrektur startet sie neu). Für nicht erkannte Darts kommt es erst, nachdem der Spieler den Wert eingetragen hat | Dart-Objekt |
 | `dart_corrected` | Spieler hat einen Dart korrigiert oder einen nicht erkannten Dart eingetragen (`previous` = `null`) | Dart-Objekt + `previous` |

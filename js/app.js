@@ -2331,6 +2331,7 @@ const master = {
       this.newLocalGame({ ...base, firstPlayer: 0 }, { silent: true });
       this.phase = 'bulloff';
       this.bull = new BullOff(this.participants);
+      $('#bulloff-choose').hidden = true; // sonst stünden dort noch die Namen vom letzten Mal
       this.resetCameras(false);
       this.afterChange();
       return;
@@ -2391,9 +2392,13 @@ const master = {
     if (this.phase !== 'bulloff') return;
     this.phase = 'game';
     this.bull = null;
-    this.newLocalGame({ ...this.matchCfg, firstPlayer: winner });
+    // Der Gewinner steht vorne. Die Runde wird nur weitergedreht: Wer nach wem wirft, bleibt auch bei mehr als zwei Spielern gleich.
+    // Die Aufstellung unter „Neues Spiel“ (settings.game) bleibt, wie sie eingetragen wurde.
+    this.participants = [...this.participants.slice(winner), ...this.participants.slice(0, winner)];
+    this.matchCfg = { ...this.matchCfg, players: this.participants.map((p) => p.name) };
+    this.newLocalGame({ ...this.matchCfg, firstPlayer: 0 });
     this.startPullWindow(); // die Bull-Darts werden jetzt gezogen
-    toast(`${this.participants[winner].name} beginnt`);
+    toast(`${this.participants[0].name} beginnt`);
     this.afterChange();
   },
 

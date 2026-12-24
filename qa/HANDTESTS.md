@@ -11,7 +11,7 @@ Bei einem Fehler hilft ein Bildschirmfoto. Du kannst mir die Ergebnisse auch ein
 | Datum | |
 | Gerät und iOS-/iPadOS-Version | |
 | Adresse der App | dartkamm-app.netlify.app |
-| Stand (steht in der Datei `sw.js`) | dartcam-v42 |
+| Stand (steht in der Datei `sw.js`) | dartcam-v43 |
 
 ## A – Start und Zugang
 

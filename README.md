@@ -90,7 +90,7 @@ Auf dem Startbildschirm wählst du, wie gezählt wird. Beide Modi nutzen **diese
     Punkt je Spiel und gleitendem Schnitt über 5 Spiele, Vergleich der ersten mit den letzten 10 Spielen und
     Tabelle zum Aufklappen. Der Spielverlauf speichert dafür bis zu 1000 Spiele.
 * **Ausbullen – wer beginnt?** Jeder wirft einen Dart auf die Mitte; die Kamera misst den Abstand zur
-  Mitte in mm, der Nähere beginnt. Ohne Kamera: Stelle auf der Scheibe antippen (±3 mm).
+  Mitte in mm, der Nähere beginnt und steht danach auch vorne. Ohne Kamera: Stelle auf der Scheibe antippen (±3 mm).
   Gleiches Bull-Feld (beide 25 oder beide 50) oder ein Unterschied kleiner als die Messunsicherheit
   → **neu werfen** in umgekehrter Reihenfolge. Unsicher erkannte Würfe zählen nicht.
   Alternativ: Reihenfolge wie gewählt, zufällig oder Beginner von Hand wählen.

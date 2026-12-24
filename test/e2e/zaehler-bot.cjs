@@ -43,30 +43,31 @@ const { ok, ende, fehlerVon } = require('./pruefer.cjs')();
   ok('Der Nähere beginnt', new RegExp(`${mMoritz < mBot ? 'Moritz' : 'Bot \\(Profi\\)'} beginnt`).test(bull.status), bull.status);
   await p.screenshot({ path: dir + '/bulloff.png' });
   await p.waitForTimeout(3000);
-  const st = () => p.evaluate(() => { const m = window.dartcam.master; const g = m.game; return { phase: m.phase, first: g.config.firstPlayer, cur: g.state.current, scores: g.state.players.map((x) => x.score), fin: g.state.finished, turns: g.state.turns.length }; });
+  const st = () => p.evaluate(() => { const m = window.dartcam.master; const g = m.game; return { phase: m.phase, first: g.config.firstPlayer, namen: g.config.players, cur: g.state.current, scores: g.state.players.map((x) => x.score), fin: g.state.finished, turns: g.state.turns.length }; });
   const start = await st();
-  ok('Spiel startet mit dem Gewinner des Ausbullens', start.phase === 'game' && start.first === (mMoritz < mBot ? 0 : 1), JSON.stringify(start));
+  ok('Spiel startet mit dem Gewinner des Ausbullens', start.phase === 'game' && start.first === 0 && start.namen[0] === (mMoritz < mBot ? 'Moritz' : 'Bot (Profi)'), JSON.stringify(start));
+  const ich = start.namen.indexOf('Moritz'); // der Gewinner steht vorne, Moritz also mal links, mal rechts
   // 3) spielen: Moritz trägt Summen ein, Bot wirft selbst
   let guard = 0;
   while (!(await st()).fin && guard++ < 60) {
     const s = await st();
-    if (s.cur === 0) {
+    if (s.cur === ich) {
       await p.click('#btn-keypad');
       await p.click('#keypad-mode [data-kmode=total]');
-      const rest = s.scores[0];
+      const rest = s.scores[ich];
       const val = rest <= 40 && rest % 2 === 0 ? rest : 26;
       for (const ch of String(val)) await p.click(`#numpad button[value="${ch}"]`);
       await p.click('#numpad button[value=OK]');
       if (await p.isVisible('#checkout-darts')) { await p.click('#checkout-darts [data-darts]'); }
       await p.waitForTimeout(150);
       const s2 = await st();
-      if (!s2.fin && s2.cur === 0) await p.click('#btn-next');
+      if (!s2.fin && s2.cur === ich) await p.click('#btn-next');
     }
     await p.waitForTimeout(1300);
   }
   const end = await st();
   ok('101 zu Ende gespielt: genau ein Spieler steht auf 0', end.fin && end.scores.filter((x) => x === 0).length === 1, JSON.stringify(end));
-  const sieger = end.scores[0] === 0 ? 'Moritz' : 'Bot (Profi)';
+  const sieger = end.scores[ich] === 0 ? 'Moritz' : 'Bot (Profi)';
   const stat = (await p.textContent('#match-stats')).replace(/\s+/g, ' ');
   ok('Statistik mit Average und Checkout', /Average[\d.]+/.test(stat) && /Checkout-%/.test(stat), stat);
   await p.evaluate(() => window.scrollTo(0, 0));
