@@ -63,6 +63,25 @@ Jede Prüfung wurde auf dem veröffentlichten Stand v39 durchgeführt (24.12.202
 **Eine Person, zwölf Durchgänge:** Alle Prüfungen hat Claude gemacht, nacheinander und mit jeweils anderer Methode. Ein zweites, unabhängiges
 Team war nicht beteiligt.
 
+## Zweite vollständige Prüfung (24.12.2026, 08:40–09:00 Uhr UTC)
+
+Gleicher Stand der App (v39), alles noch einmal von vorn:
+
+| Prüfung | Ergebnis |
+|---|---|
+| Veröffentlichte Seite: Dateien, Zugangsschutz, Rauchtest | 77 von 77 gleich, 81 von 81 Adressen zu, 9 von 9 |
+| Alle Tests in Chromium | 42 von 42 (1156 Einzelprüfungen) |
+| Alle Tests in Edge | 41 von 42 im ersten Lauf, der letzte nach Korrektur des Tests bestanden (siehe unten) |
+| Firefox und WebKitGTK: Kernprüfungen, Tipp-Probe | je 13 von 13, je 5 von 5 |
+| Schnelles Tippen (21 Tipps alle 400 bis 60 ms) auf nachgestelltem iPhone 15 und iPad Pro 11 in Chromium | 24 von 24 Läufen, kein Tipp verloren |
+| Zufallstippen mit neuen Startzahlen, allein und online | 10 und 5 Läufe ohne Fehler |
+| Pakete mit bekannten Lücken, Geheimnisse im Projekt | 0 und 0 |
+| Frischer Bau aus einer neuen Kopie | gleiche Prüfsumme |
+
+**Gefunden:** Der Bedienhilfen-Test hielt die gewünschte blasse Anzeige der letzten zwei Runden bei bestimmten Einträgen für einen Fehler. Das
+lag am Test, nicht an der App. Er entscheidet jetzt am Element selbst. Gegenprobe: gleiche Lage nachgestellt (alt: Fehler, neu: bestanden),
+ein absichtlich eingebauter Kontrastfehler wird weiter gefunden.
+
 ## Urteil
 
 | Teil | Stand |
@@ -73,5 +92,5 @@ Team war nicht beteiligt.
 | Verhalten auf echtem iPad und iPhone | **nicht geprüft**, braucht deine Geräte: [HANDTESTS.md](HANDTESTS.md) |
 | Treffsicherheit am echten Board | **nicht geprüft**, braucht Board und Darts |
 
-Damit gilt insgesamt: **abgeschlossen, aber nicht vollständig geprüft.** Kritische oder hohe Fehler sind keine bekannt offen, außer
-B-01: Wie genau die Kamera am echten Board trifft, weiß man erst nach der Messung dort.
+Damit gilt insgesamt: **abgeschlossen, aber nicht vollständig geprüft.** Kritische Fehler sind keine bekannt. Zwei Punkte, die hoch sein
+können, sind offen: B-01 (wie genau die Kamera am echten Board trifft) und B-17 (verlorene Tipps im iPad- und iPhone-Simulator).
