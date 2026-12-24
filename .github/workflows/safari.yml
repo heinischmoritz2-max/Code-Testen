@@ -4,7 +4,7 @@ name: Safari
 # Die App läuft dabei nur auf dem Prüfrechner. Startet, wenn sich App oder Prüfung ändern, oder von Hand („Run workflow“).
 on:
   push:
-    paths: ['js/**', 'vendor/**', 'index.html', 'styles.css', 'sw.js', 'netlify.toml', 'test/e2e/andere-browser.cjs', 'test/e2e/webdriver.cjs', 'test/e2e/ansichten.cjs', '.github/workflows/safari.yml']
+    paths: ['js/**', 'vendor/**', 'index.html', 'styles.css', 'sw.js', 'netlify.toml', 'test/e2e/andere-browser.cjs', 'test/e2e/webdriver.cjs', 'test/e2e/tipp-probe.cjs', 'test/e2e/ansichten.cjs', '.github/workflows/safari.yml']
   workflow_dispatch:
 
 permissions:
@@ -43,6 +43,7 @@ jobs:
             xcrun simctl openurl "$ID" about:blank || true # Safari einmal starten, sonst wartet die Fernsteuerung zu lange
             sleep 20
             node test/e2e/andere-browser.cjs --art "$(echo $art | tr '[:upper:]' '[:lower:]')" --treiber /usr/bin/safaridriver --bilder bilder || fehler=1
+            node test/e2e/tipp-probe.cjs --art "$(echo $art | tr '[:upper:]' '[:lower:]')" --treiber /usr/bin/safaridriver || fehler=1
             xcrun simctl shutdown "$ID"
           done
           exit $fehler
