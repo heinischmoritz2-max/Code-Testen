@@ -777,6 +777,28 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
    bleibt – die App weicht aus: Meldungen darüber, Platz am Seitenende, auf dem iPhone flachere Tasten, damit „Weiter“ frei liegt. */
 html:has(#nl-badge-frame) { --badge: 64px; }
 @media (max-width: 600px) { html:has(#nl-badge-frame) .manual-mode .dart-pad button { min-height: 48px; } }
+/* … und im Safari-Tab (Adressleiste nimmt Höhe weg) alles enger, Tasten bleiben ≥ 44 px */
+@media (max-width: 600px) and (max-height: 720px) {
+  html:has(#nl-badge-frame) .manual-mode :is(.dart-pad button, .actions .btn) { min-height: 44px; }
+  html:has(#nl-badge-frame) .manual-mode :is(.dart-pad, .pad-mult, .pad-nums, .pad-bottom) { gap: 4px; }
+  html:has(#nl-badge-frame) .manual-mode .master { padding: 4px 8px; gap: 6px; }
+  html:has(#nl-badge-frame) .manual-mode .panel { padding: 6px 10px; }
+  html:has(#nl-badge-frame) .manual-mode .pad-panel { gap: 6px; }
+  html:has(#nl-badge-frame) .manual-mode .players { margin: 4px 0; }
+  html:has(#nl-badge-frame) .manual-mode .player { padding: 5px 10px; }
+  html:has(#nl-badge-frame) .manual-mode .dart-pad button small { display: none; } /* wie auf dem iPhone quer: 25, 50, 0 ohne Unterzeile */
+}
+@media (min-width: 601px) and (max-width: 860px) and (max-height: 1040px) { html:has(#nl-badge-frame) .manual-mode .dart-pad button { min-height: 52px; } }
+@media (min-width: 861px) and (max-height: 800px) {
+  html:has(#nl-badge-frame) .manual-mode .dart-pad button { min-height: 50px; }
+  html:has(#nl-badge-frame) .manual-mode .actions .btn { min-height: 46px; }
+  html:has(#nl-badge-frame) .manual-mode :is(.dart-pad, .pad-mult, .pad-nums, .pad-bottom) { gap: 6px; }
+}
+@media (min-width: 861px) and (max-height: 700px) {
+  html:has(#nl-badge-frame) .manual-mode :is(.dart-pad button, .actions .btn) { min-height: 44px; }
+  html:has(#nl-badge-frame) .manual-mode .actions .btn { font-size: 16px; padding: 6px; }
+  html:has(#nl-badge-frame) .manual-mode :is(.dart-pad, .pad-mult, .pad-nums, .pad-bottom) { gap: 4px; }
+}
 
 /* iPhone quer: Schnitt-Kacheln zweispaltig */
 @media (orientation: landscape) and (max-height: 520px) { .manual-mode .avg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

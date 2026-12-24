@@ -67,5 +67,6 @@ Links erstellen. Alle alten Zugänge sind dann ungültig.
 | Datum (UTC) | Nummer bei Netlify | Stand auf GitHub | App-Stand | Bemerkung |
 |---|---|---|---|---|
 | 24.12.2026 00:52 | `6b2c6ca84f703130e1264191` | `2c3f27a` | v37 | Umzug auf das neue Konto, unveränderte App |
+| 24.12.2026 03:04 | `6b2c8bb8ea1033520a979321` | `b0deea6` | v38 | **aktuell**, Korrekturen aus der Gesamtprüfung |
 
 Die alte Seite `dartkamm.netlify.app` im alten Konto ist unverändert (v36) und bleibt als zusätzliche Reserve bestehen.

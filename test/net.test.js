@@ -378,6 +378,46 @@ test('Zuschauer-Link: Beenden kurz nach einem Netzwackler stürzt nicht ab, höc
   for (const c of clients) c.close();
 });
 
+test('Browser meldet die Verbindung doppelt als geöffnet: Gastgeber wirft seinen Gegner nicht als „besetzt“ hinaus', async (t) => {
+  const { net, run, until } = setup(t);
+  net.doubleOpen = true;
+  const a = new OnlineMatch({}, { name: 'Anna' }), b = new OnlineMatch({}, { name: 'Ben' });
+  const ev = log(a, 'connected', 'closed');
+  const code = await until(a.host());
+  assert.equal(await until(b.join(code)), true);
+  await run(3000);
+  assert.deepEqual([a.connected, b.connected, ev.map((e) => e[0])], [true, true, ['connected']]);
+  const c = new OnlineMatch({}, { name: 'Carl' }); // ein wirklich Dritter wird weiter abgewiesen, und zwar sofort
+  const vorher = Date.now(); assert.equal(await until(c.join(code)), false); assert.ok(Date.now() - vorher < 1000);
+  for (const m of [a, b, c]) m.close();
+});
+
+test('Abweisung geht unterwegs verloren: Der Dritte erfährt es am Ende der Verbindung, nicht erst nach 10 s', async (t) => {
+  const { net, until } = setup(t);
+  const a = new OnlineMatch({}, { name: 'Anna' }), b = new OnlineMatch({}, { name: 'Ben' }), c = new OnlineMatch({}, { name: 'Carl' });
+  const code = await until(a.host()); await until(b.join(code));
+  net.loseEarly = true;
+  const vorher = Date.now(); assert.equal(await until(c.join(code)), false); assert.ok(Date.now() - vorher < 1000, `${Date.now() - vorher} ms`);
+  for (const m of [a, b, c]) m.close();
+});
+
+test('Zuschauer: doppelt gemeldete Verbindung sperrt den dritten nicht aus, verlorener erster Spielstand wird nachgereicht', async (t) => {
+  const { net, run, until } = setup(t);
+  net.doubleOpen = true; net.loseEarly = true;
+  const hub = new WatchHub({});
+  const code = await until(hub.open());
+  hub.publish({ title: '501' });
+  const anrufe = []; const call = hub.peer.call.bind(hub.peer); hub.peer.call = (...x) => { anrufe.push(x[0]); return call(...x); };
+  hub.setStreams([{ id: 'local', label: 'Hauptkamera', stream: stream(1), primary: true }]);
+  const clients = [1, 2, 3].map(() => new WatchClient({}));
+  const st = clients.map((c) => log(c, 'state', 'closed'));
+  for (const c of clients) { await until(c.connect(code)); await run(500); }
+  assert.deepEqual(st.map((s) => s.map((e) => e[0])), [['state'], ['state'], ['state']], 'jeder sieht den Spielstand sofort, keiner fliegt hinaus');
+  assert.equal(hub.viewers.size, 3);
+  assert.equal(anrufe.length, 3, 'ein Bild je Zuschauer, nicht zwei');
+  hub.close(); for (const c of clients) c.close();
+});
+
 test('Zuschauer: kommt keine Verbindung zustande, gibt es einen klaren Hinweis', async (t) => {
   const { net, run, until } = setup(t);
   const hub = new WatchHub({});

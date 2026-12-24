@@ -128,9 +128,9 @@ const L = `'"></td><img src=x onerror=X()><svg onload=X()><b onmouseover=X() `; 
     const zu = await seite({ settings: s });
     const ziel = await fremd.evaluate(async (l) => {
       const p = new window.Peer('dartcam-v1-watch-BOESERGAST', { host: '127.0.0.1', port: 9000, path: '/' }); await new Promise((r) => { p.on('open', r); });
-      p.on('connection', (c) => c.on('open', () => {
+      p.on('connection', (c) => { const los = () => {
         for (const m of [{ t: 'hello', app: l }, { t: 'state', state: { title: l, players: [{ name: l, score: l, legs: l }, { name: l, score: l, legs: l }], current: 0, lastThree: [l, l], checkout: [l], finished: false }, sentAt: l }, { t: 'event', ev: { player: l, score: l, bust: l } }, { t: 'state', state: { players: 5 } }, { t: 'state', state: null }, { t: 'state' }, null]) c.send(m);
-      })); return p.id;
+      }; c.on('open', los); c.once('data', los); }); return p.id; // noch einmal, wenn der Zuschauer sich meldet: Die ersten Nachrichten gehen im Browser manchmal verloren
     }, L);
     await zu.goto(`${BASE}/?watch=BOESERGAST#watch`);
     await zu.waitForFunction(() => /onerror/.test(document.querySelector('#watch-score').textContent), null, { timeout: 20000 }).catch(() => {}); await zu.waitForTimeout(500);
@@ -145,7 +145,7 @@ const L = `'"></td><img src=x onerror=X()><svg onload=X()><b onmouseover=X() `; 
       const gift = (v) => (Array.isArray(v) ? v.map(gift) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'mode' ? x : gift(x)])) : typeof v === 'string' ? l : v);
       const canvas = document.createElement('canvas'); canvas.getContext('2d');
       p.on('connection', (c) => c.on('open', () => {
-        c.send({ t: 'hello', name: l, app: 'dartcam', v: 1 });
+        c.send({ t: 'hello', name: l, app: 'dartcam', v: 1 }); c.once('data', () => c.send({ t: 'hello', name: l, app: 'dartcam', v: 1 })); // wie der echte Gastgeber: auf die Vorstellung des Gastes antworten
         p.call(c.peer, canvas.captureStream(5), { metadata: { camId: l, label: l, primary: l } });
         setTimeout(() => { for (const m of [{ t: 'game' }, { t: 'game', game: l }, { t: 'game', game: { ...g, config: { ...g.config, players: [l, l], id: 'x1' } } }, { t: 'game', game: gift(g) }, { t: 'game', game: { ...g, actions: [{ type: 'dart', n: l, m: l }, null, 5, { type: l }] } }, { t: 'chat', text: l }]) c.send(m); }, 300);
       }));
@@ -159,7 +159,7 @@ const L = `'"></td><img src=x onerror=X()><svg onload=X()><b onmouseover=X() `; 
     const kam = await seite({ settings: s });
     await fremd.evaluate(async ([l, st]) => {
       const p = new window.Peer('dartcam-v1-dev-BOESEH', { host: '127.0.0.1', port: 9000, path: '/' }); await new Promise((r) => { p.on('open', r); });
-      p.on('connection', (c) => c.on('open', () => { window.__angekommen = true; for (const m of [null, 5, { t: l }, { t: 'cmd' }, { t: 'cmd', cmd: l }, { t: 'cmd', cmd: 'res', value: l }, { t: 'state' }, { t: 'state', state: { players: [{ name: l, score: l }], current: 0, turn: { darts: [{ name: l }], score: l }, checkout: [l] } }, { t: 'state', state: { ...st, players: null } }]) c.send(m); }));
+      p.on('connection', (c) => { const los = () => { window.__angekommen = true; for (const m of [null, 5, { t: l }, { t: 'cmd' }, { t: 'cmd', cmd: l }, { t: 'cmd', cmd: 'res', value: l }, { t: 'state' }, { t: 'state', state: { players: [{ name: l, score: l }], current: 0, turn: { darts: [{ name: l }], score: l }, checkout: [l] } }, { t: 'state', state: { ...st, players: null } }]) c.send(m); }; c.on('open', los); c.once('data', los); });
     }, [L, {}]);
     await kam.goto(`${BASE}/?join=BOESEH#camera`);
     await kam.waitForFunction(() => /onerror/.test(document.querySelector('#remote-score').textContent), null, { timeout: 20000 }).catch(() => {}); await kam.waitForTimeout(500);

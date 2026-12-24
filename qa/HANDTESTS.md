@@ -11,7 +11,7 @@ Bei einem Fehler hilft ein Bildschirmfoto. Du kannst mir die Ergebnisse auch ein
 | Datum | |
 | Gerät und iOS-/iPadOS-Version | |
 | Adresse der App | dartkamm-app.netlify.app |
-| Stand (steht in der Datei `sw.js`) | dartcam-v38 |
+| Stand (steht in der Datei `sw.js`) | dartcam-v39 |
 
 ## A – Start und Zugang
 
@@ -168,7 +168,7 @@ Bei einem Fehler hilft ein Bildschirmfoto. Du kannst mir die Ergebnisse auch ein
 | Voraussetzung | laufendes Spiel |
 | Gerät | iPad, iPhone |
 | Schritte | 1. Gerät hoch und quer halten |
-| Erwartet | Nichts ist abgeschnitten, „Weiter ›“ ist erreichbar. |
+| Erwartet | Nichts ist abgeschnitten, „Weiter ›“ ist erreichbar und liegt nicht unter dem Abzeichen „Powered by Netlify“ (iPhone quer: einmal kurz rollen). |
 | Was ich gesehen habe | |
 | Ergebnis | [ ] Bestanden  [ ] Fehler  [ ] nicht möglich |
 | Notizen | |

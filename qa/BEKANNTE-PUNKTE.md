@@ -13,7 +13,7 @@ Stand 24.12.2026. „Offen“ heißt: bekannt und beschrieben, aber nicht gelös
 | B-07 | Kopplung iPad–iPhone braucht Internet und den öffentlichen Dienst PeerJS | ohne ihn keine neue Kopplung; ein Spiel im manuellen Modus läuft weiter | niedrig | offen | eigener Vermittlungsserver |
 | B-08 | Geräte in verschiedenen Netzen finden sich nicht immer (kein TURN-Server) | Online-Spiel oder Zuschauen klappt dann nicht | niedrig | offen | gleiches WLAN benutzen |
 | B-09 | Kamera stoppt, wenn die App im Hintergrund ist | keine Erkennung, solange eine andere App vorne ist | mittel | Vorgabe von Safari | Split View oder zweites Gerät |
-| B-10 | Netlify fügt ein Abzeichen („Hosted on Netlify“) ein | kleine Karte am Rand der Seite | niedrig | Vorgabe des kostenlosen Tarifs | „Hide this badge“ antippen |
+| B-10 | Netlify blendet unten rechts ein Abzeichen ein („Powered by Netlify“). Im kostenlosen Tarif lässt es sich **nicht** ausblenden | Die App hält Platz frei. „Weiter“ kann nur noch in diesen Fällen darunter liegen, dann kurz rollen: iPhone mini und SE im Safari-Tab, drei oder mehr Spieler oder Cricket auf dem iPhone | niedrig | Vorgabe des Tarifs | App vom Home-Bildschirm öffnen (mehr Höhe) oder bezahlter Tarif |
 | B-11 | Kostenloser Netlify-Tarif: 300 Punkte im Monat, eine Veröffentlichung kostet 15 | nach etwa 20 Veröffentlichungen im Monat ist Schluss | niedrig | Vorgabe | Änderungen sammeln |
 | B-12 | Daten liegen nur auf dem Gerät, ohne automatische Sicherung | beim Löschen der Websitedaten sind sie weg | mittel | bekannt | regelmäßig „Sicherung speichern“ |
 | B-13 | Bluetooth (GoPro) geht nicht in Safari | GoPro-Steuerung nur mit einem Browser mit Web Bluetooth | niedrig | Vorgabe von Apple | `docs/BLUETOOTH.md` |
@@ -35,6 +35,8 @@ Punkte zur Sicherheit stehen in [SICHERHEIT.md](SICHERHEIT.md) (S-05 bis S-12).
 | Zwei offene Fenster: Das eine überschrieb still die Spieler und Spiele des anderen | mittel | `speicher.cjs` (vorher 4 von 7 Prüfungen falsch) |
 | Ohne Internet direkt nach einem Update konnten alte und neue Dateien gemischt werden | niedrig | `dateien.test.js`, `aktualisierung.cjs` |
 | iPhone quer: Zahlentasten nur 40 statt 44 Punkte breit; „Weiter“ auf iPad quer (mit Safari-Leiste) und großen iPhones bis 96 Punkte unter dem Rand | niedrig | `geraeteprofile.cjs` |
+| Netlifys Abzeichen lag über „Weiter“, wenn die App im Safari-Tab lief (iPhone, iPad quer) oder am Laptop: Wer dort tippte, traf die Werbung | mittel | `geraeteprofile.cjs`: vorher auf 11 von 22 nachgestellten Geräten, jetzt auf keinem |
+| Online-Spiel: Bei stark ausgelastetem Gerät wurde der eigene Gegner manchmal als „besetzt“ abgewiesen (Meldung „Spiel nicht gefunden – Code prüfen“). Zuschauer sahen manchmal bis zum nächsten Dart keinen Spielstand | mittel | im echten Browser unter Volllast: vorher 75 von 80 Beitritten, jetzt 80 von 80; Zuschauer 79 → 80 von 80; dazu drei Tests in `net.test.js` |
 | Vergrößern gesperrt, zu wenig Kontrast, Vorlesetexte | mittel | [BEDIENHILFEN.md](BEDIENHILFEN.md) |
 | Spieler-Dialog ließ sich seitlich verschieben (entstand während dieser Prüfung) | niedrig | `darstellung.cjs`, `andere-browser.cjs` |
 | 11 Browser-Tests konnten nie „Fehler“ melden | mittel (Prüfung) | haben jetzt echte Prüfungen |

@@ -370,7 +370,7 @@ export class CameraLink extends Emitter {
       try { conn.close(); } catch { /* egal */ }
       this.failed(text);
     };
-    conn.on('open', () => {
+    conn.once('open', () => {
       clearTimeout(timer);
       if (this.dialing !== conn) { conn.close(); return; }
       this.dialing = null;
@@ -507,8 +507,9 @@ export class OnlineMatch extends Emitter {
   setupPeer(peer, role) {
     this.peer = peer;
     this.role = role;
-    // Erst eine offene Verbindung belegt den Platz: Ein Versuch, der nie zustande kommt, hielte sonst jeden weiteren Gegner fern
-    peer.on('connection', (conn) => conn.on('open', () => {
+    // Erst eine offene Verbindung belegt den Platz: Ein Versuch, der nie zustande kommt, hielte sonst jeden weiteren Gegner fern.
+    // once: Unter Last meldet der Browser „open“ manchmal doppelt – der Gegner fände sonst seinen eigenen Platz „besetzt“
+    peer.on('connection', (conn) => conn.once('open', () => {
       if (this.conn) { conn.send({ t: 'busy' }); setTimeout(() => conn.close(), 300); return; }
       this.bindConn(conn);
     }));
@@ -536,7 +537,7 @@ export class OnlineMatch extends Emitter {
       const finish = (ok) => { if (!done) { done = true; clearTimeout(t); peer.off?.('error', onErr); resolve(ok); } };
       const t = setTimeout(() => { conn.close(); finish(false); }, timeout);
       peer.on('error', onErr);
-      conn.on('open', () => {
+      conn.once('open', () => {
         conn.send({ t: 'hello', name: this.name, app: 'dartcam', v: 1 });
       });
       conn.on('data', (msg) => {
@@ -544,6 +545,7 @@ export class OnlineMatch extends Emitter {
         if (msg?.t === 'busy') { conn.close(); finish(false); return; }
         if (msg?.t === 'hello') { this.bindConn(conn, msg); finish(true); }
       });
+      conn.on('close', () => finish(false)); // abgewiesen, aber „busy“ ging verloren
     });
   }
 
@@ -693,7 +695,7 @@ export class WatchHub extends Emitter {
   }
 
   accept(conn) {
-    conn.on('open', () => {
+    conn.once('open', () => {
       if (this.viewers.size >= MAX_VIEWERS) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 300); return; }
       const v = { conn, out: new OutCalls(this.peer, conn.peer) };
       this.viewers.set(conn.peer, v);
@@ -702,7 +704,11 @@ export class WatchHub extends Emitter {
       v.out.set(this.streams);
       this.emit('viewers', this.viewers.size);
     });
-    conn.on('data', (m) => { if (m?.t === 'ping') conn.send({ t: 'pong', a: m.a, b: Date.now() }); });
+    conn.on('data', (m) => {
+      if (m?.t === 'ping') conn.send({ t: 'pong', a: m.a, b: Date.now() });
+      // Was direkt beim Öffnen gesendet wird, geht manchmal verloren → Spielstand noch einmal, sobald der Zuschauer sich meldet
+      if (m?.t === 'hi' && this.lastState && this.viewers.get(conn.peer)?.conn === conn) conn.send({ t: 'state', state: this.lastState, sentAt: Date.now() });
+    });
     conn.on('close', () => { if (this.viewers.get(conn.peer)?.conn === conn) this.drop(conn.peer); });
   }
 
@@ -762,7 +768,7 @@ export class WatchClient extends Emitter {
     const conn = peer.connect(id, { reliable: true });
     if (!conn) throw netError('Vermittlungsserver nicht erreichbar', 'disconnected');
     this.conn = conn;
-    conn.on('open', () => { clearTimeout(timer); this.emit('status', 'Verbunden', true); });
+    conn.once('open', () => { clearTimeout(timer); this.emit('status', 'Verbunden', true); conn.send({ t: 'hi' }); });
     conn.on('data', (m) => {
       if (!m || typeof m !== 'object') return;
       if (m.t === 'full') { this.close(); this.emit('status', 'Zu viele Zuschauer – bitte später erneut versuchen', false); }

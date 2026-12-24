@@ -26,7 +26,7 @@ Neue Funktionen wurden bei dieser Prüfung bewusst **nicht** eingebaut. Hier ste
 |---|---|
 | Verbindungsprogramme (PeerJS, QR-Code) erst bei Bedarf laden | spart rund 38 KB beim ersten Start; die Seite lädt aber schon jetzt schnell |
 | Programmdateien zu einer zusammenfassen und verkleinern | spart rund 50 KB, dafür ein Bauschritt mehr und der Dateivergleich wird schwerer |
-| Netlify-Abzeichen ausblenden (Knopf „Hide this badge“ oder bezahlter Tarif) | danach kann die Inhaltsregel strenger werden (S-09) |
+| Netlify-Abzeichen loswerden (geht nur mit einem bezahlten Tarif) | danach kann die Inhaltsregel strenger werden (S-09) |
 
 ## 4. Nicht empfohlen
 

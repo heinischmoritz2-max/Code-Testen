@@ -19,7 +19,7 @@ Nachweisen, dass DartKamm nach dem Umzug vollständig ist, richtig zählt, gesch
 | Voller Speicher, zwei offene Fenster | `speicher` | – |
 | Update auf eine neue Version und zurück, mitten im Spiel | `aktualisierung` | – |
 | Wahllose Tipps auf alles | `zufallstippen` | – |
-| Darstellung | `darstellung` (13 Größen, beide Modi), `geraeteprofile` (Fingertipps auf 19 nachgestellten Geräten) | H15 |
+| Darstellung | `darstellung` (13 Größen, beide Modi), `geraeteprofile` (Fingertipps auf 22 nachgestellten Geräten, auch mit Safari-Leiste und Netlifys Abzeichen) | H15 |
 | Bedienhilfen | `bedienhilfen` | H22, VoiceOver |
 | Leistung und Dauerlast | `dauerlast`, Lighthouse | – |
 | Andere Browser | `andere-browser.cjs`, `DARTKAMM_BROWSER=…` | H01–H22 in Safari |

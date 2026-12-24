@@ -25,13 +25,14 @@ Die Kamera war in allen Browsern ein künstliches Bild.
 ## Bildschirme und Geräteprofile
 
 Nachgestellt in Chromium mit Größe, Pixeldichte, Berührung und Browserkennung des Geräts (`geraeteprofile.cjs`): in jedem Profil ein Spiel
-mit echten Fingertipps, alle Zahlentasten mindestens 44 Punkte groß, nichts seitlich verschiebbar.
+mit echten Fingertipps, alle Zahlentasten mindestens 44 Punkte groß, nichts seitlich verschiebbar, „Weiter“ nicht unter Netlifys Abzeichen.
 
 | Gruppe | Profile | Ergebnis |
 |---|---|---|
 | iPad | Mini, 11. Generation, Pro 11, je hoch und quer | bestanden |
 | iPhone | SE (hoch und quer), 15 (hoch und quer), 15 Pro Max | bestanden; SE und 15 quer nach Korrektur der Tastenbreite |
 | Android | Pixel 7, Galaxy S24, Galaxy Tab S9 hoch und quer | bestanden |
+| iPad quer mit Safari-Leiste | Mini, 11. Generation, Pro 11 | bestanden |
 | Computer | 1280 × 720, Full HD, WQHD | bestanden |
 
 Dazu prüft `darstellung.cjs` 13 Größen von 320 × 800 bis 1366 × 1024 in beiden Modi mit allen Spielen und Dialogen: nichts abgeschnitten,

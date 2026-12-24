@@ -6,6 +6,8 @@
 //  • reconnect() wirft, wenn der Peer schon angemeldet oder zerstört ist
 //  • ein Anruf gilt als „open“ und liefert ein Bild-Objekt, sobald er angenommen ist – auch wenn die Geräte dafür nie
 //    zueinanderfinden (net.half). Dann erfährt auch keine Seite vom Ende der anderen
+//  • Browser unter Last (in Chromium gemessen): Eine ankommende Verbindung meldet „open“ manchmal doppelt (net.doubleOpen), und was die
+//    angerufene Seite schickt, bevor die anrufende offen ist, geht manchmal verloren (net.loseEarly)
 
 class Ev {
   constructor() { this.h = new Map(); }
@@ -17,7 +19,7 @@ class Ev {
 
 /** Ein Netz mit Vermittlungsserver. Schalter: up (Server erreichbar), direct (Geräte erreichen sich direkt), half (neue Anrufe bleiben halb aufgebaut stecken). */
 export function makeNet() {
-  const net = { up: true, direct: true, half: false, peers: new Map(), all: [], delay: 1 };
+  const net = { up: true, direct: true, half: false, doubleOpen: false, loseEarly: false, peers: new Map(), all: [], delay: 1 };
   const later = (fn) => setTimeout(fn, net.delay);
   let n = 0;
 
@@ -26,6 +28,7 @@ export function makeNet() {
     send(msg) {
       if (!this.open) { this.emit('error', { type: 'not-open-yet' }); return; }
       const copy = structuredClone(msg);
+      if (net.loseEarly && !this.other?.open) return;
       later(() => { if (this.other?.open) this.other.emit('data', copy); });
     }
     _open() { if (this.closed) return; this.open = true; this.emit('open'); }
@@ -121,7 +124,7 @@ export function makeNet() {
         target.conns.push(theirs);
         target.emit(theirs instanceof Call ? 'call' : 'connection', theirs);
         if (theirs instanceof Call || !net.direct) return;
-        later(() => { if (mine.closed || theirs.closed) return; theirs._open(); mine._open(); });
+        later(() => { if (mine.closed || theirs.closed) return; theirs._open(); if (net.doubleOpen) theirs._open(); mine._open(); });
       });
       return mine;
     }

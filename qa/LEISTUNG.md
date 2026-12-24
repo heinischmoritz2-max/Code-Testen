@@ -3,9 +3,23 @@
 **Kurz:** Die App lädt schnell, bleibt auch nach einer Stunde Dauerbetrieb flüssig und braucht dabei kaum mehr Speicher.
 Gemessen auf einem Linux-Rechner, **nicht** auf einem echten iPad oder iPhone.
 
-## Laden (Lighthouse, veröffentlichte Seite, Mittelwert aus 3 Messungen)
+## Laden (Lighthouse, veröffentlichte Seite, mittlerer Wert aus 3 Messungen vorher und 5 nachher)
 
-LIGHTHOUSE_TABELLE
+| | Handy vorher (v37) | Handy nachher (v38) | Computer vorher | Computer nachher |
+|---|---|---|---|---|
+| Leistung | 100 | 100 | 100 | 100 |
+| Bedienhilfen | 84 | **100** | 84 | **100** |
+| Gute Praxis | 100 | 100 | 100 | 100 |
+| Suchmaschinen (SEO) | 54 | 54 | 54 | 54 |
+| Erstes Bild, größtes Element (FCP, LCP) | 983 ms | 983 ms | 316 ms | 326 ms |
+| Blockierte Zeit (TBT) | 58 ms | 30 ms | 0 ms | 0 ms |
+| Verrutschen beim Laden (CLS) | 0,003 | 0,003 | 0,001 | 0,001 |
+| Seite vollständig sichtbar (Speed Index) | 1219 ms | 991 ms | 369 ms | 338 ms |
+| Geladen | 311 KB | 315 KB | 311 KB | 315 KB |
+
+„Handy“ ist ein künstlich gebremster Computer, kein echtes Telefon. Die Werte schwanken: Drei Messungen kurz davor ergaben am Handy
+86 ms blockierte Zeit. Unterschiede unter etwa 50 ms bedeuten deshalb nichts. Als gut gelten LCP unter 2500 ms, CLS unter 0,1 und TBT unter 200 ms.
+
 
 - **SEO 54 ist gewollt:** Die Seite sagt Suchmaschinen ausdrücklich „nicht aufnehmen“, damit man sie nicht über Google findet.
 - Interaction to Next Paint (INP) misst Lighthouse nicht; die Zeit je Tastendruck steht unten.
@@ -29,7 +43,7 @@ der selbst Fehler machen kann, und der Dateivergleich „veröffentlicht = Quell
 | Seite und Gestaltung | 2 | 94 KB | 19 KB |
 | Symbole | – | 68 KB | 67 KB |
 
-Beim ersten Öffnen werden etwa 311 KB geladen, danach startet die App auch ohne Internet.
+Beim ersten Öffnen werden etwa 315 KB geladen, danach startet die App auch ohne Internet.
 
 ## Dauerbetrieb
 
