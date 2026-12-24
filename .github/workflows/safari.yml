@@ -16,13 +16,13 @@ concurrency:
 
 jobs:
   safari:
-    # Macs sind bei GitHub oft ausgebucht. Deshalb erledigt ein Rechner alle drei Prüfungen, und zwei Sorten werden angefragt.
+    # Macs sind bei GitHub oft ausgebucht. Deshalb erledigt ein Rechner alle drei Prüfungen, und mehrere Sorten werden angefragt.
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-15, macos-26]
+        mac: [macos-15-intel, macos-15, macos-26]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
