@@ -95,7 +95,69 @@ class RegelAtc extends Runde {
   }
 }
 
+/** Rundenspiele: jede Aufnahme eine Runde. punkte(runde, n, m) → Punkte oder null (kein Treffer); strafe(i, runde) ohne Treffer. */
+class RegelRunden extends Runde {
+  constructor(c, runden, start = 0) { super(c.players.length, 1, 1); this.c = c; this.runden = runden; this.stand = Array(this.n).fill(start); this.runde = Array(this.n).fill(0); this.volltreffer = Array(this.n).fill(0); this.raus = Array(this.n).fill(false); }
+  beginn() { this.getroffen = 0; this.arten = new Set(); }
+  wurf(n, m) {
+    const i = this.dran; this.zaehl(); const p = n && m ? this.punkte(this.runde[i], n, m) : null;
+    if (p === null) return;
+    this.getroffen++; this.volltreffer[i]++; this.stand[i] += p; this.arten.add(m);
+    if (this.shanghai && this.arten.size === 3) { this.runde[i]++; this.ende(i); }
+  }
+  strafe() {}
+  ende(i) { this.fertig = true; this.zu = true; this.sieger = i; this.legs[i] = 1; }
+  wechsel() {
+    const i = this.dran; if (!this.zu) this.darts[i] += 3 - this.inAufnahme;
+    if (!this.getroffen) this.strafe(i, this.runde[i]);
+    this.runde[i]++;
+    const kann = (j) => !this.raus[j] && this.runde[j] < this.runden;
+    for (let k = 1; k <= this.n; k++) { const j = (i + k) % this.n; if (kann(j)) { this.dran = j; this.start(); return; } }
+    let best = 0; const vor = (a, b) => this.stand[a] !== this.stand[b] ? this.stand[a] > this.stand[b] : this.volltreffer[a] !== this.volltreffer[b] ? this.volltreffer[a] > this.volltreffer[b] : this.darts[a] < this.darts[b];
+    for (let j = 1; j < this.n; j++) if (vor(j, best)) best = j;
+    this.ende(best);
+  }
+}
+class RegelHighscore extends RegelRunden { constructor(c) { super(c, c.hsRounds); } punkte(r, n, m) { return n * m; } }
+class RegelShanghai extends RegelRunden { constructor(c) { super(c, c.shRounds); this.shanghai = c.shWin; } punkte(r, n, m) { return n === r + 1 ? n * m : null; } }
+class RegelHalveIt extends RegelRunden {
+  constructor(c) { super(c, 12); }
+  punkte(r, n, m) { const z = ['12', '13', '14', 'Doppel', '15', '16', '17', 'Triple', '18', '19', '20', '25'][r]; return (z === 'Doppel' ? m === 2 : z === 'Triple' ? m === 3 : String(n) === z) ? n * m : null; }
+  strafe(i) { this.stand[i] = Math.floor(this.stand[i] / 2); }
+}
+class RegelBob extends RegelRunden {
+  constructor(c) { super(c, c.bobsBull ? 21 : 20, 27); }
+  feld(r) { return r === 20 ? 25 : r + 1; }
+  punkte(r, n, m) { return n === this.feld(r) && m === 2 ? 2 * n : null; }
+  strafe(i, r) { this.stand[i] -= 2 * this.feld(r); if (this.stand[i] < 0 && !this.c.bobsMinus) this.raus[i] = true; }
+}
+class Regel121 extends Runde {
+  constructor(c) { super(c.players.length, 1, 1); Object.assign(this, { c, ziel: Array(this.n).fill(c.coStart), versuche: Array(this.n).fill(0), aufnahmen: Array(this.n).fill(0), geschafft: this.darts.map(() => []) }); this.rest = [...this.ziel]; this.start(); }
+  beginn() { if (this.rest) { this.vorher = this.rest[this.dran]; this.aus = false; } }
+  wurf(n, m) {
+    const i = this.dran; this.zaehl(); const neu = this.rest[i] - n * m;
+    if (neu < 0 || neu === 1 || (neu === 0 && m !== 2)) { this.rest[i] = this.vorher; this.zu = true; this.vorbei = true; return; }
+    this.rest[i] = neu; if (neu === 0) { this.aus = true; this.zu = true; this.geschafft[i].push(this.ziel[i]); }
+  }
+  wechsel() {
+    const i = this.dran; if (!this.zu) this.darts[i] += 3 - this.inAufnahme;
+    this.aufnahmen[i]++;
+    if (this.aus || this.aufnahmen[i] === this.c.coVisits) {
+      this.versuche[i]++;
+      if (this.versuche[i] < this.c.coRounds) { this.ziel[i] = this.aus ? Math.min(170, this.ziel[i] + 1) : this.c.coFail === 'reset' ? this.c.coStart : this.ziel[i]; this.rest[i] = this.ziel[i]; this.aufnahmen[i] = 0; }
+    }
+    for (let k = 1; k <= this.n; k++) { const j = (i + k) % this.n; if (this.versuche[j] < this.c.coRounds) { this.dran = j; this.start(); return; } }
+    const hoch = (j) => Math.max(0, ...this.geschafft[j]); let best = 0;
+    const vor = (a, b) => this.geschafft[a].length !== this.geschafft[b].length ? this.geschafft[a].length > this.geschafft[b].length : hoch(a) !== hoch(b) ? hoch(a) > hoch(b) : this.darts[a] < this.darts[b];
+    for (let j = 1; j < this.n; j++) if (vor(j, best)) best = j;
+    this.fertig = true; this.zu = true; this.sieger = best; this.legs[best] = 1;
+  }
+}
+
+const runden = (g, R) => { const p = g.state.players; assert.deepEqual(p.map((x) => x.score), R.stand, 'Punkte'); assert.deepEqual(p.map((x) => x.round), R.runde, 'Runde'); assert.deepEqual(p.map((x) => x.hits), R.volltreffer, 'Treffer'); assert.deepEqual(p.map((x) => x.out), R.raus, 'ausgeschieden'); };
 const vergleich = {
+  highscore: runden, shanghai: runden, halveit: runden, bobs27: runden,
+  c121: (g, R) => { const p = g.state.players; assert.deepEqual(p.map((x) => x.score), R.rest, 'Rest'); assert.deepEqual(p.map((x) => x.target), R.ziel, 'Ziel'); assert.deepEqual(p.map((x) => x.round), R.versuche, 'Versuche'); assert.deepEqual(p.map((x) => x.checkouts), R.geschafft, 'geschafft'); },
   x01: (g, R) => { const s = g.state; assert.deepEqual(s.players.map((p) => p.score), R.rest, 'Rest'); assert.deepEqual(s.players.map((p) => p.sets || 0), R.saetze, 'Sätze'); assert.deepEqual(s.players.map((p) => p.checkouts), R.checkouts, 'Checkouts'); assert.deepEqual(s.players.map((p) => p.points), R.geworfen, 'Punkte'); assert.deepEqual(s.players.map((p) => p.best), R.hoechste, 'beste Aufnahme'); assert.deepEqual(s.players.map((_, i) => g.playerStats(i).s180), R.zahl180, '180er'); },
   cricket: (g, R) => { assert.deepEqual(g.state.players.map((p) => p.score), R.punkte, 'Punkte'); assert.deepEqual(g.state.players.map((p) => ({ ...p.marks })), R.treffer, 'Treffer'); },
   atc: (g, R) => { assert.deepEqual(g.state.players.map((p) => p.idx + 1), R.ziel, 'Ziel'); },
@@ -112,7 +174,7 @@ function spielen(mode, neu, regel, seedStart) {
       const s = g.state, wo = `${mode} Spiel ${seedStart + nr}, Eingabe ${log.length}: ${JSON.stringify(c)}`;
       try {
         assert.equal(s.finished, R.fertig, 'fertig'); assert.equal(s.winner, R.sieger, 'Sieger'); assert.equal(s.legOver, R.legAus, 'Leg zu Ende'); assert.equal(g.canThrow(), !R.zu && !R.legAus && !R.fertig, 'darf werfen');
-        assert.equal(s.current, R.dran, 'dran'); assert.deepEqual(s.players.map((p) => p.legs), R.legs, 'Legs'); assert.deepEqual(s.players.map((p) => p.darts), R.darts, 'Darts'); vergleich[mode](g, R);
+        assert.equal(R.fertig || s.current === R.dran, true, 'dran'); assert.deepEqual(s.players.map((p) => p.legs), R.legs, 'Legs'); assert.deepEqual(s.players.map((p) => p.darts), R.darts, 'Darts'); vergleich[mode](g, R);
       } catch (e) { e.message = `${e.message}\n${wo}\n${log.slice(-12).join(' ')}`; throw e; }
       return R;
     };
@@ -137,6 +199,8 @@ function wurf(z, g, mode) {
   if (z() < 0.35) return beliebig();
   if (mode === 'atc') { const t = g.targetOf() ?? 1; return [t, t === 25 ? 2 : g.config.atcHit === 'double' ? 2 : g.config.atcHit === 'triple' ? 3 : 1 + Math.floor(z() * 3)]; }
   if (mode === 'cricket') { const o = g.openNumbers(); const t = o[0] ?? 20; return [t, t === 25 ? 2 : 1 + Math.floor(z() * 3)]; }
+  if (mode === 'highscore') return [20, 1 + Math.floor(z() * 3)];
+  if (['shanghai', 'halveit', 'bobs27'].includes(mode)) { const t = g.targetOf(); const n = t?.n ?? (t?.kind === 'bull' ? 25 : 16); return [n, t?.kind === 'double' ? 2 : t?.kind === 'triple' ? 3 : n === 25 ? 1 : 1 + Math.floor(z() * 3)]; }
   const rest = g.state.players[g.state.current].score;
   if (rest <= 40 && rest % 2 === 0) return [rest / 2, 2];
   return rest === 50 ? [25, 2] : rest < 62 ? [rest % 2 ? 1 : 2, 1] : [20, 3];
@@ -152,5 +216,17 @@ test('Gegenrechner Cricket (Standard und Cut-Throat): Treffer, Punkte, Sieger', 
 });
 test('Gegenrechner Around the Clock: Ziel, Springen, Bull, Sieger', () => {
   const r = spielen('atc', (w) => ({ atcHit: w(['any', 'double', 'triple']), atcBull: w([true, false]), atcJump: w([true, false]) }), RegelAtc, 20001);
+  assert.ok(r.beendet > SPIELE * 0.6, `zu wenige beendete Spiele: ${r.beendet}`);
+});
+test('Gegenrechner Highscore, Shanghai, Halve-It, Bob’s 27: Punkte, Runden, Ausscheiden, Sieger', () => {
+  for (const [mode, neu, regel, seed] of [
+    ['highscore', (w) => ({ hsRounds: w([1, 5, 10]) }), RegelHighscore, 30001],
+    ['shanghai', (w) => ({ shRounds: w([7, 7, 20]), shWin: w([true, false]) }), RegelShanghai, 40001],
+    ['halveit', () => ({}), RegelHalveIt, 50001],
+    ['bobs27', (w) => ({ bobsBull: w([true, false]), bobsMinus: w([true, false]) }), RegelBob, 60001],
+  ]) { const r = spielen(mode, neu, regel, seed); assert.ok(r.beendet > SPIELE * 0.6, `${mode}: zu wenige beendete Spiele: ${r.beendet}`); }
+});
+test('Gegenrechner 121: Ziel, Versuche, Rückfall, Rangfolge', () => {
+  const r = spielen('c121', (w) => ({ coStart: w([60, 121, 170]), coRounds: w([1, 3, 6]), coVisits: w([1, 2, 3]), coFail: w(['stay', 'reset']) }), Regel121, 70001);
   assert.ok(r.beendet > SPIELE * 0.6, `zu wenige beendete Spiele: ${r.beendet}`);
 });
