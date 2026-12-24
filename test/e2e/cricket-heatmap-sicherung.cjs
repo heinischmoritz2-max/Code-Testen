@@ -90,5 +90,17 @@ const { ok, ende, fehlerVon } = require('./pruefer.cjs')();
   await p.setInputFiles('#backup-file', { name: 'kaputt.json', mimeType: 'application/json', buffer: Buffer.from('{"x":1}') });
   await p.waitForTimeout(300);
   ok('Fremde Datei wird abgelehnt', /keine DartKamm-Sicherung/.test(await p.textContent('#toast')));
-  await b.close(); ende(errs);
+  // ---- Umzug auf ein neues Gerät: Startseite → „Spieler & Statistik“ → „Sicherung laden“ → „Ersetzen“
+  const neu = await (await b.newContext({ viewport: { width: 393, height: 852 }, hasTouch: true })).newPage();
+  const errsNeu = fehlerVon(neu);
+  await neu.goto('http://localhost:8080/');
+  await neu.tap('#btn-home-players');
+  const [wahl] = await Promise.all([neu.waitForEvent('filechooser'), neu.tap('#dlg-players [data-backup=load]')]);
+  await wahl.setFiles(file);
+  await neu.waitForSelector('#dlg-restore[open]');
+  await Promise.all([neu.waitForEvent('load'), neu.tap('#dlg-restore button[value=replace]')]);
+  await neu.waitForFunction(() => window.dartcam?.master?.playerStore?.history.length > 0, null, { timeout: 5000 }).catch(() => {});
+  const da = await neu.evaluate(() => { const ps = window.dartcam.master.playerStore; const m = ps?.list()[0]; return { players: ps?.list().map((x) => x.name), throws: m && ps.throws(m.id).length, history: ps?.history.length, einstellung: JSON.parse(localStorage.getItem('dartcam.settings') || '{}').commitDelay }; });
+  ok('Neues Gerät: Spieler, Darts, Verlauf und Einstellungen sind nach dem Laden da', da.players?.join() === 'Moritz' && da.throws === ergebnis.darts[0] && da.history === 1 && da.einstellung === false, JSON.stringify(da));
+  await b.close(); ende([...errs, ...errsNeu]);
 })();
