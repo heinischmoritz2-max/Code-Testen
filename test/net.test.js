@@ -390,3 +390,29 @@ test('Zuschauer: kommt keine Verbindung zustande, gibt es einen klaren Hinweis',
   assert.match(st.at(-1)[1], /neu laden/);
   c.close(); hub.close();
 });
+
+test('Zusatzkamera: nur bekannte Meldungen in der erwarteten Form kommen durch', async () => {
+  const { cleanCameraHello, cleanCameraMessage } = await import('../js/net.js');
+  const böse = '<img src=x onerror=alert(1)>';
+  // Status: Zahlen bleiben Zahlen, die Auflösung ist nur „Breite×Höhe“
+  assert.deepEqual(cleanCameraMessage({ t: 'status', fps: böse, res: böse, calibrated: böse, moved: 0, active: böse }),
+    { t: 'status', fps: 0, res: '', calibrated: true, moved: false, hidden: false, paused: false });
+  const status = { t: 'status', fps: 14, res: '3840×2160', calibrated: true, moved: false, hidden: false, paused: false, active: true };
+  assert.deepEqual(cleanCameraMessage(status), status, 'ein echter Status bleibt unverändert');
+  assert.equal(cleanCameraMessage({ t: 'status', fps: 14, res: '1920×1080' }).active, undefined, 'ältere Version ohne active bleibt „unbekannt“');
+  // Erkennung: so wie js/camera.js sie meldet, unverändert
+  const ev = { type: 'dart', id: 'ab-1', tip: { x: 1, y: 2 }, tail: { x: 3, y: 4 }, confidence: 0.9, elongation: 5, pixels: 80, refined: true, errMm: 1.2, mmPerPx: 0.5, cameraMoved: false, tipHidden: false, motionAt: 1, detectedAt: 2, imgTip: { x: 0.1, y: 0.2 }, imgTail: { x: 0.3, y: 0.4 } };
+  assert.deepEqual(cleanCameraMessage({ t: 'det', ev }), { t: 'det', ev });
+  assert.deepEqual(cleanCameraMessage({ t: 'det', ev: { type: 'removal', at: { x: 1, y: 2 } } }).ev, { type: 'removal', at: { x: 1, y: 2 } });
+  assert.deepEqual(cleanCameraMessage({ t: 'det', ev: { type: 'takeout' } }).ev, { type: 'takeout' });
+  assert.deepEqual(cleanCameraMessage({ t: 'det', ev: { type: 'dart', tip: { x: 1, y: 2 }, confidence: böse, extra: böse } }).ev, { type: 'dart', tip: { x: 1, y: 2 } });
+  for (const m of [null, 5, 'x', [], {}, { t: böse }, { t: 'det' }, { t: 'det', ev: { type: 'dart' } }, { t: 'det', ev: { type: 'dart', tip: { x: NaN, y: 1 } } }, { t: 'det', ev: { type: 'calibRef', image: {} } }, { t: 'pong', a: böse, b: 1 }, { t: 'cmd', cmd: 'reset' }]) assert.equal(cleanCameraMessage(m), null, JSON.stringify(m));
+  assert.equal(cleanCameraMessage({ t: 'note', text: 'x'.repeat(500) }).text.length, 120);
+  // Vorstellung
+  const calib = [{ x: 0.1, y: 0.1 }, { x: 0.9, y: 0.1 }, { x: 0.9, y: 0.9 }, { x: 0.1, y: 0.9 }];
+  const hello = { name: 'iPhone', calibrated: true, moved: false, calib, lens: { k1: -0.1, k2: 0, aspect: 1.7 }, size: { w: 1920, h: 1080 }, calibAt: 5, calibSize: { w: 1920, h: 1080 } };
+  assert.deepEqual(cleanCameraHello({ t: 'hello', camId: 'a', ...hello }), hello);
+  assert.deepEqual(cleanCameraHello({ t: 'hello', camId: 'a', name: { a: 1 }, calib: böse, lens: böse, size: böse, calibAt: böse, calibSize: { w: böse, h: 1 } }),
+    { name: '', calibrated: false, moved: false, calib: null, lens: null, size: null, calibAt: null, calibSize: null });
+  for (const camId of [undefined, null, 5, {}, '', 'x'.repeat(81)]) assert.equal(cleanCameraHello({ t: 'hello', camId, name: 'x' }), null);
+});

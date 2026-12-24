@@ -459,7 +459,7 @@ const master = {
     view.classList.toggle('manual-mode', manual);
     const btn = $('#btn-play-mode');
     btn.textContent = manual ? '✍︎ Manuell' : '📷 Kamera';
-    btn.setAttribute('aria-label', `${manual ? 'Manueller Dartmodus' : 'Kameramodus'} – Modus wechseln`);
+    btn.setAttribute('aria-label', `${btn.textContent} – Modus wechseln`);
     // Einzelne Darts kommen im manuellen Modus aus dem großen Tastenfeld; der Dialog dient dort der Summen-Eingabe
     $('#btn-keypad').textContent = manual ? 'Σ Summe' : '⌨︎ Eingabe';
     // Tastenfeld, Knöpfe und Schnitt: im manuellen Modus in eine eigene Spalte (iPad quer: daneben, sonst darunter)
@@ -1371,7 +1371,7 @@ const master = {
     $('#chip-cams').classList.toggle('warn', movedCams.length > 0);
     $('#cam-list').innerHTML = [...this.cams.entries()].map(([id, c]) => `
       <li><span class="dot ${c.moved ? 'bad' : c.calibrated ? 'ok' : 'warn'}"></span><span class="cam-color" style="border-color:${this.camColor(id)}"></span>${escapeHtml(c.name || id)}
-      <small class="muted">${c.extra ? 'an diesem Gerät (USB)' : c.local ? 'dieses Gerät' : 'gekoppelt'} · ${c.moved ? 'verschoben – neu kalibrieren' : c.calibrated ? 'kalibriert' : 'nicht kalibriert'}${c.fps ? ` · ${c.fps} fps` : ''}${c.res ? ` · ${resLabel(c.res)}` : ''}</small>${this.viewHint(id, c)}</li>`).join('')
+      <small class="muted">${c.extra ? 'an diesem Gerät (USB)' : c.local ? 'dieses Gerät' : 'gekoppelt'} · ${c.moved ? 'verschoben – neu kalibrieren' : c.calibrated ? 'kalibriert' : 'nicht kalibriert'}${c.fps ? ` · ${escapeHtml(c.fps)} fps` : ''}${c.res ? ` · ${escapeHtml(resLabel(c.res))}` : ''}</small>${this.viewHint(id, c)}</li>`).join('')
       || '<li class="muted small">Noch keine Kamera aktiv.</li>';
     this.renderMeasure();
     this.renderRemoteCams();
@@ -2143,7 +2143,7 @@ const master = {
       ['Fehlalarme', 'fehlalarme', ''], ['Abpraller', 'abpraller', ''], ['Median Spitzenfehler', 'medianSpitzenfehlerMm', ' mm'], ['Median Latenz', 'medianLatenzMs', ' ms'],
     ];
     const cols = Object.keys(st);
-    $('#measure-table').innerHTML = `<tr><th></th>${cols.map((c) => `<th>${c}</th>`).join('')}</tr>`
+    $('#measure-table').innerHTML = `<tr><th><span class="visually-hidden">Kennzahl</span></th>${cols.map((c) => `<th>${c}</th>`).join('')}</tr>`
       + rows.map(([label, key, unit]) => `<tr><td>${label}</td>${cols.map((c) => `<td>${st[c][key] ?? '–'}${st[c][key] != null ? unit : ''}</td>`).join('')}</tr>`).join('');
     // Drahtregel: was wäre mit jeder Regel bei den gemessenen Darts passiert?
     $('#wire-rule').value = settings.wireRule;
@@ -2575,7 +2575,7 @@ const master = {
     if (!on) return;
     const sym = (m) => (m >= 3 ? '<span class="m3">⊗</span>' : m === 2 ? '✕' : m === 1 ? '/' : '');
     const cur = sum.turn.player;
-    const head = `<tr><th></th>${sum.players.map((p, i) => `<th class="${i === cur ? 'cur' : ''}">${escapeHtml(p.name)}</th>`).join('')}</tr>`;
+    const head = `<tr><th><span class="visually-hidden">Feld</span></th>${sum.players.map((p, i) => `<th class="${i === cur ? 'cur' : ''}">${escapeHtml(p.name)}</th>`).join('')}</tr>`;
     const rows = CRICKET_NUMBERS.map((n) => {
       const dead = sum.players.every((p) => p.marks[n] >= 3);
       return `<tr class="${dead ? 'dead' : ''}"><td>${n === 25 ? 'Bull' : n}</td>${sum.players.map((p, i) => `<td class="${i === cur ? 'cur' : ''}">${sym(p.marks[n])}</td>`).join('')}</tr>`;
@@ -3094,7 +3094,7 @@ const master = {
       <div class="pg-legend"><span><span class="pg-key dot"></span>einzelnes Spiel</span>${pts.length > 1 ? '<span><span class="pg-key line"></span>Schnitt der letzten 5 Spiele</span>' : ''}</div>
       <div id="pg-chart"></div>
       <details><summary>Als Tabelle</summary>
-        <div class="table-wrap"><table class="measure"><tr><th>Datum</th><th>Modus</th><th>Wert</th><th>Schnitt (5)</th></tr>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Werte je Spiel"><table class="measure"><tr><th>Datum</th><th>Modus</th><th>Wert</th><th>Schnitt (5)</th></tr>
         ${((avg) => pts.map((p, i) => ({ p, a: avg[i] })).reverse().slice(0, 200).map(({ p, a }) => `<tr><td>${new Date(p.t).toLocaleDateString('de-DE')}</td><td>${escapeHtml(this.historyModeName(p.entry))}</td><td>${fmtMetric(p.value, m)}</td><td>${fmtMetric(a, m)}</td></tr>`).join(''))(movingAverage(vals, 5))}
         </table></div>${pts.length > 200 ? '<p class="muted small">Die neuesten 200 Spiele sind aufgeführt.</p>' : ''}
       </details>`;
@@ -3106,7 +3106,7 @@ const master = {
 
   renderPlayers() {
     const list = this.playerStore.list();
-    $('#pl-table').innerHTML = '<tr><th>Spieler</th><th>Spiele</th><th>Siege</th><th>Average</th><th>First 9</th><th>180er</th><th>Höchstes Checkout</th><th>Checkout-%</th><th></th></tr>'
+    $('#pl-table').innerHTML = '<tr><th>Spieler</th><th>Spiele</th><th>Siege</th><th>Average</th><th>First 9</th><th>180er</th><th>Höchstes Checkout</th><th>Checkout-%</th><th><span class="visually-hidden">Aktionen</span></th></tr>'
       + (list.map((p) => {
         const s = this.playerStore.summary(p.id);
         return `<tr><td><a href="#" data-pl="show" data-id="${escapeHtml(p.id)}">${escapeHtml(p.name)}</a></td><td>${s.matches}</td><td>${s.wins}</td><td>${s.darts ? fmtAvg(s.average) : '–'}${s.atcMatches ? `<br><small class="muted">ATC ${fmtAvg(s.atcHitRate)} %</small>` : ''}</td><td>${s.first9Darts ? fmtAvg(s.first9) : '–'}</td><td>${s.s180}</td><td>${s.highestCheckout || '–'}</td><td>${s.checkoutPct != null ? fmtAvg(s.checkoutPct) + ' %' : '–'}</td>
@@ -3311,6 +3311,7 @@ const master = {
     this.hub.on('camera', (camId, info) => {
       const known = this.cams.has(camId);
       const prev = this.cams.get(camId) || {};
+      if (prev.local) return; // eine fremde Kamera darf sich nicht als Kamera dieses Geräts ausgeben
       // mehrere gleiche Geräte (z. B. zwei iPhones) unterscheidbar machen: „iPhone“, „iPhone 2“ …
       const base = String(info.name || 'Kamera').slice(0, 30);
       const taken = new Set([...this.cams].filter(([id]) => id !== camId).map(([, c]) => c.name));
@@ -3761,7 +3762,7 @@ const camView = {
   },
 
   renderState(st) {
-    if (!st) return;
+    if (!Array.isArray(st?.turn?.darts) || (st.mode !== 'detect' && !Array.isArray(st.players))) return; // unvollständig
     const el = $('#remote-score');
     const turn = `<div class="rs-turn">${st.turn.darts.map((d) => escapeHtml(d.name)).join(' · ') || '–'} <b>${escapeHtml(st.turn.score)}</b></div>`;
     if (st.mode === 'detect') {
@@ -3771,7 +3772,7 @@ const camView = {
     el.innerHTML = `
       <div class="rs-players">${st.players.map((q, i) => `<span class="${i === st.current ? 'active' : ''}">${escapeHtml(q.name)} <b>${escapeHtml(q.display ?? q.score)}</b></span>`).join('')}</div>
       ${turn}
-      ${st.checkout ? `<div class="rs-co">${st.checkout.map(escapeHtml).join(' · ')}</div>` : ''}`;
+      ${Array.isArray(st.checkout) ? `<div class="rs-co">${st.checkout.map(escapeHtml).join(' · ')}</div>` : ''}`;
   },
 };
 
@@ -3807,7 +3808,7 @@ const watchView = {
   flush() {
     for (const it of this.queue.due(Date.now(), this.holdMs)) {
       if (it.kind === 'state') this.renderState(it.st);
-      if (it.kind === 'event' && it.ev.type === 'turn') this.flashTurn(it.ev);
+      if (it.kind === 'event' && it.ev?.type === 'turn') this.flashTurn(it.ev);
     }
   },
 
@@ -3840,18 +3841,18 @@ const watchView = {
   warn(text) { $('#watch-warning').textContent = `⚠️ ${text}`; $('#watch-warning').hidden = false; },
 
   renderState(st) {
-    if (!st) return;
+    if (!Array.isArray(st?.players)) return; // unvollständig
     this.state = st;
     const solo = st.players.length < 2;
     const players = st.players.map((p, i) => `<div class="w-player${i === st.current && !st.finished ? ' active' : ''}${st.winner === i && !solo ? ' winner' : ''}"><span>${escapeHtml(p.name)}</span><b>${escapeHtml(p.score)}</b><small>Legs ${escapeHtml(p.legs ?? 0)}</small></div>`).join('');
     const cur = st.players[st.current];
-    const last = st.lastThree || [];
+    const last = Array.isArray(st.lastThree) ? st.lastThree : [];
     $('#watch-score').innerHTML = `
       <div class="w-title">${escapeHtml(st.title || '')}</div>
       <div class="w-players">${players}</div>
       <div class="w-turn">${st.finished ? (solo ? '🏁 Spiel beendet' : `🏆 ${escapeHtml(st.players[st.winner]?.name || '')} gewinnt`) : `Am Wurf: <b>${escapeHtml(cur?.name || '–')}</b>`}</div>
       <div class="w-last"><small>Letzte Darts</small> ${last.length ? last.map((d) => `<span class="w-dart">${escapeHtml(d)}</span>`).join('') : '–'}</div>
-      ${st.checkout ? `<div class="w-co">Checkout: ${st.checkout.map(escapeHtml).join(' · ')}</div>` : ''}`;
+      ${Array.isArray(st.checkout) ? `<div class="w-co">Checkout: ${st.checkout.map(escapeHtml).join(' · ')}</div>` : ''}`;
   },
 
   flashTurn(ev) {

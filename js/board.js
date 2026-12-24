@@ -67,6 +67,7 @@ export function segmentName(number, multiplier) {
 
 /** Wandelt "T20", "D16", "S5", "25", "Bull", "Miss" in ein Segment um. */
 export function parseSegment(text) {
+  if (typeof text !== 'string' && typeof text !== 'number') return null;
   const t = String(text).trim().toUpperCase();
   if (t === 'MISS' || t === '0' || t === 'M') return seg(0, 0);
   if (t === 'BULL' || t === 'DB' || t === '50' || t === 'D25') return seg(25, 2);

@@ -121,7 +121,7 @@ Bei B1 bitte immer melden, was erschien. Daran hängt, ob am iPad zwei USB-Kamer
 
 ```bash
 npm test                                   # Unit-Tests, u. a. fusion-sammler, idempotenz, localcams
-npx --yes http-server -p 8080 -c-1 . &     # App lokal
+npm start &                                 # App lokal
 node test/e2e/manueller-modus.cjs /tmp/mm  # Teil M (ganzes Spiel, sechs Bildschirmgrößen, Bildschirmfotos)
 node test/e2e/zaehlen-integritaet.cjs      # Teil A (Logik, eingespeiste Kamera-Meldungen)
 node test/e2e/eintrag-hilfe.cjs            # Teil E (nur die DartKamm-Seite, ohne die echten Apps)

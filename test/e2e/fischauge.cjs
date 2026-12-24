@@ -77,4 +77,5 @@ async function run(dir, withRefine) {
   results.push(`INFO   Ohne Korrektur (gleiches Video, exakte Punkte): ${B1.final.cur.join(' ') || '–'} · Lagefehler ${eB.map((e) => e.toFixed(1) + ' mm').join(', ')}`);
   console.log(results.join('\n'));
   console.log(`${results.filter((r) => r.startsWith('OK')).length} / ${results.filter((r) => !r.startsWith('INFO')).length} bestanden`);
+  process.exit(results.some((r) => r.startsWith('FEHLER')) ? 1 : 0);
 })();

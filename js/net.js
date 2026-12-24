@@ -54,6 +54,61 @@ function makePeer(id, settings, token) {
   return id ? new Peer(id, options) : new Peer(options);
 }
 
+// ---------- Meldungen gekoppelter Kameras prüfen ----------
+// Wer den Kopplungscode kennt, kann beliebige Daten schicken. Weitergegeben wird deshalb nur, was die App kennt, und nur in
+// der erwarteten Form (Zahl bleibt Zahl, Text wird gekürzt). Alles andere fällt weg, statt in der Anzeige zu landen.
+const num = (v) => (Number.isFinite(v) ? v : null);
+const cut = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+const point = (p) => (Number.isFinite(p?.x) && Number.isFinite(p?.y) ? { x: p.x, y: p.y } : null);
+const sizeOf = (s) => (s?.w > 0 && s?.h > 0 && Number.isFinite(s.w) && Number.isFinite(s.h) ? { w: s.w, h: s.h } : null);
+const validCamId = (id) => typeof id === 'string' && id.length > 0 && id.length <= 80;
+
+/** Vorstellung einer Zusatzkamera; null, wenn sie keine gültige Kennung nennt. */
+export function cleanCameraHello(msg) {
+  if (!validCamId(msg?.camId)) return null;
+  const pts = Array.isArray(msg.calib) && msg.calib.length === 4 ? msg.calib.map(point) : null;
+  const { k1, k2, aspect } = msg.lens || {};
+  return {
+    name: cut(msg.name, 60), calibrated: !!msg.calibrated, moved: !!msg.moved,
+    calib: pts?.every(Boolean) ? pts : null,
+    lens: [k1, k2, aspect].every(Number.isFinite) ? { k1, k2, aspect } : null,
+    size: sizeOf(msg.size), calibAt: num(msg.calibAt), calibSize: sizeOf(msg.calibSize),
+  };
+}
+
+const EVENT_POINTS = ['tip', 'tail', 'imgTip', 'imgTail', 'at'];
+const EVENT_NUMBERS = ['confidence', 'elongation', 'pixels', 'errMm', 'mmPerPx', 'motionAt', 'detectedAt'];
+const EVENT_FLAGS = ['refined', 'cameraMoved', 'tipHidden'];
+
+/** Laufende Meldung einer Zusatzkamera (Status, Erkennung, Hinweis, Uhr, Taste); null = unbekannt oder kaputt. */
+export function cleanCameraMessage(msg) {
+  switch (msg?.t) {
+    case 'status': {
+      const out = {
+        t: 'status', fps: Math.max(0, Math.min(1000, num(msg.fps) ?? 0)), res: /^\d{1,5}×\d{1,5}$/.test(msg.res) ? String(msg.res) : '',
+        calibrated: !!msg.calibrated, moved: !!msg.moved, hidden: !!msg.hidden, paused: !!msg.paused,
+      };
+      if (typeof msg.active === 'boolean') out.active = msg.active; // ältere Versionen melden es nicht
+      return out;
+    }
+    case 'det': {
+      const e = msg.ev;
+      if (!e || !['dart', 'takeout', 'removal', 'moved', 'reset'].includes(e.type)) return null;
+      const ev = { type: e.type };
+      for (const k of EVENT_POINTS) if (point(e[k])) ev[k] = point(e[k]);
+      for (const k of EVENT_NUMBERS) if (num(e[k]) != null) ev[k] = e[k];
+      for (const k of EVENT_FLAGS) if (k in e) ev[k] = !!e[k];
+      if (typeof e.id === 'string' || Number.isFinite(e.id)) ev.id = String(e.id).slice(0, 80);
+      if (e.reason) ev.reason = cut(e.reason, 120);
+      return ev.type === 'dart' && !ev.tip ? null : { t: 'det', ev };
+    }
+    case 'note': return { t: 'note', text: cut(msg.text, 120) };
+    case 'pong': return num(msg.a) != null && num(msg.b) != null ? { t: 'pong', a: msg.a, b: msg.b } : null;
+    case 'cmd': return ['next', 'undo'].includes(msg.cmd) ? { t: 'cmd', cmd: msg.cmd } : null;
+    default: return null;
+  }
+}
+
 const netError = (text, type) => Object.assign(new Error(text), { type });
 
 /** PeerJS-Fehler verständlich machen (dessen eigene Meldungen sind englisch). */
@@ -243,21 +298,26 @@ export class DeviceHub extends Emitter {
 
   accept(conn) {
     conn.lastSeen = Date.now();
-    conn.on('data', (msg) => {
+    conn.on('data', (raw) => {
       conn.lastSeen = Date.now();
-      if (msg?.t === 'hello') {
-        conn.camId = msg.camId;
-        this.conns.set(msg.camId, conn);
+      if (raw?.t === 'hello') {
+        const info = cleanCameraHello(raw);
+        if (!info) return;
+        const { camId } = raw;
+        conn.camId = camId;
+        this.conns.set(camId, conn);
         // alles weitergeben, was die Kamera über sich meldet (Kalibrierung für die Ringe im Live-Bild,
         // „verschoben“, Bildgröße für den Aufstellungs-Check)
-        this.emit('camera', msg.camId, { name: msg.name, calibrated: msg.calibrated, calib: msg.calib || null, lens: msg.lens || null, moved: !!msg.moved, size: msg.size || null, calibAt: msg.calibAt || null, calibSize: msg.calibSize || null });
+        this.emit('camera', camId, info);
         // Das Live-Bild kommt auf einem anderen Weg und kann die Vorstellung überholen (verlorenes WLAN-Paket) → nachreichen
-        const early = this.streams.get(msg.camId);
-        if (early) this.emit('stream', msg.camId, early);
+        const early = this.streams.get(camId);
+        if (early) this.emit('stream', camId, early);
         return;
       }
       if (!conn.camId) return;
-      if (msg?.t === 'status' && msg.active === false) this.endCall?.(conn.camId); // Kamera dort aus: kein stehendes Bild
+      const msg = cleanCameraMessage(raw);
+      if (!msg) return;
+      if (msg.t === 'status' && msg.active === false) this.endCall?.(conn.camId); // Kamera dort aus: kein stehendes Bild
       this.emit('message', conn.camId, msg);
     });
     conn.on('close', () => {

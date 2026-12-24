@@ -1,9 +1,10 @@
 const { chromium } = require('playwright');
+const { ok, ende, fehlerVon } = require('./pruefer.cjs')();
 (async () => {
   const dir = process.argv[2];
   const b = await chromium.launch();
   const p = await (await b.newContext({ viewport: { width: 1180, height: 900 } })).newPage();
-  p.on('pageerror', (e) => console.log('pageerror', e.message));
+  const errs = fehlerVon(p);
   await p.addInitScript(() => {
     window.__said = [];
     window.speechSynthesis.speak = (u) => window.__said.push(u.text);
@@ -13,8 +14,9 @@ const { chromium } = require('playwright');
   // 1) Spieler anlegen
   await p.click('#btn-home-players');
   for (const n of ['Moritz', 'Anna', 'Moritz']) { await p.fill('#pl-new', n); await p.click('#pl-create'); }
-  console.log('Fehlermeldung bei Duplikat:', await p.textContent('#pl-error'));
-  console.log('Spielerliste:', (await p.$$eval('#pl-table td:first-child', (t) => t.map((x) => x.textContent.trim()))).join(', '));
+  ok('Doppelter Name wird abgelehnt', /gibt es schon/.test(await p.textContent('#pl-error')));
+  const liste = (await p.$$eval('#pl-table td:first-child', (t) => t.map((x) => x.textContent.trim()))).join(', ');
+  ok('Spielerliste', liste === 'Anna, Moritz', liste);
   await p.click('#dlg-players button[value=cancel]');
   // 2) Neues Spiel: Moritz gegen Profi-Bot, Ausbullen
   await p.click('#btn-new-game');
@@ -24,21 +26,26 @@ const { chromium } = require('playwright');
   await p.selectOption('#ng-bot', '6'); await p.click('#ng-add-bot');
   await p.selectOption('#form-newgame select[name=startScore]', '101');
   await p.selectOption('#form-newgame select[name=starter]', 'bull');
-  console.log('Teilnehmer:', (await p.textContent('#ng-participants')).replace(/\s+/g, ' ').replace(/↑|↓|✕/g, '').trim());
+  const teil = (await p.textContent('#ng-participants')).replace(/\s+/g, ' ').replace(/↑|↓|✕/g, '').trim();
+  ok('Teilnehmer: Moritz und der Bot', /^1\. Moritz.*2\. Bot \(Profi\)/.test(teil), teil);
   await p.screenshot({ path: dir + '/newgame.png' });
   await p.click('#ng-start');
   await p.waitForTimeout(300);
-  console.log('Ausbullen:', await p.textContent('#bulloff-status'));
-  // Moritz tippt seinen Dart an: 4 mm neben der Mitte
+  ok('Ausbullen: Moritz zuerst', /Runde 1: Moritz wirft/.test(await p.textContent('#bulloff-status')));
+  // Moritz tippt seinen Dart an: 30/20 mm → 36,1 mm neben der Mitte
   const box = await p.locator('#board svg').boundingBox();
   const tap = (x, y) => p.mouse.click(box.x + box.width * (x + 205) / 410, box.y + box.height * (y + 205) / 410);
   await tap(30, 20);
   await p.waitForTimeout(1800);
-  console.log('nach Bot-Wurf:', await p.textContent('#bulloff-status'), '|', (await p.textContent('#bulloff-list')).replace(/\s+/g, ' '));
+  const bull = { status: await p.textContent('#bulloff-status'), list: (await p.textContent('#bulloff-list')).replace(/\s+/g, ' ') };
+  const [mMoritz, mBot] = [...bull.list.matchAll(/([\d.]+) mm/g)].map((x) => Number(x[1]));
+  ok('Getippter Abstand stimmt (36,1 mm ± 1,5)', Math.abs(mMoritz - 36.1) <= 1.5, bull.list);
+  ok('Der Nähere beginnt', new RegExp(`${mMoritz < mBot ? 'Moritz' : 'Bot \\(Profi\\)'} beginnt`).test(bull.status), bull.status);
   await p.screenshot({ path: dir + '/bulloff.png' });
   await p.waitForTimeout(3000);
   const st = () => p.evaluate(() => { const m = window.dartcam.master; const g = m.game; return { phase: m.phase, first: g.config.firstPlayer, cur: g.state.current, scores: g.state.players.map((x) => x.score), fin: g.state.finished, turns: g.state.turns.length }; });
-  console.log('Spielstart:', JSON.stringify(await st()));
+  const start = await st();
+  ok('Spiel startet mit dem Gewinner des Ausbullens', start.phase === 'game' && start.first === (mMoritz < mBot ? 0 : 1), JSON.stringify(start));
   // 3) spielen: Moritz trägt Summen ein, Bot wirft selbst
   let guard = 0;
   while (!(await st()).fin && guard++ < 60) {
@@ -58,15 +65,20 @@ const { chromium } = require('playwright');
     await p.waitForTimeout(1300);
   }
   const end = await st();
-  console.log('Ende:', JSON.stringify(end));
-  console.log('Statistik:', (await p.textContent('#match-stats')).replace(/\s+/g, ' ').slice(0, 300));
+  ok('101 zu Ende gespielt: genau ein Spieler steht auf 0', end.fin && end.scores.filter((x) => x === 0).length === 1, JSON.stringify(end));
+  const sieger = end.scores[0] === 0 ? 'Moritz' : 'Bot (Profi)';
+  const stat = (await p.textContent('#match-stats')).replace(/\s+/g, ' ');
+  ok('Statistik mit Average und Checkout', /Average[\d.]+/.test(stat) && /Checkout-%/.test(stat), stat);
   await p.evaluate(() => window.scrollTo(0, 0));
   await p.screenshot({ path: dir + '/endstats.png' });
   await p.click('#btn-players');
-  await p.click('#pl-table [data-pl=show]');
-  console.log('Profil:', (await p.textContent('#pl-detail')).replace(/\s+/g, ' ').slice(0, 260));
-  console.log('Verlauf:', (await p.textContent('#pl-history')).replace(/\s+/g, ' ').slice(0, 200));
+  await p.locator('#pl-table tr', { hasText: 'Moritz' }).locator('[data-pl=show]').click();
+  const profil = (await p.textContent('#pl-detail')).replace(/\s+/g, ' ');
+  ok('Profil Moritz zählt das Spiel', new RegExp(`Moritz.*Spiele 1 · Siege ${sieger === 'Moritz' ? 1 : 0}`).test(profil), profil);
+  const verlauf = (await p.textContent('#pl-history')).replace(/\s+/g, ' ');
+  ok('Verlauf nennt 101 und den Sieger', /101 DO/.test(verlauf) && verlauf.trim().endsWith(sieger), verlauf);
   await p.screenshot({ path: dir + '/players.png' });
-  console.log('Ansagen (Auswahl):', JSON.stringify((await p.evaluate(() => window.__said)).slice(0, 12)));
-  await b.close();
+  const said = await p.evaluate(() => window.__said);
+  ok('Ansagen: Abstände, Beginner, Punkte', said.some((t) => /millimetres/.test(t)) && said.some((t) => /to throw first/.test(t)) && said.some((t) => /^\d+$/.test(t)), JSON.stringify(said.slice(0, 12)));
+  await b.close(); ende(errs);
 })();

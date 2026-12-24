@@ -38,7 +38,8 @@ const W = 640, H = 480, FPS = 15;
         o[y*W+x]=0.299*r+0.587*g+0.114*bb;
         if(!(x%2)&&!(y%2)){const j=(y/2)*(W/2)+x/2; o[U0+j]=128-0.1687*r-0.3313*g+0.5*bb; o[V0+j]=128+0.5*r-0.4187*g-0.0813*bb;}}
       let s=''; for (let i=0;i<o.length;i+=8192) s+=String.fromCharCode.apply(null,o.subarray(i,i+8192)); out.push(btoa(s)); };
-    const noise = () => { const id = ctx.getImageData(0,0,W,H); for (let i=0;i<id.data.length;i+=4){const n=(Math.random()-0.5)*6; id.data[i]+=n; id.data[i+1]+=n; id.data[i+2]+=n;} ctx.putImageData(id,0,0); };
+    let saat = 1; const zufall = () => (saat = (saat * 16807) % 2147483647) / 2147483647; // immer dasselbe Rauschen → wiederholbar
+    const noise = () => { const id = ctx.getImageData(0,0,W,H); for (let i=0;i<id.data.length;i+=4){const n=(zufall()-0.5)*6; id.data[i]+=n; id.data[i+1]+=n; id.data[i+2]+=n;} ctx.putImageData(id,0,0); };
     // Szenario B: Dart am Draht, Abpraller, Darts ziehen, Kamera verschoben
     const dB = [[0,-107.4,50,-70],[60,-60,60,40]];
     const scene = (list, hand, shift=0) => { ctx.save(); ctx.translate(shift,0); board(); for (const d of list) dart(...d); ctx.restore(); if (hand) { ctx.fillStyle='#d9a07a'; ctx.fillRect(150,60,300,260);} noise(); };

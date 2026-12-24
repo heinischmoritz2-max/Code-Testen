@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>DartKamm – Punkte zählen per Kamera</title>
   <meta name="theme-color" content="#0f1115">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -253,7 +253,7 @@
           <p class="small">Der Messmodus protokolliert jeden Dart, damit die Genauigkeit an <b>deiner echten Scheibe</b> gemessen werden kann. Ablauf: siehe <a href="docs/TESTPLAN.md" target="_blank">Testplan</a>. Jeden falsch erkannten Dart korrigieren, jeden nicht erkannten Dart von Hand nachtragen (auf die Scheibe tippen) – sonst stimmen die Zahlen nicht.</p>
           <label class="check"><input type="checkbox" id="measure-active"> Messmodus aktiv</label>
           <label class="field">Bezeichnung der Messreihe <input id="measure-label" placeholder="z. B. 1 Kamera, LED-Ring, Abend" maxlength="60"></label>
-          <div class="table-wrap"><table class="measure" id="measure-table"></table></div>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Messwerte"><table class="measure" id="measure-table"></table></div>
           <h3 class="small-h">Sicherheitsabstand zum Draht</h3>
           <p class="small">Ein Dart zählt nur ohne Rückfrage, wenn er weit genug vom nächsten Draht entfernt steckt. Je lockerer, desto weniger Rückfragen – aber nur sinnvoll, wenn die Messung an deinem Board zeigt, dass dabei nichts falsch gezählt wird.</p>
           <label class="field">Regel <select id="wire-rule">
@@ -261,7 +261,7 @@
             <option value="mittel">mittel – 1,5 × Messfehler + 0,5 mm</option>
             <option value="locker">locker – 1 × Messfehler + 0,5 mm</option>
           </select></label>
-          <div class="table-wrap"><table class="measure" id="wire-table"></table></div>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Vergleich der Drahtregeln"><table class="measure" id="wire-table"></table></div>
           <p class="small" id="wire-why"></p>
           <button class="btn small" id="btn-wire-apply" hidden>Empfehlung übernehmen</button>
           <div class="row wrap">
@@ -282,7 +282,7 @@
           <div class="row"><button class="btn small" id="btn-api-save">Übernehmen</button><span class="muted small" id="api-status">aus</span></div>
           <details>
             <summary>Letzte Ereignisse (dieser Sitzung)</summary>
-            <pre class="log" id="api-log"></pre>
+            <pre class="log" id="api-log" tabindex="0" role="region" aria-label="Letzte Ereignisse"></pre>
           </details>
         </div>
       </section>
@@ -524,7 +524,7 @@
       <div class="calc-result" id="calc-darts-result">–</div>
       <p class="muted small">Richtwert ohne Fehlwürfe aufs Doppel – das Auschecken dauert in der Praxis meist länger.</p>
       <h4>Aktuelles Spiel</h4>
-      <div class="table-wrap"><table class="measure" id="calc-table"></table></div>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Ergebnis"><table class="measure" id="calc-table"></table></div>
       <div class="row end"><button class="btn ghost" value="cancel">Schließen</button></div>
     </form>
   </dialog>
@@ -570,10 +570,10 @@
         <button type="button" class="btn small primary" id="pl-create">Anlegen</button>
       </div>
       <p class="muted small" id="pl-error"></p>
-      <div class="table-wrap"><table class="measure" id="pl-table"></table></div>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Spieler und Statistik"><table class="measure" id="pl-table"></table></div>
       <div id="pl-detail" hidden></div>
       <h4>Letzte Spiele</h4>
-      <div class="table-wrap"><table class="measure" id="pl-history"></table></div>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Letzte Spiele"><table class="measure" id="pl-history"></table></div>
       <h4>Datensicherung</h4>
       <p class="muted small">Spieler, Statistik, Heatmaps, Verlauf, Kalibrierungen und Einstellungen als Datei sichern – z. B. vor dem Löschen der Browserdaten oder für ein neues Gerät.</p>
       <div class="row wrap">
@@ -639,6 +639,6 @@
     <div class="row end"><button type="button" class="btn ghost" id="zg-close">Schließen</button></div>
   </dialog>
 
-  <div id="toast" class="toast"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

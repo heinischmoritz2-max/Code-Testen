@@ -8,3 +8,7 @@ dist/
 # Bildschirmfotos aus Testläufen gehören nicht ins Repository
 /*.png
 /undefined/
+
+# Ergebnisse und Pakete der Browser-Tests
+/test-ergebnisse/
+/test/e2e/node_modules/

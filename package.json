@@ -6,7 +6,10 @@
   "private": true,
   "scripts": {
     "test": "node --test test/*.test.js",
-    "start": "npx --yes http-server -p 8080 -c-1 .",
+    "test:alles": "node test/alles.mjs",
+    "test:einrichten": "npm install --prefix test/e2e && npm exec --prefix test/e2e -- playwright install chromium",
+    "test:live": "node scripts/pruefe-live.mjs",
+    "start": "node scripts/server.mjs",
     "build:web": "node scripts/build-web.mjs"
   },
   "license": "MIT",

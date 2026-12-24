@@ -132,4 +132,5 @@ const text = (p, sel) => p.evaluate((s) => document.querySelector(s)?.textConten
   await b.close();
   console.log(results.join('\n'));
   console.log(`${results.filter((r) => r.startsWith('OK')).length} / ${results.length} bestanden`);
+  process.exit(results.some((r) => r.startsWith('FEHLER')) ? 1 : 0);
 })();

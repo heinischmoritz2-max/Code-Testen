@@ -45,9 +45,9 @@ export class DartPad {
       </div>
       <div class="pad-nums">${nums}</div>
       <div class="pad-bottom">
-        ${b('25', '25<small>Single-Bull</small>', 'bull')}
-        ${b('B', '50<small>Bull</small>', 'bull', 'Bull 50')}
-        ${b('0', '0<small>Miss</small>', 'miss', 'Daneben (0)')}
+        ${b('25', '25 <small>Single-Bull</small>', 'bull')}
+        ${b('B', '50 <small>Bull</small>', 'bull', '50 Bull')}
+        ${b('0', '0 <small>Miss</small>', 'miss', '0 Miss, daneben')}
       </div>`;
     // Nur „click“: ein Tipp = genau ein Klick (kein zusätzliches touchend/pointerup → kein doppelter Dart)
     this.root.onclick = (e) => {

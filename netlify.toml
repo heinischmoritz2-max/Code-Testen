@@ -10,6 +10,11 @@
     Permissions-Policy = "camera=(self), microphone=(), bluetooth=(self)"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
+    # Sicherheitsregel für Inhalte: Programmcode nur von dieser Seite, keine Ereignis-Attribute (onerror=…), keine Plugins, kein
+    # Einbetten durch fremde Seiten. 'unsafe-inline' für <script> braucht Netlifys Abzeichen im kostenlosen Tarif (eigener
+    # Rahmen mit eingebettetem Skript); die App selbst hat keinen eingebetteten Code. Verbindungen bleiben offen, weil Bridge,
+    # Vermittlungsserver, Webhook-Ziele und Netzwerkkameras frei wählbar sind.
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; media-src 'self' data: blob: http: https:; connect-src 'self' data: blob: http: https: ws: wss:; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
 
 [[headers]]
   for = "/sw.js"

@@ -28,7 +28,7 @@ function scan() {
   const ctx = document.createElement('canvas').getContext('2d');
   let n = 0;
   for (const e of root.querySelectorAll('*')) {
-    if (!e.offsetParent || e.closest('svg, .toast') || e.matches('.title')) continue;
+    if (!e.offsetParent || e.closest('svg, .toast') || e.matches('.title, .visually-hidden')) continue;
     n++;
     const r = e.getBoundingClientRect(), cs = getComputedStyle(e), box = scrollBox(e);
     if (!box && (r.right > innerWidth + 1 || r.left < -1)) res.push(`ragt aus dem Bild: ${label(e)}`);

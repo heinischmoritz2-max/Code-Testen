@@ -305,3 +305,10 @@ test('Summen-Aufnahme lässt sich nicht als „nicht erkannt“ markieren; nach 
   assert.equal(again.state.legNo, 1);
   assert.equal(again.summary().legWinner, 0);
 });
+
+test('parseSegment: alles außer Text und Zahl ist kein Feld (und kein Absturz)', async () => {
+  const { parseSegment } = await import('../js/board.js');
+  for (const v of [null, undefined, {}, [], { toString: 1 }, true, Symbol.iterator]) assert.equal(parseSegment(v), null);
+  assert.equal(parseSegment('t20').name, 'T20');
+  assert.equal(parseSegment(25).score, 25);
+});
