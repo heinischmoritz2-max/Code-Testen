@@ -4,7 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame } from '../js/atc.js';
-import { seg } from '../js/board.js';
+import { parseSegment, seg } from '../js/board.js';
+import { checkoutRoute } from '../js/game.js';
 
 const SPIELE = Number(process.env.SPIELE) || 150;
 const zufall = (s) => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -18,10 +19,22 @@ function werte(log, spieler, neu) {
     const e = log[i++];
     if (e === 'weiter') { gueltig.push(e); if (R.legAus) R.neuesLeg(); else R.wechsel(); continue; }
     if (R.legAus || R.zu) continue;
+    if (e[0] === 'Σ') { if (R.inAufnahme) continue; gueltig.push(e); R.summe(e[1]); continue; }
     gueltig.push(e); R.wurf(e[0], e[1]);
   }
   return { R, gueltig };
 }
+
+// Alle Würfe der Scheibe; daraus durch reines Ausprobieren: mögliche Summen und die kürzeste Zahl Darts für einen Checkout
+const FELDER = [[0, 0], [25, 1], [25, 2], ...Array.from({ length: 20 }, (_, i) => [1, 2, 3].map((m) => [i + 1, m])).flat()];
+const WERTE = [...new Set(FELDER.map(([n, m]) => n * m))];
+const SUMMEN = new Set(WERTE.flatMap((a) => WERTE.flatMap((b) => WERTE.map((c) => a + b + c))));
+const ausWerte = (out) => [...new Set(FELDER.filter(([, m]) => (out === 'single' ? m >= 1 : out === 'master' ? m >= 2 : m === 2)).map(([n, m]) => n * m))];
+const KURZ = Object.fromEntries(['double', 'master', 'single'].map((out) => {
+  const l = new Map(); const letzte = ausWerte(out); const setze = (r, d) => { if (!l.has(r) || l.get(r) > d) l.set(r, d); };
+  for (const z of letzte) { setze(z, 1); for (const a of WERTE) { setze(a + z, 2); for (const b of WERTE) setze(a + b + z, 3); } }
+  return [out, l];
+}));
 
 /** Gemeinsames: wer ist dran, Legs, Sätze, Darts. */
 class Runde {
@@ -62,6 +75,15 @@ class RegelX01 extends Runde {
     if (neu === 0) { this.buche(this.vorher); this.checkouts[i].push(this.vorher); this.legFuer(i); }
   }
 }
+
+RegelX01.prototype.summe = function summe(s) { // Aufnahme als Summe: 3 Darts, beim Checkout so viele wie mindestens nötig
+  const i = this.dran, rest = this.rest[i] - s, out = this.c.outMode;
+  if (rest === 0 && KURZ[out].has(s)) { this.darts[i] += KURZ[out].get(s); this.drin[i] = true; this.rest[i] = 0; this.buche(this.vorher); this.checkouts[i].push(this.vorher); this.legFuer(i); return; }
+  this.darts[i] += 3; this.zu = true;
+  if (rest <= 0 || (rest === 1 && out !== 'single')) return; // überworfen
+  if (s > 0) this.drin[i] = true;
+  this.rest[i] = rest;
+};
 
 class RegelCricket extends Runde {
   constructor(c) { super(c.players.length, c.legsToWin, 1); this.c = c; this.leeren(); }
@@ -182,6 +204,9 @@ function spielen(mode, neu, regel, seedStart) {
       eingaben++; const r = z();
       if (r < 0.03 && log.length) { g.undo(); log.pop(); } else if (r < 0.06 && g.state.turn.darts.length && !g.state.legOver) {
         const i = Math.floor(z() * g.state.turn.darts.length), d = wurf(z, g, mode); if (g.correct(i, seg(...d))) log[log.length - g.state.turn.actionIndices.length + i < 0 ? 0 : stelle(log, i)] = d;
+      } else if (mode === 'x01' && g.canThrow() && !g.state.turn.darts.length && r < 0.3) {
+        const rest = g.state.players[g.state.current].score; const n = z() < 0.5 && rest <= 180 ? rest : z() < 0.5 ? 100 : Math.floor(z() * 185) - 2;
+        const ja = g.total(n); assert.equal(ja, SUMMEN.has(n), `Summe ${n} möglich?`); if (ja) log.push(['Σ', n]);
       } else if (g.canThrow() && r < 0.97) { const d = wurf(z, g, mode); g.dart(seg(...d)); log.push(d); } else { g.next(); log.push('weiter'); }
       pruefe();
     }
@@ -229,4 +254,14 @@ test('Gegenrechner Highscore, Shanghai, Halve-It, Bob’s 27: Punkte, Runden, Au
 test('Gegenrechner 121: Ziel, Versuche, Rückfall, Rangfolge', () => {
   const r = spielen('c121', (w) => ({ coStart: w([60, 121, 170]), coRounds: w([1, 3, 6]), coVisits: w([1, 2, 3]), coFail: w(['stay', 'reset']) }), Regel121, 70001);
   assert.ok(r.beendet > SPIELE * 0.6, `zu wenige beendete Spiele: ${r.beendet}`);
+});
+test('Gegenrechner Checkout-Wege: für jeden Rest stimmt die kürzeste Zahl Darts, jeder vorgeschlagene Weg geht auf', () => {
+  for (const out of ['double', 'master', 'single']) for (let rest = 1; rest <= 185; rest++) {
+    const g = createGame({ mode: 'x01', startScore: Math.max(rest, 2), outMode: out, players: ['A'] });
+    assert.equal(g.minCheckoutDarts(rest), KURZ[out].get(rest) ?? null, `${rest} ${out}`);
+    for (const d of [1, 2, 3]) {
+      const weg = checkoutRoute(rest, d, out); assert.equal(!!weg, (KURZ[out].get(rest) ?? 9) <= d, `${rest} mit ${d} Darts, ${out}`);
+      if (weg) { const w = weg.map((x) => parseSegment(x.name ?? x)); assert.equal(w.reduce((a, x) => a + x.score, 0), rest, `${rest}: ${weg}`); assert.ok(w.length <= d && ausWerte(out).includes(w.at(-1).score)); }
+    }
+  }
 });

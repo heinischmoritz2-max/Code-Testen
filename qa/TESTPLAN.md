@@ -47,7 +47,7 @@ Drei Gegenproben an einer Kopie des Projekts:
    Kamera-Auswertung, die sich um einen Hauch verschieben. Ein falsches Spielergebnis war nicht dabei.
    Beim Zugangsschutz: 50 von 60 erkannt, keiner der übrigen öffnet die App für Fremde.
 3. **Gegenrechner** (`gegenrechner.test.js`): Eine zweite, unabhängig geschriebene Auswertung aller Spielregeln läuft mit zufälligen
-   Spielen, Rückgängig und Korrekturen mit. 24 000 Spiele, keine Abweichung. Eingebaute Regelfehler schlagen dort an.
+   Spielen, Rückgängig und Korrekturen mit. 34 000 Spiele, keine Abweichung. Dazu alle Checkout-Wege von 1 bis 185, durch reines Ausprobieren nachgerechnet. Eingebaute Regelfehler schlagen dort an.
 
 ## Testdaten
 
