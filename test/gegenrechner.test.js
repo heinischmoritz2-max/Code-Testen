@@ -39,7 +39,7 @@ const KURZ = Object.fromEntries(['double', 'master', 'single'].map((out) => {
 /** Gemeinsames: wer ist dran, Legs, Sätze, Darts. */
 class Runde {
   constructor(n, legs, saetze) {
-    Object.assign(this, { n, zielLegs: legs, zielSaetze: saetze, dran: 0, anwurf: 0, satzAnwurf: 0, legAus: false, zu: false, fertig: false, sieger: null, inAufnahme: 0, darts: Array(n).fill(0), legs: Array(n).fill(0), satzLegs: Array(n).fill(0), saetze: Array(n).fill(0), satzAus: false });
+    Object.assign(this, { n, zielLegs: legs, zielSaetze: saetze, dran: 0, anwurf: 0, satzAnwurf: 0, legAus: false, zu: false, fertig: false, sieger: null, inAufnahme: 0, darts: Array(n).fill(0), vorLeg: Array(n).fill(0), legs: Array(n).fill(0), satzLegs: Array(n).fill(0), saetze: Array(n).fill(0), satzAus: false });
     this.start();
   }
   start() { this.inAufnahme = 0; this.zu = false; this.beginn?.(); }
@@ -53,7 +53,7 @@ class Runde {
     if (this.satzLegs[i] === this.zielLegs) { this.saetze[i]++; this.satzAus = true; if (this.saetze[i] === this.zielSaetze) { this.fertig = true; this.sieger = i; } }
   }
   neuesLeg() {
-    this.legAus = false;
+    this.legAus = false; this.vorLeg = [...this.darts];
     if (this.satzAus) { this.satzAus = false; this.satzLegs.fill(0); this.satzAnwurf = (this.satzAnwurf + 1) % this.n; this.anwurf = this.satzAnwurf; } else this.anwurf = (this.anwurf + 1) % this.n;
     this.dran = this.anwurf; this.leeren(); this.start();
   }
@@ -196,7 +196,9 @@ function spielen(mode, neu, regel, seedStart) {
       const s = g.state, wo = `${mode} Spiel ${seedStart + nr}, Eingabe ${log.length}: ${JSON.stringify(c)}`;
       try {
         assert.equal(s.finished, R.fertig, 'fertig'); assert.equal(s.winner, R.sieger, 'Sieger'); assert.equal(s.legOver, R.legAus, 'Leg zu Ende'); assert.equal(g.canThrow(), !R.zu && !R.legAus && !R.fertig, 'darf werfen');
-        assert.equal(R.fertig || s.current === R.dran, true, 'dran'); assert.deepEqual(s.players.map((p) => p.legs), R.legs, 'Legs'); assert.deepEqual(s.players.map((p) => p.darts), R.darts, 'Darts'); vergleich[mode](g, R);
+        assert.equal(R.fertig || s.current === R.dran, true, 'dran'); assert.deepEqual(s.players.map((p) => p.legs), R.legs, 'Legs'); assert.deepEqual(s.players.map((p) => p.darts), R.darts, 'Darts');
+        if (['x01', 'cricket', 'atc'].includes(mode)) assert.deepEqual(s.players.map((p) => p.legDarts), R.darts.map((d, i) => d - R.vorLeg[i]), 'Darts im Leg');
+        vergleich[mode](g, R);
       } catch (e) { e.message = `${e.message}\n${wo}\n${log.slice(-12).join(' ')}`; throw e; }
       return R;
     };
