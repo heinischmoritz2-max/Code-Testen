@@ -1823,7 +1823,7 @@ const master = {
       if (this.mode === 'online' && !g.state.turn.darts.length && g.state.turn.total == null) { if (from === 'me') toast('Nur Darts der laufenden Aufnahme können zurückgenommen werden'); return; }
       ok = g.undo();
     } else if (a.kind === 'correct') {
-      ok = g.correct(a.index, seg(a.n, a.m), a.p);
+      ok = g.correct(a.index, seg(a.n, a.m), a.p, a.rid);
     } else if (a.kind === 'flag') {
       ok = g.flag(a.index, String(a.reason || 'unsicher').slice(0, 40));
     }
@@ -1871,10 +1871,10 @@ const master = {
       const bounce = a.n === 0 && (act?.why || []).includes('abgeprallt?');
       if (rid && bounce) this.measure.bounced(rid);
       else if (rid) this.measure.correction(rid, seg(a.n, a.m), a.p);
-      else if (a.index === turn.darts.length && this.activeCamCount()) this.measure.missed(newId(), seg(a.n, a.m), a.p, this.activeCamCount());
+      else if (a.index === turn.darts.length && this.activeCamCount()) this.measure.missed((a.rid ||= newId()), seg(a.n, a.m), a.p, this.activeCamCount());
     } else if (a.kind === 'undo') {
       const last = g.actions.at(-1);
-      if (last?.type === 'dart' && last.rid && last.src === 'camera') this.measure.deleted(last.rid);
+      if (last?.type === 'dart' && last.rid) this.measure.deleted(last.rid);
     }
   },
 
@@ -1883,7 +1883,7 @@ const master = {
     const before = t.map((d) => ({ ...d }));
     if (a.kind === 'undo' && t.length) {
       const d = t.pop();
-      if (d.source === 'camera') this.measure.deleted(d.rid);
+      this.measure.deleted(d.rid);
     }
     if (a.kind === 'next') {
       const view = this.turnView();
@@ -1908,8 +1908,9 @@ const master = {
         if (bounce) this.measure.bounced(old.rid); else this.measure.correction(old.rid, s, a.p);
         t[a.index] = { ...old, ...s, unknown: false, guesses: undefined, corrected: true, bounceOut: bounce || (a.n === 0 && !!old.bounceOut), point: a.p || (old.unknown ? old.point : undefined) };
       } else if (a.index === t.length && t.length < 3) {
-        if (this.activeCamCount()) this.measure.missed(newId(), s, a.p, this.activeCamCount());
-        t.push({ ...s, point: a.p, source: 'manual', rid: newId() });
+        const rid = newId();
+        if (this.activeCamCount()) this.measure.missed(rid, s, a.p, this.activeCamCount());
+        t.push({ ...s, point: a.p, source: 'manual', rid });
       }
     }
     if (a.kind === 'flag' && t[a.index] && !t[a.index].unknown) {

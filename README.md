@@ -490,9 +490,13 @@ absichtlich um ≈ 9 mm falsch kalibrierte Kamera bei jedem Dart überstimmt). A
 ## Entwicklung
 
 ```bash
-npm test          # Tests für Geometrie, Homographie, Erkennung, Spiellogik, Fusion
-npm start         # lokaler Server auf http://localhost:8080 (localhost gilt als sicher → Kamera geht)
+npm test             # Rechen- und Logik-Tests, etwa 10 Sekunden
+npm run test:alles   # alle Tests mit Browser, Kamerabildern und Netz, etwa 7 Minuten
+npm start            # lokaler Server auf http://localhost:8080 (localhost gilt als sicher → Kamera geht)
 ```
+
+Bei jedem Hochladen auf GitHub laufen die Logik-Tests von selbst, bei Änderungen an der App auch eine Prüfung in Safari.
+Anleitung, Testplan, Sicherheit, Veröffentlichen und Wiederherstellen: [`qa/`](qa/README.md).
 
 Aufbau:
 

@@ -17,6 +17,8 @@ Stand 24.12.2026. „Offen“ heißt: bekannt und beschrieben, aber nicht gelös
 | B-11 | Kostenloser Netlify-Tarif: 300 Punkte im Monat, eine Veröffentlichung kostet 15 | nach etwa 20 Veröffentlichungen im Monat ist Schluss | niedrig | Vorgabe | Änderungen sammeln |
 | B-12 | Daten liegen nur auf dem Gerät, ohne automatische Sicherung | beim Löschen der Websitedaten sind sie weg | mittel | bekannt | regelmäßig „Sicherung speichern“ |
 | B-13 | Bluetooth (GoPro) geht nicht in Safari | GoPro-Steuerung nur mit einem Browser mit Web Bluetooth | niedrig | Vorgabe von Apple | `docs/BLUETOOTH.md` |
+| B-14 | App in zwei Fenstern auf demselben Gerät offen: Es gibt nur **ein** laufendes Spiel | nach dem Neuladen gilt das Spiel, in dem zuletzt geworfen wurde. Spieler, Statistik und Verlauf bleiben aus beiden erhalten | niedrig | bekannt | nur ein Fenster zum Spielen benutzen |
+| B-15 | iPhone quer mit eingeblendeter Safari-Leiste | „Weiter“ liegt etwa 20 Punkte unter dem Rand, einmal kurz rollen | niedrig | bekannt | App auf den Home-Bildschirm legen, dann fällt die Leiste weg |
 
 Punkte zur Sicherheit stehen in [SICHERHEIT.md](SICHERHEIT.md) (S-05 bis S-12).
 
@@ -28,6 +30,10 @@ Punkte zur Sicherheit stehen in [SICHERHEIT.md](SICHERHEIT.md) (S-05 bis S-12).
 | Keine Inhaltsregel für Programmcode | mittel | S-02 |
 | Fremde Zusatzkamera konnte eine eigene Kamera ersetzen | mittel | S-03 |
 | Beschädigte Spielerdaten oder ein beschädigtes laufendes Spiel verhinderten den Start der App | mittel | `kaputte-daten.cjs` (320 Fälle, jetzt alle bestanden) |
+| Messmodus: Ein von Hand nachgetragener Dart ließ sich nicht mehr korrigieren; zurückgenommene Nachträge zählten weiter als „nicht erkannt“ und hätten die Messung verfälscht | mittel | `kontrolle-fehler.cjs messmodus`, gefunden von `zufallstippen.cjs` |
+| Zwei offene Fenster: Das eine überschrieb still die Spieler und Spiele des anderen | mittel | `speicher.cjs` (vorher 4 von 7 Prüfungen falsch) |
+| Ohne Internet direkt nach einem Update konnten alte und neue Dateien gemischt werden | niedrig | `dateien.test.js`, `aktualisierung.cjs` |
+| iPhone quer: Zahlentasten nur 40 statt 44 Punkte breit; „Weiter“ auf iPad quer (mit Safari-Leiste) und großen iPhones bis 96 Punkte unter dem Rand | niedrig | `geraeteprofile.cjs` |
 | Vergrößern gesperrt, zu wenig Kontrast, Vorlesetexte | mittel | [BEDIENHILFEN.md](BEDIENHILFEN.md) |
 | Spieler-Dialog ließ sich seitlich verschieben (entstand während dieser Prüfung) | niedrig | `darstellung.cjs`, `andere-browser.cjs` |
 | 11 Browser-Tests konnten nie „Fehler“ melden | mittel (Prüfung) | haben jetzt echte Prüfungen |

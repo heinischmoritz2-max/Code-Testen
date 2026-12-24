@@ -83,3 +83,13 @@ test('Fehlwurf: richtig erkannt und bestätigt ist kein Fehlalarm', () => {
   det('c', 'S5'); m.correction('c', { name: 'S20', score: 20 });
   assert.equal(by('c'), 'corrected');
 });
+
+test('Von Hand nachgetragener Dart: korrigieren und zurücknehmen verfälscht die Messung nicht', () => {
+  let saved = null; const m = new MeasureLog({ load: () => null, save: (d) => { saved = structuredClone(d); } }); m.setActive(true, '');
+  m.missed('a', parseSegment('S20'), null, 1);
+  m.correction('a', parseSegment('T20'), { x: 0, y: -103 }); // vertippt → früher Absturz
+  assert.equal(m.stats().gesamt.nichtErkannt, 1); assert.equal(m.records[0].final.name, 'T20'); assert.equal(m.records[0].outcome, 'missed');
+  m.missed('b', parseSegment('S5'), null, 1); m.deleted('b'); // Eintrag zurückgenommen: war kein Dart
+  m.missed('c', parseSegment('S1'), null, 1); m.correction('c', { name: 'Miss', score: 0 });
+  assert.equal(m.stats().gesamt.nichtErkannt, 1); assert.equal(m.stats().gesamt.fehlalarme, 0); assert.equal(saved.records.length, 1);
+});

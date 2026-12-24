@@ -418,6 +418,18 @@ const seg = (t) => ({ n: Number(t.replace(/^[TD]/, '')), m: t === '0' ? 0 : t[0]
       return p;
     },
 
+    async messmodus() { // gefunden vom Zufallstippen: nachgetragener Dart ließ sich nicht mehr korrigieren
+      const p = await open(); await start(p, X01, ['Anna', 'Ben']);
+      const r = await p.evaluate(() => {
+        const m = window.dartcam.master; m.activeCamCount = () => 1; m.measure.setActive(true, ''); const l = []; const mess = () => m.measure.stats().gesamt.nichtErkannt; const stand = (was) => l.push(`${was}: ${m.game.state.turn.darts.map((d) => d.name).join()} / ${mess()}`);
+        m.manualDart({ number: 20, multiplier: 1, score: 20, name: 'S20' }); stand('nachgetragen');
+        m.action({ kind: 'correct', index: 0, n: 20, m: 3 }); stand('korrigiert');
+        m.action({ kind: 'correct', index: 1, n: 5, m: 1 }); stand('zweiter Dart');
+        m.undoLast(); stand('zurückgenommen'); m.undoLast(); stand('beide zurückgenommen'); return l;
+      });
+      ok('Messmodus: nachgetragenen Dart korrigieren und zurücknehmen, Zählung bleibt richtig', r.join(' · ') === 'nachgetragen: S20 / 1 · korrigiert: T20 / 1 · zweiter Dart: T20,S5 / 2 · zurückgenommen: T20 / 1 · beide zurückgenommen:  / 0', r.join(' · '));
+      return p;
+    },
     async abgleich() {
       const p = await open({ integration: { dartkamm_api: { on: true } }, commitDelay: true, commitSeconds: 5 });
       await p.evaluate(() => { window.dartcam.master.api.pageLink = true; }); // als wäre die App in eine eigene Seite eingebettet

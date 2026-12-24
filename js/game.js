@@ -174,13 +174,13 @@ export class X01Game {
     return true;
   }
 
-  /** Korrigiert den i-ten Dart (0–2) der aktuellen Aufnahme. */
-  correct(index, segment, point) {
+  /** Korrigiert den i-ten Dart (0–2) der aktuellen Aufnahme. rid = Kennung für einen nachgetragenen Dart. */
+  correct(index, segment, point, rid) {
     const turn = this.state.turn;
     const actionIdx = turn.actionIndices[index];
     if (actionIdx === undefined) {
       // Dart fehlte → nachtragen, falls noch Platz in der Aufnahme
-      if (index === turn.darts.length) return this.dart(segment, { source: 'correction', point });
+      if (index === turn.darts.length) return this.dart(segment, { source: 'correction', point, rid });
       return false;
     }
     const old = this.actions[actionIdx];

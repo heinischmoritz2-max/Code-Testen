@@ -16,7 +16,10 @@ Nachweisen, dass DartKamm nach dem Umzug vollständig ist, richtig zählt, gesch
 | Schnittstelle, Eintrag-Hilfe | `uebertragung-bestaetigung`, `eintrag-hilfe`, `userscript` | H40, H41 |
 | Zugang und Sicherheit | `zugang`, `sicherheit`, `scripts/pruefe-live.mjs` | H01–H03 |
 | Beschädigte und alte Daten, Sicherung | `kaputte-daten`, `cricket-heatmap-sicherung`, `unit` | H05, H50 |
-| Darstellung | `darstellung` (13 Größen, beide Modi) | H15 |
+| Voller Speicher, zwei offene Fenster | `speicher` | – |
+| Update auf eine neue Version und zurück, mitten im Spiel | `aktualisierung` | – |
+| Wahllose Tipps auf alles | `zufallstippen` | – |
+| Darstellung | `darstellung` (13 Größen, beide Modi), `geraeteprofile` (Fingertipps auf 19 nachgestellten Geräten) | H15 |
 | Bedienhilfen | `bedienhilfen` | H22, VoiceOver |
 | Leistung und Dauerlast | `dauerlast`, Lighthouse | – |
 | Andere Browser | `andere-browser.cjs`, `DARTKAMM_BROWSER=…` | H01–H22 in Safari |

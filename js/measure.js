@@ -70,6 +70,12 @@ export class MeasureLog {
   correction(rid, segment, point) {
     const r = this.index.get(rid);
     if (!r) return;
+    if (r.kind === 'missed') { // eigener Nachtrag vertippt: Es bleibt ein nicht erkannter Dart, nur mit anderem Feld – oder gar keiner
+      if (segment.score === 0) { this.drop(rid); return; }
+      r.final = { name: segment.name, point: point ? round2(point) : null };
+      this.persist();
+      return;
+    }
     r.outcome = segment.name === r.predicted.name ? 'confirmed' : segment.name === 'Miss' ? 'removed' : 'corrected';
     r.final = { name: segment.name, point: point ? round2(point) : null };
     this.persist();
@@ -91,10 +97,11 @@ export class MeasureLog {
     this.persist();
   }
 
-  /** Erkannter Dart wurde zurückgenommen (Fehlalarm). */
+  /** Dart wurde zurückgenommen: erkannt = Fehlalarm; von Hand nachgetragen = vertippt, zählt dann gar nicht. */
   deleted(rid) {
     const r = this.index.get(rid);
     if (!r) return;
+    if (r.kind === 'missed') { this.drop(rid); return; }
     r.outcome = 'deleted';
     this.persist();
   }
@@ -108,6 +115,12 @@ export class MeasureLog {
     };
     this.records.push(r);
     this.index.set(rid, r);
+    this.persist();
+  }
+
+  drop(rid) {
+    this.records = this.records.filter((r) => r.rid !== rid);
+    this.index.delete(rid);
     this.persist();
   }
 

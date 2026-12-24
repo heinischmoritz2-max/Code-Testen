@@ -24,7 +24,7 @@ erzeugt (Ordner für temporäre Dateien; mit `DARTKAMM_TESTVIDEOS=/anderer/ordne
 |---|---|---|
 | `npm test` | Rechen- und Logik-Tests ohne Browser | etwa 10 Sekunden |
 | `npm run test:alles -- schnell` | Rechen-Tests und die wichtigsten Abläufe | etwa 1 Minute |
-| `npm run test:alles` | alles, auch Kamerabilder, Netz, Sicherheit und Darstellung | etwa 7 Minuten |
+| `npm run test:alles` | alles, auch Kamerabilder, Netz, Sicherheit und Darstellung | etwa 7 bis 8 Minuten |
 | `npm run test:alles -- cricket normal` | nur Tests, deren Name so beginnt | |
 | `npm run test:alles -- liste` | zeigt alle Tests mit Erklärung | |
 
@@ -42,6 +42,7 @@ nicht ins Internet.
 |---|---|
 | „Port 8080 ist von einem anderen Programm belegt“ | das andere Programm beenden, dann noch einmal |
 | „Es fehlt noch etwas: …“ | den genannten Befehl ausführen |
+| „aktualisierung“ fehlt in der Liste | Projekt als ZIP geladen: Der Update-Test braucht die Git-Geschichte, alle anderen laufen |
 | ein Kamera- oder Zeit-Test schlägt einzeln fehl | Computer war ausgelastet: allein wiederholen, z. B. `npm run test:alles -- timer-streifen` |
 
 ## 3. Die veröffentlichte App prüfen
@@ -68,8 +69,10 @@ node test/e2e/live-rauchtest.cjs --schluessel-datei /pfad/zum/schluessel
 
 ## 5. Was die automatischen Tests nicht können
 
-Kameras, GoPro, Fußpedal, USB-Hub und die Apps DartCounter und Darts Scorer 180 sind **nachgebaut**. Safari auf iPad und iPhone
-kommt nicht vor. Dafür sind die Handtests da.
+Kameras, GoPro, Fußpedal, USB-Hub und die Apps DartCounter und Darts Scorer 180 sind **nachgebaut**. Ein echtes iPad oder iPhone
+kommt nicht vor. Dafür sind die Handtests da. Was in welchem Browser geprüft ist, steht in [BROWSER-GERAETE.md](BROWSER-GERAETE.md).
+
+**Andere Browser selbst prüfen** (Edge, Firefox, Safari auf dem Mac): Befehle in [test/e2e/README.md](../test/e2e/README.md).
 
 ## 6. Testdaten
 
