@@ -1,6 +1,6 @@
 # Zugangsschutz: DartKamm nur für freigegebene Geräte
 
-Die veröffentlichte App (dartkamm.netlify.app) ist **privat**.
+Die veröffentlichte App (dartkamm-app.netlify.app) ist **privat**.
 - Wer nur die Adresse kennt oder sie in Google eingibt, sieht nur **„Seite nicht gefunden“** (Status 404).
   - Kein App-Name, kein Schloss, kein sichtbares Eingabefeld.
   - Auch jede Programmdatei und die Verwaltung (`/_zugang/…`) antworten mit 404.

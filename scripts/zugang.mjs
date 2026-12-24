@@ -7,7 +7,7 @@
 //   node scripts/zugang.mjs umbenennen <kennung> --name "iPhone"      Gerät umbenennen
 //
 // Schlüssel: Umgebungsvariable DARTKAMM_ZUGANG_SECRET oder --schluessel-datei <pfad> (wird nie ausgegeben).
-// „geraete“, „sperren“ und „umbenennen“ fragen die Live-Seite (--seite, Standard https://dartkamm.netlify.app);
+// „geraete“, „sperren“ und „umbenennen“ fragen die Live-Seite (--seite, Standard https://dartkamm-app.netlify.app);
 // hinter einem Proxy mit NODE_USE_ENV_PROXY=1 starten.
 import { readFileSync } from 'node:fs';
 import { makeInvite, sign, randomId, COOKIE, ROLES } from '../netlify/zugang/core.js';
@@ -16,7 +16,7 @@ const args = process.argv.slice(2);
 const cmd = args[0];
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i > 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : fallback; };
 const flag = (name) => args.includes(`--${name}`);
-const SITE = opt('seite', 'https://dartkamm.netlify.app').replace(/\/+$/, '');
+const SITE = opt('seite', 'https://dartkamm-app.netlify.app').replace(/\/+$/, '');
 const ROLLE = { geraet: 'device', gerät: 'device', device: 'device', zuschauer: 'watch', watch: 'watch' };
 
 function secret() {

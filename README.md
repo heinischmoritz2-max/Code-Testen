@@ -203,7 +203,7 @@ Auf dem Startbildschirm wählst du, wie gezählt wird. Beide Modi nutzen **diese
 
 ## 1. App bereitstellen (HTTPS ist Pflicht)
 
-**Live-Version: https://dartkamm.netlify.app** – auf iPad und iPhone in Safari öffnen, dann
+**Live-Version: https://dartkamm-app.netlify.app** – auf iPad und iPhone in Safari öffnen, dann
 *Teilen → Zum Home-Bildschirm*. Neu veröffentlichen: `npm run build:web` erstellt den Ordner `dist/`,
 `netlify.toml` enthält die Hosting-Einstellungen.
 

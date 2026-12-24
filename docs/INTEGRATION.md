@@ -249,7 +249,7 @@ Einträge, bleibt nach einem Neustart, ohne Token, als Datei speicherbar).
 
 | Dienst | Host | Zweck | getestet? |
 |---|---|---|---|
-| App | dartkamm.netlify.app | Web-App (HTTPS) | ja (Aufruf) |
+| App | dartkamm-app.netlify.app | Web-App (HTTPS) | ja (Aufruf) |
 | PeerJS-Cloud | 0.peerjs.com | Verbindungsaufbau Kopplung/Online/Zuschauer | **nein** (Tests mit lokalem PeerServer) |
 | STUN | stun.l.google.com:19302 | Adresse hinter dem Router ermitteln | **nein** |
 | TURN (Standard) | eu-0.turn.peerjs.com, us-0.turn.peerjs.com | Weiterleitung, wenn keine Direktverbindung möglich | **nein** |
