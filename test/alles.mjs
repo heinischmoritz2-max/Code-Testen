@@ -74,6 +74,7 @@ const TESTS = [
   T('usb-hub', 'Drei USB-Kameras, Hub abziehen und anstecken', { gruppe: 'verbindung', videos: ['board.y4m'] }),
   T('fischauge', 'Fischauge-Korrektur für Actioncams', { gruppe: 'verbindung', videos: ['board-fisch.y4m'] }),
   T('kameraverwaltung', 'Alle Kameras: Ein/Aus, Rollen, Vorschau, Kabel gezogen', { gruppe: 'verbindung', videos: ['board.y4m', 'boardB.y4m'] }),
+  T('online-zufall', 'Online-Spiel mit wahllosen, gleichzeitigen Eingaben: beide Geräte zeigen denselben Stand', { gruppe: 'verbindung', ohneOrdner: true }),
   T('netz-ausfall', 'WLAN weg, Vermittlung weg, Gerät neu gestartet', { gruppe: 'verbindung' }),
   T('kontrolle-fehler', 'Früher gefundene Fehler kommen nicht wieder', { gruppe: 'allein', ohneOrdner: true }),
   T('kaputte-daten', 'Beschädigte Daten auf dem Gerät: App startet und spielt in jedem Fall', { gruppe: 'verbindung', ohneOrdner: true }),

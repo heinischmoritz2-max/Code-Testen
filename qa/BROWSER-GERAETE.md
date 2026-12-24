@@ -1,0 +1,48 @@
+# Browser und Geräte
+
+Stand 24.12.2026. „Geprüft“ heißt: automatisch gestartet und bedient. Ein echtes iPad oder iPhone war **nicht** dabei.
+
+## Browser
+
+| Browser | Version | Was lief | Ergebnis |
+|---|---|---|---|
+| Chromium (Technik von Chrome, Edge, Brave) | 158 | alle Tests | bestanden |
+| Microsoft Edge | 155 | alle Tests | bestanden |
+| Firefox | 153 ESR | 13 Kernprüfungen | 13 von 13 |
+| WebKitGTK (Technik von Safari, aber unter Linux) | 2.52.6 | 13 Kernprüfungen | 13 von 13 |
+| Safari auf dem Mac | – | SAFARI_MAC | |
+| Safari im iPad-Simulator | – | SAFARI_IPAD | |
+| Safari im iPhone-Simulator | – | SAFARI_IPHONE | |
+| Safari auf echtem iPad und iPhone | – | – | **nicht geprüft**, dafür [HANDTESTS.md](HANDTESTS.md) |
+
+**Die 13 Kernprüfungen:** Start, ein Spiel über 301 mit Überwerfen, Rückgängig, Neuladen und Checkout 121, Schnittstelle, 57 Ansichten
+und Dialoge ohne seitliches Rollen, Kamerabild kommt an der Erkennung an, Start ohne Internet, keine Skriptfehler, kein Verstoß gegen
+die Sicherheitsregel.
+
+**WebKitGTK ist nicht Safari.** Es benutzt dieselbe Technik für Seitenaufbau und Skripte, aber andere Kamera-, Ton- und Bedienteile.
+Die Kamera war in allen Browsern ein künstliches Bild.
+
+## Bildschirme und Geräteprofile
+
+Nachgestellt in Chromium mit Größe, Pixeldichte, Berührung und Browserkennung des Geräts (`geraeteprofile.cjs`): in jedem Profil ein Spiel
+mit echten Fingertipps, alle Zahlentasten mindestens 44 Punkte groß, nichts seitlich verschiebbar.
+
+| Gruppe | Profile | Ergebnis |
+|---|---|---|
+| iPad | Mini, 11. Generation, Pro 11, je hoch und quer | bestanden |
+| iPhone | SE (hoch und quer), 15 (hoch und quer), 15 Pro Max | bestanden; SE und 15 quer nach Korrektur der Tastenbreite |
+| Android | Pixel 7, Galaxy S24, Galaxy Tab S9 hoch und quer | bestanden |
+| Computer | 1280 × 720, Full HD, WQHD | bestanden |
+
+Dazu prüft `darstellung.cjs` 13 Größen von 320 × 800 bis 1366 × 1024 in beiden Modi mit allen Spielen und Dialogen: nichts abgeschnitten,
+nichts übereinander, auch mit Netlifys Abzeichen.
+
+## Was je Browser fehlt
+
+| Funktion | Safari (iPad, iPhone, Mac) | Chrome, Edge | Firefox |
+|---|---|---|---|
+| Zählen, Spiele, Statistik, ohne Internet | ja | ja | ja |
+| Kamera | ja, nur über https | ja | ja |
+| GoPro über Bluetooth steuern | nein, Vorgabe von Apple | ja | nein |
+| Bildschirm bleibt an | ab iOS 16.4, vom Home-Bildschirm ab 18.4 | ja | ab Version 126 |
+| Auf den Home-Bildschirm | ja (Teilen → Zum Home-Bildschirm) | ja | nur Android |

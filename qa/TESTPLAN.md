@@ -12,7 +12,7 @@ Nachweisen, dass DartKamm nach dem Umzug vollständig ist, richtig zählt, gesch
 | Eingabe, Rückgängig, Korrigieren, Neuladen | `tastenfeld`, `zaehlen-integritaet`, `timer-streifen`, `seite-bleibt-stehen` | H11, H14, H16 |
 | Erkennung per Kamera | `normal`, `schwierig`, `bulloff`, `weiter-vor-ziehen`, `mehrere-kameras-*`, `fischauge` (gezeichnete Videos) | H30–H33, docs/TESTPLAN.md |
 | Kameras verwalten, USB, Bluetooth | `kameraverwaltung`, `usb-hub`, `bluetooth-ui`, `hintergrund`, `live-video` | H33, H34, docs/SPIELTEST.md |
-| Verbindung zwischen Geräten | `netz-ausfall`, `live-video`, `unit` | H33 |
+| Verbindung zwischen Geräten | `netz-ausfall`, `online-zufall`, `live-video`, `unit` | H33 |
 | Schnittstelle, Eintrag-Hilfe | `uebertragung-bestaetigung`, `eintrag-hilfe`, `userscript` | H40, H41 |
 | Zugang und Sicherheit | `zugang`, `sicherheit`, `scripts/pruefe-live.mjs` | H01–H03 |
 | Beschädigte und alte Daten, Sicherung | `kaputte-daten`, `cricket-heatmap-sicherung`, `unit` | H05, H50 |
