@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { join, relative, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { sign, randomId, COOKIE, GATE_HEADER } from '../netlify/zugang/core.js';
+import { netlifyHeaders } from './server.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : fallback; };
@@ -97,7 +98,8 @@ else {
   say(!typ.length, `Dateiarten richtig ausgeliefert${typ.length ? `: ${typ.map((t) => `${t.datei} (${t.typ})`).join(', ')}` : ''}`);
   const s = await get('/', { cookie, accept: 'text/html' });
   say(s.status === 200 && sha(ohneZusatz(s.body).buf) === sha(list.find((f) => f.path === '/index.html').buf), 'Startadresse „/“ liefert index.html');
-  for (const [h, re] of [['x-content-type-options', /nosniff/], ['permissions-policy', /camera=\(self\)/], ['referrer-policy', /./]]) say(re.test(s.headers.get(h) || ''), `Kopfzeile ${h}: ${s.headers.get(h) || 'fehlt'}`);
+  // Kopfzeilen müssen genau die aus netlify.toml sein (dieselben, mit denen auch lokal getestet wird)
+  for (const [h, soll] of Object.entries(netlifyHeaders(readFileSync(join(ROOT, 'netlify.toml'), 'utf8')).find((r) => r.für === '/*').werte)) { const ist = s.headers.get(h); say(ist === soll, `Kopfzeile ${h} wie in netlify.toml${ist === soll ? '' : `: ${ist || 'fehlt'}`}`); }
   const sw = await get('/sw.js', { cookie });
   say(/no-cache|max-age=0/.test(sw.headers.get('cache-control') || ''), `Service Worker wird immer frisch geladen (${sw.headers.get('cache-control')})`);
   const weg = await get('/gibt-es-nicht.js', { cookie });

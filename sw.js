@@ -28,6 +28,7 @@ self.addEventListener('fetch', (e) => {
       // (Speicher voll o. Ä. darf die Antwort nicht stören; waitUntil: erst fertig speichern, dann schlafen legen)
       if (res.ok) { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {})); }
       return res;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true })),
+    // nur die eigene Kopie: gleich nach einem Update liegt kurz noch die alte daneben, und alte und neue Dateien passen nicht zusammen
+    }).catch(() => caches.open(CACHE).then((c) => c.match(e.request, { ignoreSearch: true }))),
   );
 });

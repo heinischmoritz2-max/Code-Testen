@@ -41,3 +41,13 @@ test('Veröffentlichung: alles, was index.html, sw.js und das Manifest nennen, w
   for (const i of JSON.parse(lies('manifest.webmanifest')).icons) noetig.push(i.src);
   for (const f of new Set(noetig)) assert.ok(existsSync(join(root, f)) && (einzeln.includes(f) || ordner.includes(f.split('/')[0])), f);
 });
+
+test('Offline: jede Version nimmt nur ihre eigene Kopie, auch wenn die alte noch daneben liegt', async () => {
+  const code = lies('sw.js'); const name = code.match(/const CACHE = '([^']+)'/)[1];
+  const kopien = new Map([['dartcam-v1', 'ALT'], [name, 'NEU']]); const horcher = {};
+  const caches = { open: async (n) => ({ match: async () => kopien.get(n), put: async () => {} }), match: async () => [...kopien.values()][0], keys: async () => [...kopien.keys()], delete: async (n) => kopien.delete(n) };
+  const self = { addEventListener: (t, f) => { horcher[t] = f; }, registration: {}, clients: {} };
+  new Function('self', 'caches', 'fetch', 'location', code)(self, caches, async () => { throw new Error('offline'); }, new URL('https://x.test/'));
+  let antwort; horcher.fetch({ request: { method: 'GET', url: 'https://x.test/js/app.js' }, respondWith: (p) => { antwort = p; }, waitUntil: () => {} });
+  assert.equal(await antwort, 'NEU');
+});

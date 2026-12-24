@@ -10,7 +10,7 @@
 //
 // Die Tests berühren keine echten Daten: jeder Browser startet mit leerem Profil, die Server laufen nur auf diesem Rechner,
 // und Verbindungen ins Internet sind für die Testbrowser gesperrt (tote Proxy-Adresse).
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -40,6 +40,7 @@ const ALLE = ['board.y4m', 'boardB.y4m', 'boardC.y4m', 'boardD.y4m'];
 // gruppe: Tests einer Gruppe laufen nacheinander, Gruppen gleichzeitig. Wer die Bridge benutzt, steht in „ablauf“ –
 // sonst hören die Tests die Ereignisse des anderen mit. „allein“ läuft zum Schluss ohne Nachbarn (misst Zeiten bzw. Lagen).
 const T = (name, was, { datei = name, ...o } = {}) => ({ name, was, datei: `${datei}.cjs`, args: [], videos: [], gruppe: 'ablauf', ...o });
+const altDa = spawnSync('git', ['cat-file', '-e', '2c3f27a^{commit}'], { cwd: ROOT, stdio: 'ignore' }).status === 0; // ohne Git-Geschichte (ZIP) entfällt der Update-Test
 const TESTS = [
   { name: 'unit', was: 'Rechen- und Logik-Tests (Punkte, Regeln, Erkennung, Zugang, Übertragung …)', gruppe: 'ablauf', cmd: [process.execPath, '--test', ...readdirSync(import.meta.dirname).filter((f) => f.endsWith('.test.js')).map((f) => join('test', f))], schnell: true },
   T('manueller-modus', 'Manueller Dartmodus: 501 mit Bust, Checkout, Rückgängig, Neuladen, sechs Bildschirmgrößen', { schnell: true }),
@@ -76,6 +77,7 @@ const TESTS = [
   T('netz-ausfall', 'WLAN weg, Vermittlung weg, Gerät neu gestartet', { gruppe: 'verbindung' }),
   T('kontrolle-fehler', 'Früher gefundene Fehler kommen nicht wieder', { gruppe: 'allein', ohneOrdner: true }),
   T('kaputte-daten', 'Beschädigte Daten auf dem Gerät: App startet und spielt in jedem Fall', { gruppe: 'verbindung', ohneOrdner: true }),
+  ...(altDa ? [T('aktualisierung', 'Update von der ersten Veröffentlichung auf diesen Stand und zurück: nichts geht verloren', { gruppe: 'verbindung', ohneOrdner: true })] : []),
   T('dauerlast', 'Langer Spielabend: 45 Spiele, 120 Dialoge, 15 Kamerastarts – Speicher und Tempo bleiben gleich', { gruppe: 'allein', ohneOrdner: true }),
   T('darstellung', '13 Bildschirmgrößen, alle Spiele und Dialoge: nichts ragt heraus', { gruppe: 'allein', ohneOrdner: true }),
 ];
