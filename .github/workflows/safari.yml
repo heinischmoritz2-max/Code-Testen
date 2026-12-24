@@ -16,31 +16,37 @@ concurrency:
 
 jobs:
   safari:
-    runs-on: macos-15-intel # die ARM-Macs sind bei GitHub oft ausgebucht
-    timeout-minutes: 40
+    # Macs sind bei GitHub oft ausgebucht. Deshalb erledigt ein Rechner alle drei Prüfungen, und zwei Sorten werden angefragt.
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        art: [safari, ipad, iphone]
+        mac: [macos-15, macos-26]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Safari-Fernsteuerung erlauben
-        run: sudo safaridriver --enable
-      - name: Simulator starten
-        if: matrix.art != 'safari'
+        run: sudo safaridriver --enable && mkdir -p bilder
+      - name: Safari auf dem Mac
+        run: node test/e2e/andere-browser.cjs --art safari --treiber /usr/bin/safaridriver --bilder bilder
+      - name: iPad- und iPhone-Simulator
+        if: always()
         run: |
-          NAME=$([ "${{ matrix.art }}" = ipad ] && echo iPad || echo iPhone)
-          ID=$(xcrun simctl list devices available | grep "$NAME" | head -1 | grep -oE '[0-9A-F-]{36}')
-          xcrun simctl list devices available | grep "$NAME" | head -3
-          xcrun simctl bootstatus "$ID" -b
-      - name: App prüfen
-        run: mkdir -p bilder && node test/e2e/andere-browser.cjs --art ${{ matrix.art }} --treiber /usr/bin/safaridriver --bilder bilder
+          fehler=0
+          for art in iPad iPhone; do
+            ID=$(xcrun simctl list devices available | grep "$art" | head -1 | grep -oE '[0-9A-F-]{36}')
+            xcrun simctl list devices available | grep "$art" | head -1
+            xcrun simctl bootstatus "$ID" -b
+            node test/e2e/andere-browser.cjs --art "$(echo $art | tr '[:upper:]' '[:lower:]')" --treiber /usr/bin/safaridriver --bilder bilder || fehler=1
+            xcrun simctl shutdown "$ID"
+          done
+          exit $fehler
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bilder-${{ matrix.art }}
+          name: bilder-${{ matrix.mac }}
           path: bilder
           if-no-files-found: ignore
