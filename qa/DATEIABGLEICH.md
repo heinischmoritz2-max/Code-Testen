@@ -1,6 +1,6 @@
 # Dateiabgleich
 
-Seite: https://dartkamm-app.netlify.app · geprüft 2026-12-24T13:54:38.865Z · erzeugt mit `scripts/dateiabgleich.mjs` · „geändert“ meint: seit Stand e7b4b6c
+Seite: https://dartkamm-app.netlify.app · geprüft 2026-12-24T14:57:15.930Z · erzeugt mit `scripts/dateiabgleich.mjs` · „geändert“ meint: seit Stand e7b4b6c
 
 | Klasse | Dateien |
 |---|---|
@@ -101,9 +101,9 @@ Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar
 | `js/net.js` | 33.9 KB | `9aaf488f3d5141f8` |  |
 | `js/players.js` | 12.8 KB | `4d0f772c8039747c` |  |
 | `js/speech.js` | 4.8 KB | `f016cda04021675f` |  |
-| `js/turnchange.js` | 2.3 KB | `80ed0ed683e09544` |  |
-| `styles.css` | 55.9 KB | `5e0d8b03d9e5484a` |  |
-| `sw.js` | 2.8 KB | `4d77cab3b87dc6b2` |  |
+| `js/turnchange.js` | 2.4 KB | `561582b6ddc4ab0f` |  |
+| `styles.css` | 56.0 KB | `c1c2ba08aff3d99b` |  |
+| `sw.js` | 2.8 KB | `10cc95379e4ca7a5` |  |
 
 ## Übertragen, nicht einzeln vergleichbar (3)
 

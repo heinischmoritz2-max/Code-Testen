@@ -70,6 +70,7 @@ Links erstellen. Alle alten Zugänge sind dann ungültig.
 | 24.12.2026 03:04 | `6b2c8bb8ea1033520a979321` | `b0deea6` | v38 | Korrekturen aus der Gesamtprüfung |
 | 24.12.2026 03:59 | `6b2c989e1871ed9b408200ff` | `7c58499` | v39 | „Weiter“ frei von Netlifys Abzeichen, Online-Beitritt unter Last |
 | 24.12.2026 13:11 | `6b2d19e0bdafd3e8553b1f70` | `fa94ea2` | v40 | Spielerwechsel mit Einblendung und Eingabesperre im manuellen Modus |
-| 24.12.2026 13:54 | `6b2d240464d7d98e295690bc` | `1e9438e` | v41 | **aktuell**, „Weiter“ gilt in einem neuen Spiel sofort |
+| 24.12.2026 13:54 | `6b2d240464d7d98e295690bc` | `1e9438e` | v41 | „Weiter“ gilt in einem neuen Spiel sofort |
+| 24.12.2026 14:57 | `6b2d32b7019fa8226b270b1e` | `87616e7` | v42 | **aktuell**, Name beim Spielerwechsel bleibt stehen und verschwimmt leicht |
 
 Die alte Seite `dartkamm.netlify.app` im alten Konto ist unverändert (v36) und bleibt als zusätzliche Reserve bestehen.
