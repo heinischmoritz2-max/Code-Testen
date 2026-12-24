@@ -11,7 +11,7 @@ mit gezielten Angriffen im Testbrowser (`test/e2e/sicherheit.cjs`, 27 Prüfungen
 | Kritisch | 0 | – | 0 |
 | Hoch | 1 | 1 | 0 |
 | Mittel | 2 | 2 | 0 |
-| Niedrig | 5 | 1 | 4 (bewusst, siehe unten) |
+| Niedrig | 6 | 2 | 4 (bewusst, siehe unten) |
 | Hinweis | 4 | – | 4 |
 
 ## Behoben
@@ -22,6 +22,7 @@ mit gezielten Angriffen im Testbrowser (`test/e2e/sicherheit.cjs`, 27 Prüfungen
 | S-02 | Mittel | Es gab keine Inhaltsregel (Content-Security-Policy). Eine übersehene Lücke hätte sofort Code ausführen können. | Regel in `netlify.toml`: Programmcode nur von der eigenen Seite, keine Ereignis-Attribute, keine Plugins, kein Einbetten durch fremde Seiten. | `sicherheit.cjs`; Gegenprobe mit wieder eingebauter Lücke S-01: Elemente erscheinen, aber nichts wird ausgeführt |
 | S-03 | Mittel | Eine fremde Zusatzkamera konnte die Kennung einer eigenen Kamera übernehmen und deren Meldungen ersetzen. | Fremde Geräte können die Kennung einer Kamera dieses Geräts nicht mehr belegen. | `sicherheit.cjs` |
 | S-04 | Niedrig | Unvollständige Spielstände vom Gegner oder für Zuschauer lösten Skriptfehler aus. | Unvollständiges wird verworfen. | `sicherheit.cjs` |
+| S-13 | Niedrig | Die Sperrseite („Seite nicht gefunden“) hatte keine eigenen Sicherheitsköpfe: Netlify wendet die Regeln aus `netlify.toml` nur auf Dateien an, nicht auf Antworten des Zugangsschutzes. | Eigene, noch strengere Regel in `netlify/zugang/core.js`: nichts nachladen, nicht einbettbar, Adresse mit Schlüssel wird nicht weitergegeben. Das versteckte Eingabefeld kommt ohne Ereignis-Attribut aus. | `test/zugang.test.js`, `test/e2e/zugang.cjs` |
 
 ## Offen (niedrig, bewusst so)
 

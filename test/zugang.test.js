@@ -373,3 +373,57 @@ test('Geräteliste: vollständig auch bei vielen Geräten; Speicherfehler wird v
   assert.equal(res.status, 503);
   assert.match((await res.json()).error, /nicht erreichbar/);
 });
+
+test('Ein Geräte-Cookie ist kein Freigabe-Link und umgekehrt; dreiteilige Schlüssel gelten nicht', async () => {
+  const store = memStore();
+  const { token } = await makeInvite({ role: 'device', name: 'iPad' }, SECRET);
+  const cookie = cookieOf(await redeemAs(token, { store }));
+  const wert = cookie.split('=').slice(1).join('=');
+  const r = await redeemAs(wert, { store });
+  assert.equal(r.status, 404, 'das Cookie eines Geräts darf keine weiteren Geräte freischalten');
+  assert.equal(r.headers.get('set-cookie'), null);
+  const o = { secret: SECRET, store, next: APP };
+  assert.equal((await handle(req('/', { cookie: `${COOKIE}=${token}` }), o)).status, 404, 'eine Einladung ist noch kein Zugang');
+  assert.equal(await verify(`${wert}.x`, SECRET), null);
+  for (const kaputt of ['', '.', 'a.', '.b', 'x'.repeat(5000), null]) assert.equal(await verify(kaputt, SECRET), null);
+  for (const t of [{ t: 'inv', id: 'x', role: 'chef' }, { t: 'acc', id: 'x', role: 'chef' }, { t: 'acc', role: 'admin' }]) {
+    const s = await sign(t, SECRET);
+    assert.equal((await redeemAs(s, { store })).headers.get('set-cookie'), null);
+    assert.equal((await handle(req('/', { cookie: `${COOKIE}=${s}` }), o)).status, 404, JSON.stringify(t));
+  }
+});
+
+test('Speicher gestört: freigegebene Geräte kommen weiter hinein, Fremde nie', async () => {
+  const { token } = await makeInvite({ role: 'device' }, SECRET);
+  const cookie = cookieOf(await redeemAs(token, { store: memStore() }));
+  for (const store of [null, { ...memStore(), async get() { throw new Error('weg'); } }]) {
+    const o = { secret: SECRET, store, next: APP };
+    assert.equal((await handle(req('/', { cookie }), o)).status, 200);
+    assert.equal((await handle(req('/'), o)).status, 404);
+  }
+  // Abmelden sperrt das Cookie auch dann, wenn das Gerät nie in der Liste stand
+  const store = memStore(); const o = { secret: SECRET, store, next: APP };
+  assert.equal((await handle(req('/_zugang/abmelden', { cookie, nav: false, method: 'POST' }), o)).status, 200);
+  assert.equal((await handle(req('/', { cookie }), o)).status, 404);
+});
+
+test('Gültigkeit von Freigaben bleibt in den Grenzen', async () => {
+  const tage = async (role, days) => { const now = 1e12; return ((await makeInvite({ role, days, now }, SECRET)).invite.exp - now) / 864e5; };
+  assert.deepEqual([await tage('watch'), await tage('watch', 3), await tage('watch', 99), await tage('watch', -5)], [1, 3, 7, 1]);
+  assert.deepEqual([await tage('device'), await tage('device', 3), await tage('device', 99), await tage('device', -5)], [7, 3, 30, 1]);
+  await assert.rejects(makeInvite({ role: 'chef' }, SECRET), /Unbekannte Rolle/);
+});
+
+test('Sperrseiten haben eigene strenge Sicherheitsköpfe und keine Ereignis-Attribute', async () => {
+  const o = { secret: SECRET, store: memStore(), next: APP };
+  const { token } = await makeInvite({ role: 'device', days: 1, now: 1000 }, SECRET);
+  const { token: zuschauer } = await makeInvite({ role: 'watch' }, SECRET);
+  const cookie = cookieOf(await redeemAs(zuschauer, o));
+  for (const res of [await handle(req('/'), o), await redeemAs(token, o), await handle(req('/', { cookie }), o)]) {
+    assert.ok(res.status >= 400);
+    const csp = res.headers.get('content-security-policy');
+    for (const teil of ["default-src 'none'", "frame-ancestors 'none'", "script-src-attr 'none'"]) assert.ok(csp.includes(teil), teil);
+    assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
+    assert.doesNotMatch(await res.text(), /\son[a-z]+=/);
+  }
+});

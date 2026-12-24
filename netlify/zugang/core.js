@@ -132,6 +132,16 @@ export const GATE_HEADER = 'x-dartkamm-zugang';
 // teils ohne Cookie (z. B. das Manifest) – das darf auf einem freigegebenen Gerät nicht die Offline-Kopie löschen.
 const SHELL = /^\/(?:manifest\.webmanifest|favicon\.ico|icons\/|bridge\/)/;
 
+// Eingefügten Link (oder nur den Schlüssel daraus) einlösen – für die Home-Bildschirm-App ohne Adresszeile
+const EINFUEGEN = `<script>document.getElementById('f').addEventListener('submit',function(e){e.preventDefault();var v=this.k.value.trim();var m=v.match(/freigabe=([A-Za-z0-9_.-]+)/);var t=m?m[1]:v.replace(/\\s+/g,'');if(t)location.href='/?freigabe='+encodeURIComponent(t)});</script>`;
+
+// Eigene Sicherheitsköpfe: Die Regeln aus netlify.toml gelten nur für Dateien, nicht für Antworten dieser Funktion.
+// Die Sperrseiten laden nichts nach, dürfen nicht eingebettet werden und verraten ihre Adresse (mit Schlüssel) nicht weiter.
+const SEITENSCHUTZ = {
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; script-src-attr 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
+};
+
 export function page(title, text, { status = 403, form = true, cookie, gate = false } = {}) {
   const html = `<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
@@ -147,12 +157,12 @@ button{font:inherit;font-weight:600;color:#0f1115;background:#2ecc71;border:0;bo
 small{color:#8c94a3}
 </style></head><body><main>
 <div class="lock">🔒</div><h1>${esc(title)}</h1>${text.split('\n').map((t) => `<p>${esc(t)}</p>`).join('')}
-${form ? `<form onsubmit="var v=this.k.value.trim();var m=v.match(/freigabe=([A-Za-z0-9_.-]+)/);var t=m?m[1]:v.replace(/\\s+/g,'');if(t)location.href='/?freigabe='+encodeURIComponent(t);return false">
+${form ? `<form id="f">
 <label for="k">Freigabe-Link hier einfügen (z. B. in der Home-Bildschirm-App)</label>
 <input id="k" name="k" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…/?freigabe=…">
-<button>Freigeben</button></form>` : ''}
+<button>Freigeben</button></form>${EINFUEGEN}` : ''}
 </main></body></html>`;
-  const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
+  const headers = { ...SEITENSCHUTZ, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
   if (gate) headers[GATE_HEADER] = 'gesperrt';
   const res = new Response(html, { status, headers });
   if (cookie) res.headers.append('set-cookie', cookie);
@@ -165,7 +175,7 @@ ${form ? `<form onsubmit="var v=this.k.value.trim();var m=v.match(/freigabe=([A-
  * eines Freigabe-Links versteckt darunter – es erscheint nach 5 Tipps auf die Überschrift.
  */
 export function notFound({ nav = true, cookie, gate = true } = {}) {
-  const headers = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
+  const headers = { ...SEITENSCHUTZ, 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
   if (gate) headers[GATE_HEADER] = 'gesperrt';
   let res;
   if (!nav) res = new Response('Not Found', { status: 404, headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' } });
@@ -176,9 +186,9 @@ export function notFound({ nav = true, cookie, gate = true } = {}) {
 h1{font-size:20px;font-weight:600;margin:0;-webkit-user-select:none;user-select:none}form{display:none;flex-direction:column;gap:8px;margin-top:24px;width:min(420px,90vw)}
 input,button{font:inherit;padding:10px;border:1px solid #ccc;border-radius:8px}</style></head><body><main>
 <h1 id="h">Seite nicht gefunden</h1>
-<form id="f" onsubmit="var v=this.k.value.trim();var m=v.match(/freigabe=([A-Za-z0-9_.-]+)/);var t=m?m[1]:v.replace(/\\s+/g,'');if(t)location.href='/?freigabe='+encodeURIComponent(t);return false">
+<form id="f">
 <input id="k" name="k" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Link einfügen" aria-label="Link einfügen"><button>Öffnen</button></form>
-<script>var n=0;document.getElementById('h').addEventListener('click',function(){if(++n>=5)document.getElementById('f').style.display='flex'});</script>
+${EINFUEGEN}<script>var n=0;document.getElementById('h').addEventListener('click',function(){if(++n>=5)document.getElementById('f').style.display='flex'});</script>
 </main></body></html>`;
     res = new Response(html, { status: 404, headers: { ...headers, 'content-type': 'text/html; charset=utf-8' } });
   }
