@@ -266,7 +266,7 @@ select { text-overflow: ellipsis; }
 .b-hit.unc circle { fill: var(--warn); }
 .b-seg { fill: rgba(0, 209, 255, 0.35); stroke: #00d1ff; stroke-width: 1.5; pointer-events: none; }
 .b-seg.unc { fill: rgba(241, 196, 15, 0.35); stroke: var(--warn); }
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; position: relative; } /* relative: sonst schieben unsichtbare Vorlesetexte die Seite breiter */
 table.measure { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.measure th, table.measure td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 table.measure td:first-child, table.measure th:first-child { text-align: left; white-space: normal; }

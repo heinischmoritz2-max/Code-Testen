@@ -121,7 +121,7 @@ const L = `'"></td><img src=x onerror=X()><svg onload=X()><b onmouseover=X() `; 
       for (const m of [{ t: 'hello', camId: l, name: l, calibrated: l, calib: l, lens: l, moved: l, size: l }, { t: 'status', name: l, fps: l, res: l }, { t: 'det', ev: { type: 'dart', x: l, y: l, conf: l, name: l } }, { t: 'det', ev: null }, { t: 'det' }, { t: 'note', text: l }, { t: 'pong', a: l, b: l }, { t: 'hello', camId: { a: 1 } }, { t: 'hello' }, null, 5]) c.send(m);
     }, [`dartcam-v1-dev-${pair}`, L]).catch((e) => ok('Fremde Kamera verbindet sich', false, e.message.split('\n')[0]));
     await host.waitForTimeout(800);
-    await host.click('.tab[data-tab=cams]'); await host.waitForTimeout(300);
+    await host.click('.tab[data-tab=cams]'); await host.evaluate(() => window.dartcam.master.render()); await host.waitForTimeout(300); // auch den gemeldeten Status anzeigen
     ok('Zusatzkamera: Angreifer ist wirklich angekommen (Name als Text in der Liste)', (await host.textContent('#cam-list')).includes('onerror'), (await host.textContent('#cam-list')).slice(0, 120));
     await sauber(host, 'Zusatzkamera');
     // Zuschauer eines böswilligen Gastgebers

@@ -1,0 +1,46 @@
+name: Safari
+
+# Prüft die App im echten Safari auf dem Mac sowie im iPad- und iPhone-Simulator. Kein Veröffentlichen, keine Geheimnisse:
+# Die App läuft dabei nur auf dem Prüfrechner. Startet, wenn sich App oder Prüfung ändern, oder von Hand („Run workflow“).
+on:
+  push:
+    paths: ['js/**', 'vendor/**', 'index.html', 'styles.css', 'sw.js', 'netlify.toml', 'test/e2e/andere-browser.cjs', 'test/e2e/webdriver.cjs', 'test/e2e/ansichten.cjs', '.github/workflows/safari.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: safari-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  safari:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        art: [safari, ipad, iphone]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Safari-Fernsteuerung erlauben
+        run: sudo safaridriver --enable
+      - name: Simulator starten
+        if: matrix.art != 'safari'
+        run: |
+          NAME=$([ "${{ matrix.art }}" = ipad ] && echo iPad || echo iPhone)
+          ID=$(xcrun simctl list devices available | grep "$NAME" | head -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl list devices available | grep "$NAME" | head -3
+          xcrun simctl bootstatus "$ID" -b
+      - name: App prüfen
+        run: mkdir -p bilder && node test/e2e/andere-browser.cjs --art ${{ matrix.art }} --treiber /usr/bin/safaridriver --bilder bilder
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bilder-${{ matrix.art }}
+          path: bilder
+          if-no-files-found: ignore

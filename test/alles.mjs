@@ -166,7 +166,7 @@ try {
 
   console.log(`\n${tests.length} Tests`);
   const einer = async (t) => {
-    const cmd = t.cmd || [process.execPath, join(E2E, t.datei), ...(t.ohneOrdner ? [] : [VIDEOS]), ...t.args];
+    const cmd = t.cmd || [process.execPath, ...(process.env.DARTKAMM_BROWSER ? ['--require', join(E2E, 'browser-wahl.cjs')] : []), join(E2E, t.datei), ...(t.ohneOrdner ? [] : [VIDEOS]), ...t.args];
     const r = await lauf(cmd, { log: join(LOGS, `${t.name}.txt`), env: { ...env, ...t.env }, timeout: 420000 });
     const pass = r.text.match(/^(?:#|ℹ) pass (\d+)/m), fail = r.text.match(/^(?:#|ℹ) fail (\d+)/m), skip = r.text.match(/^(?:#|ℹ) skipped (\d+)/m);
     const okN = pass ? Number(pass[1]) : (r.text.match(/^\s*(?:OK|ok|✓|✔):?\s/gm) || []).length;

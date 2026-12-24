@@ -4,7 +4,7 @@ name: Tests
 # Veröffentlicht wird ausschließlich bei Netlify (README, Abschnitt 1, und docs/ZUGANG.md).
 on:
   push:
-    branches: [main]
+    branches: [main, claude/elegant-curie-bkigsy] # der Hauptzweig dieses Projekts heißt so
   pull_request:
   workflow_dispatch:
 
@@ -14,10 +14,32 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm ci
       - run: npm ci --prefix bridge # für test/bridge.test.js
       - run: npm test
+
+  # Alle Browser-Tests (etwa 10 Minuten) nur von Hand: Actions → Tests → „Run workflow“
+  browser:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm ci --prefix bridge
+      - run: npm ci --prefix test/e2e && npx --prefix test/e2e playwright install --with-deps chromium
+      - run: npm run test:alles
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-ergebnisse
+          path: test-ergebnisse

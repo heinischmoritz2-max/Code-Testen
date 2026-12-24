@@ -47,6 +47,9 @@ function scan() {
       if (need > e.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) && cs.textOverflow !== 'ellipsis') res.push(`Auswahltext ohne „…“ abgeschnitten: ${e.id || e.name}`);
     }
   }
+  // Seite oder Dialog als Ganzes seitlich verschiebbar (auch durch unsichtbare Teile)
+  const ganz = dlg || document.documentElement;
+  if (ganz.scrollWidth > ganz.clientWidth + 1) res.push(`${dlg ? 'Dialog' : 'Seite'} lässt sich seitlich verschieben`);
   // Kopfzeile: Name ganz oder gar nicht, Knöpfe nebeneinander und groß genug
   const title = !dlg && root.querySelector('.topbar .title');
   if (title && title.firstChild) {

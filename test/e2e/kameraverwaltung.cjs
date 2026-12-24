@@ -123,7 +123,7 @@ const status = (p, id) => card(p, id).locator('.cc-status').textContent();
     const add = f.add.bind(f); f.add = (ev) => { seen.push(ev.camId); return add(ev); };
     m.onCameraEvent({ type: 'dart', camId: i.comp, tip: { x: 0, y: -103 }, confidence: 0.9, errMm: 1 });
     f.add = add;
-    return { seen, log: m.apiLog.slice(-5).join(' | ') };
+    return { seen, log: m.apiLog.slice(0, 5).join(' | ') };
   }, ids);
   ok('… Treffer eines deaktivierten Geräts werden verworfen', !s.seen.includes(ids.comp) && /Treffer nicht verwendet \(in der App deaktiviert\)/.test(s.log), JSON.stringify(s));
   await card(p, ids.comp).locator('[data-act="enabled"]').check();
