@@ -1,28 +1,27 @@
 # Dateiabgleich
 
-Seite: https://dartkamm-app.netlify.app · geprüft 2026-12-24T14:57:15.930Z · erzeugt mit `scripts/dateiabgleich.mjs` · „geändert“ meint: seit Stand e7b4b6c
+Seite: https://dartkamm-app.netlify.app · geprüft 2026-12-24T15:46:06.715Z · erzeugt mit `scripts/dateiabgleich.mjs` · „geändert“ meint: seit Stand e7b4b6c
 
 | Klasse | Dateien |
 |---|---|
-| Unverändert, übertragen und geprüft | 62 |
-| Geändert, übertragen und geprüft | 16 |
+| Unverändert, übertragen und geprüft | 61 |
+| Geändert, übertragen und geprüft | 17 |
 | Übertragen, nicht einzeln vergleichbar | 3 |
-| Bewusst nicht veröffentlicht | 136 |
+| Bewusst nicht veröffentlicht | 137 |
 | Fehlt auf der Seite | 0 |
 | Abweichend | 0 |
 | Auf der Seite, aber nicht im Projekt | 0 |
-| **Zusammen im Projekt** | **217** |
+| **Zusammen im Projekt** | **218** |
 
 Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar mit `sha256sum -c qa/DATEILISTE.sha256`. Nicht in der Liste sind nur die Berichte, die erst danach entstehen (DATEILISTE.sha256, DATEIABGLEICH.md, ABNAHME.md, LEISTUNG.md).
 
 **Was „geprüft“ heißt:** Jede Datei wurde von der veröffentlichten Seite heruntergeladen und ihre Prüfsumme mit der Datei im Projekt verglichen.
 
-## Unverändert, übertragen und geprüft (62)
+## Unverändert, übertragen und geprüft (61)
 
 | Datei | Größe | SHA-256 (Anfang) | Hinweis |
 |---|---|---|---|
 | `bridge/userscript.user.js` | 5.7 KB | `a4d6644d4f8f0446` |  |
-| `docs/API.md` | 17.5 KB | `d90a7e0d16f58a5e` |  |
 | `docs/AUDIT-ZAEHLEN-KAMERAS.md` | 13.5 KB | `21069fccaf6ca9c7` |  |
 | `docs/BLUETOOTH.md` | 19.0 KB | `68229b0e48e9485f` |  |
 | `docs/KAMERA-PLATZIERUNG.md` | 12.6 KB | `f670b3fbdfa1eb1f` |  |
@@ -84,15 +83,16 @@ Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar
 | `vendor/peerjs.min.js` | 90.7 KB | `ad5d8870d1e38991` |  |
 | `vendor/qrcode-generator.js` | 55.4 KB | `18ae399f81182bc9` |  |
 
-## Geändert, übertragen und geprüft (16)
+## Geändert, übertragen und geprüft (17)
 
 | Datei | Größe | SHA-256 (Anfang) | Hinweis |
 |---|---|---|---|
+| `docs/API.md` | 17.7 KB | `16790ebd74493730` |  |
 | `docs/INTEGRATION.md` | 23.9 KB | `e3b69eda22c5c6ac` |  |
 | `docs/SPIELTEST.md` | 13.1 KB | `22cd39360b1dd4c7` |  |
 | `docs/ZUGANG.md` | 9.4 KB | `101866221a376a59` |  |
-| `index.html` | 42.1 KB | `8ffba47153bd3841` | Netlify fügt Kommentar und Abzeichen ein |
-| `js/app.js` | 225.8 KB | `547d4461bead2a49` |  |
+| `index.html` | 42.1 KB | `4b4b457330b4cd90` | Netlify fügt Kommentar und Abzeichen ein |
+| `js/app.js` | 226.3 KB | `31f2ccdc1a5bf32d` |  |
 | `js/board.js` | 4.4 KB | `435e4e086a309b47` |  |
 | `js/commit.js` | 9.4 KB | `7b39bf734fc3a80a` |  |
 | `js/game.js` | 27.3 KB | `d695f092e193a916` |  |
@@ -103,7 +103,7 @@ Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar
 | `js/speech.js` | 4.8 KB | `f016cda04021675f` |  |
 | `js/turnchange.js` | 2.4 KB | `561582b6ddc4ab0f` |  |
 | `styles.css` | 56.0 KB | `c1c2ba08aff3d99b` |  |
-| `sw.js` | 2.8 KB | `10cc95379e4ca7a5` |  |
+| `sw.js` | 2.8 KB | `e928022b1548c2b5` |  |
 
 ## Übertragen, nicht einzeln vergleichbar (3)
 
@@ -113,8 +113,8 @@ Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar
 | `netlify/edge-functions/zugang.js` | 0.9 KB | `48772b5de61dc3ae` | Einstellungen und Zugangsschutz: Netlify verarbeitet sie, liefert sie aber nicht aus. Ihre Wirkung ist geprüft, nicht die Datei selbst. |
 | `netlify/zugang/core.js` | 22.2 KB | `efbaee97b444a2e1` | Einstellungen und Zugangsschutz: Netlify verarbeitet sie, liefert sie aber nicht aus. Ihre Wirkung ist geprüft, nicht die Datei selbst. |
 
-## Bewusst nicht veröffentlicht (136)
+## Bewusst nicht veröffentlicht (137)
 
 - **Werkzeuge und Projektbeschreibung** (12): `.github/workflows/`, `.gitignore`, `LICENSE`, `README.md`, `package-lock.json`, `package.json`, `scripts/`
 - **Bridge: läuft auf dem eigenen Computer** (3): `bridge/`
-- **Tests, Simulation, Prüfberichte** (121): `qa/`, `sim/`, `test/`, `test/e2e/`, `test/helpers/`
+- **Tests, Simulation, Prüfberichte** (122): `qa/`, `sim/`, `test/`, `test/e2e/`, `test/helpers/`
