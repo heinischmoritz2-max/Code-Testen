@@ -22,14 +22,16 @@ export function padSegment(key, mult = 1) {
 export class DartPad {
   /**
    * @param {HTMLElement} root
-   * @param {{onDart:(segment)=>void, onError?:(msg:string)=>void, canEnter?:()=>string|null}} opts
+   * @param {{onDart:(segment)=>void, onError?:(msg:string)=>void, canEnter?:()=>string|null, isLocked?:()=>boolean}} opts
    *   canEnter gibt einen Hinweistext zurück, wenn gerade nichts eingetragen werden darf.
+   *   isLocked: kurze Sperre (Spielerwechsel) – jede Taste wird still übergangen, auch Double und Triple.
    */
-  constructor(root, { onDart, onError, canEnter } = {}) {
+  constructor(root, { onDart, onError, canEnter, isLocked } = {}) {
     this.root = root;
     this.onDart = onDart;
     this.onError = onError || (() => {});
     this.canEnter = canEnter || (() => null);
+    this.isLocked = isLocked || (() => false);
     this.mult = 1;
     this.build();
   }
@@ -52,13 +54,25 @@ export class DartPad {
     // Nur „click“: ein Tipp = genau ein Klick (kein zusätzliches touchend/pointerup → kein doppelter Dart)
     this.root.onclick = (e) => {
       const btn = e.target.closest('button[data-key]');
-      if (btn) this.press(btn.dataset.key);
+      const late = this.lockedPress;
+      this.lockedPress = false;
+      if (btn && !late) this.press(btn.dataset.key);
+    };
+    // Finger oder Taste während der Sperre gedrückt, erst danach losgelassen: Der Klick kommt später, gehört aber noch dazu.
+    this.lockedPress = false;
+    this.root.onpointerdown = () => { this.lockedPress = this.isLocked(); };
+    this.root.onpointercancel = () => { this.lockedPress = false; };
+    this.root.onkeydown = (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (e.repeat) e.preventDefault(); // gehaltene Taste: ein Dart, nicht eine Reihe
+      else this.lockedPress = this.isLocked();
     };
     this.setMult(1);
   }
 
   /** Eine Taste drücken (auch für Tests). Gibt das Feld zurück oder null. */
   press(key) {
+    if (this.isLocked()) return null;
     if (key === 'S') { this.setMult(1); return null; }
     if (key === 'D' || key === 'T') {
       const m = key === 'D' ? 2 : 3;
@@ -72,6 +86,11 @@ export class DartPad {
     this.setMult(1);
     this.onDart?.(r.segment);
     return r.segment;
+  }
+
+  /** Sperre anzeigen (die Sperre selbst ist isLocked). Nicht „disabled“: sonst verlöre die gewählte Taste den Fokus. */
+  setLocked(on) {
+    this.root.querySelectorAll('button').forEach((b) => (on ? b.setAttribute('aria-disabled', 'true') : b.removeAttribute('aria-disabled')));
   }
 
   setMult(m) {

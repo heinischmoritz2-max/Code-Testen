@@ -164,3 +164,19 @@ test('Zurückgenommene Aufnahme: gilt nicht mehr als gewertet und wird beim näc
   cm.update(v);
   assert.deepEqual(types(), ['turn_completed', 'leg_completed', 'turn_completed', 'leg_completed']);
 });
+
+test('Aufnahme wieder offen (dritter Dart zurückgenommen): kein Werten und kein Weiter nach der Wartezeit', () => {
+  const { cm, tick, types, adv } = setup();
+  cm.update(view()); cm.requestAdvance(view());
+  tick(2000);
+  cm.dropAdvance();
+  assert.equal(cm.update(view({ signature: 'T20,T20', complete: false, dartKeys: ['a', 'b'] })), 'cancelled');
+  tick(20000);
+  assert.deepEqual(types(), []);
+  assert.equal(adv(), 0);
+  // neu eingetragen: läuft wieder normal
+  cm.update(view({ signature: 'T20,T20,S5' })); cm.requestAdvance(view({ signature: 'T20,T20,S5' }));
+  tick(5000);
+  assert.deepEqual(types(), ['turn_completed']);
+  assert.equal(adv(), 1);
+});

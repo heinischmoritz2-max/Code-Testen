@@ -2,20 +2,21 @@
 //
 // Fehler aus der Gesamtkontrolle, die nur in der laufenden App auffallen (Zusammenspiel von Oberfläche, Wertung,
 // Statistik und Schnittstelle). Jeder Teil schlägt mit dem früheren Stand fehl.
+const { AsyncLocalStorage } = require('node:async_hooks');
 const { chromium } = require('playwright');
 
 const BASE = process.env.BASE || 'http://localhost:8080';
-const results = [];
-const ok = (n, c, i = '') => { results.push([!!c, `${c ? 'OK    ' : 'FEHLER'} ${n}${i ? ' – ' + i : ''}`]); };
+const lauf = new AsyncLocalStorage(); // je Teil: { b: Browser, results: [], seite } – die Teile laufen gleichzeitig
+const ok = (n, c, i = '') => { lauf.getStore().results.push([!!c, `${c ? 'OK    ' : 'FEHLER'} ${n}${i ? ' – ' + i : ''}`]); };
 const X01 = { mode: 'x01', startScore: 501, outMode: 'double', inMode: 'single', legsToWin: 1, setsToWin: 1 };
 const seg = (t) => ({ n: Number(t.replace(/^[TD]/, '')), m: t === '0' ? 0 : t[0] === 'T' ? 3 : t[0] === 'D' ? 2 : 1 });
 
 (async () => {
-  const b = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream=device-count=3'] });
+  const starten = () => chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream=device-count=3'] });
   /** Neue Seite mit eigenem Speicher. settings === null: Speicher über data selbst füllen. */
   const open = async (settings = {}, { data = {}, mode = 'camera', init = null } = {}) => {
-    const ctx = await b.newContext({ viewport: { width: 1180, height: 900 }, permissions: ['camera'] });
-    const p = await ctx.newPage();
+    const ctx = await lauf.getStore().b.newContext({ viewport: { width: 1180, height: 900 }, permissions: ['camera'] });
+    const p = lauf.getStore().seite = await ctx.newPage();
     p.errs = [];
     p.on('pageerror', (e) => p.errs.push(e.message));
     if (init) await p.addInitScript(init);
@@ -34,7 +35,8 @@ const seg = (t) => ({ n: Number(t.replace(/^[TD]/, '')), m: t === '0' ? 0 : t[0]
     return p;
   };
   const start = (p, cfg, names, starter = 'order') => p.evaluate(([c, n, s]) => window.dartcam.master.startMatch(c, n.map((x) => (typeof x === 'string' ? { name: x } : x)), s), [cfg, names, starter]);
-  const darts = (p, list) => p.evaluate((l) => { const m = window.dartcam.master; for (const a of l) { m.lastNextAt = 0; m.action(a); } }, list.split(' ').map((t) => (t === '>' ? { kind: 'next' } : { kind: 'dart', ...seg(t) })));
+  const darts = (p, list) => p.evaluate((l) => { const m = window.dartcam.master; for (const a of l) { m.lastNextAt = 0; if (a.kind === 'next' && m.turnChange.active) m.finishTurnChange(); else m.action(a); } }, list.split(' ').map((t) => (t === '>' ? { kind: 'next' } : { kind: 'dart', ...seg(t) })));
+  const frei = (p) => p.waitForFunction(() => !window.dartcam.master.inputLocked()); // manueller Modus: kurze Sperre nach Aufnahme und Leg
   const msg = (p) => p.textContent('#message');
   const toastText = (p) => p.textContent('#toast');
   const state = (p) => p.evaluate(() => { const m = window.dartcam.master, s = m.game.state; return { cur: s.current, fin: s.finished, leg: s.legNo, darts: s.turn.darts.map((d) => d.name), scores: s.players.map((x) => x.score), phase: m.phase, mode: m.mode, turns: s.turns.length }; });
@@ -101,13 +103,14 @@ const seg = (t) => ({ n: Number(t.replace(/^[TD]/, '')), m: t === '0' ? 0 : t[0]
       ok('Summe nach voller Aufnahme gilt dem nächsten Spieler – keine Frage nach dem Checkout des vorigen', !(await p.isVisible('#checkout-darts')) && (await state(p)).scores.join() === '41,60', JSON.stringify(await state(p)));
       if (await p.isVisible('#dlg-keypad')) await p.evaluate(() => document.querySelector('#dlg-keypad').close());
       await darts(p, '> 20 20 1');
-      const s1 = await state(p);
+      const s1 = await state(p); await frei(p);
       await p.evaluate(() => window.dartcam.master.enterTotal(60));
       const s2 = await state(p);
       ok('Summe nach gewonnenem Leg: nächstes Leg beginnt, Summe wird eingetragen', s2.leg === 2 && s2.scores.includes(41), JSON.stringify([s1, s2]));
       await darts(p, '> T20 D20 1');
       const fin = (await state(p)).fin;
       if (!fin) await darts(p, '> 0 0 0 > 20 20 1');
+      await frei(p);
       await p.click('#dart-pad [data-key="20"]');
       ok('Dart nach dem Spielende: Hinweis statt Stille', (await state(p)).fin && /beendet/.test(await toastText(p)), await toastText(p));
       await p.evaluate(() => { document.querySelector('#toast').textContent = ''; window.dartcam.master.enterTotal(60); });
@@ -215,7 +218,7 @@ const seg = (t) => ({ n: Number(t.replace(/^[TD]/, '')), m: t === '0' ? 0 : t[0]
       await p.evaluate(() => { window.__warn = []; const t = document.querySelector('#toast'); new MutationObserver(() => { if (/kein Bild mehr/.test(t.textContent)) window.__warn.push(t.textContent); }).observe(t, { childList: true, characterData: true, subtree: true }); });
       const scoring = () => p.waitForFunction(() => window.dartcam.master.scoringCamIds().length === 1 && [...(window.dartcam.master.scorerState?.values() || [])].some((v) => v.ok), null, { timeout: 12000 }).then(() => true).catch(() => false);
       await p.evaluate(() => document.querySelector('#btn-local-cam').click());
-      ok('Kamera läuft und wertet', await scoring());
+      ok('Kamera läuft und wertet', await scoring(), await msg(p));
       await p.evaluate(() => document.querySelector('#btn-local-cam').click());
       await p.waitForTimeout(5000);
       ok('Selbst gestoppte Kamera: keine Warnung „ohne Bild“', !(await p.evaluate(() => window.__warn.length)) && !/ohne Bild/.test(await msg(p)), await msg(p));
@@ -451,13 +454,42 @@ const seg = (t) => ({ n: Number(t.replace(/^[TD]/, '')), m: t === '0' ? 0 : t[0]
     },
   };
 
-  const only = process.argv[2];
-  await Promise.all(Object.entries(teile).filter(([k]) => !only || k === only).map(async ([name, fn]) => {
+  /** Bekommt eine leere Seite ohne die App im selben Browser ein Kamerabild? Bei zwei von fünf Gesamtläufen hing die künstliche Kamera. */
+  const kameraHängt = async () => {
+    const p = await (await lauf.getStore().b.newContext({ permissions: ['camera'] })).newPage();
+    try {
+      await p.goto(`${BASE}/robots.txt`);
+      return await p.evaluate(() => Promise.race([
+        new Promise((r) => { setTimeout(() => r(true), 6000); }),
+        navigator.mediaDevices.getUserMedia({ video: true }).then((s) => {
+          const v = document.createElement('video');
+          v.muted = true; v.srcObject = s;
+          return v.play();
+        }).then(() => false),
+      ]));
+    } finally { await p.context().close(); }
+  };
+
+  /** Ein Teil im angegebenen Browser. Ergebnis: seine Prüfungen und ob die Kamera des Testbrowsers hing. */
+  const teil = (name, fn, b) => lauf.run({ b, results: [], seite: null }, async () => {
+    const { results } = lauf.getStore();
     try {
       const p = await fn();
       if (p) { ok(`${name}: keine Skriptfehler`, !p.errs.length, p.errs.join(' | ')); await p.context().close(); }
-    } catch (e) { ok(`${name}: Ablauf vollständig`, false, String(e.message).split('\n')[0]); }
-  }));
+    } catch (e) { ok(`${name}: Ablauf vollständig`, false, `${String(e.message).split('\n')[0]} · Hinweis der App: ${await lauf.getStore().seite?.evaluate(() => document.querySelector('#toast')?.textContent).catch(() => '') || '–'}`); }
+    return { results, hängt: /^kamera/.test(name) && results.some((r) => !r[0]) && await kameraHängt() };
+  });
+
+  const only = process.argv[2];
+  const b = await starten();
+  const results = (await Promise.all(Object.entries(teile).filter(([k]) => !only || k === only).map(async ([name, fn]) => {
+    const r = await teil(name, fn, b);
+    if (!r.hängt) return r.results;
+    // Nur wenn auch die leere Seite kein Bild bekam: ein zweiter und letzter Versuch in einem neuen Browser
+    console.log(`Hinweis: ${name} wiederholt – die künstliche Kamera des Testbrowsers lieferte auch ohne die App kein Bild`);
+    const neu = await starten();
+    try { return (await teil(name, fn, neu)).results; } finally { await neu.close(); }
+  }))).flat();
   await b.close();
   console.log(results.map((r) => r[1]).join('\n'));
   const bad = results.filter((r) => !r[0]).length;

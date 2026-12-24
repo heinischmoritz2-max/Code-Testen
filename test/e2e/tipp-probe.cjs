@@ -5,7 +5,8 @@
 const { starten } = require('./webdriver.cjs');
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
 const art = arg('art', 'firefox'); const { ok, ende } = require('./pruefer.cjs')(`tipp-probe (${art})`);
-// Zwei Aufnahmen Anna, zwei Aufnahmen Ben: 501 − (T20 T20 T20) − (T19 5 5) = 254 · 501 − (20 20 20) − (D16 1 0) = 408
+// Ein Spieler allein – bei mehreren sperrt der Spielerwechsel die Tasten absichtlich für etwa eine Sekunde.
+// 501 − (T20 T20 T20) − (20 20 20) − (T19 5 5) − (D16 1 0) = 161
 const FOLGE = ['T', '20', 'T', '20', 'T', '20', '›', '20', '20', '20', '›', 'T', '19', '5', '5', '›', 'D', '16', '1', '0', '›'];
 
 (async () => {
@@ -18,12 +19,12 @@ const FOLGE = ['T', '20', 'T', '20', 'T', '20', '›', '20', '20', '20', '›', 
       await p.goto(`http://localhost:${port}/?t=${abstand}${wo}`); await p.waitForFunction(() => window.dartcam?.master);
       await p.evaluate(() => { localStorage.setItem('dartcam.settings', JSON.stringify({ speech: false, commitDelay: false })); localStorage.setItem('dartcam.playMode', '"manual"'); });
       await p.goto(`http://localhost:${port}/?u=${abstand}${wo}#master`); await p.waitForFunction(() => window.dartcam?.master?.inited);
-      await p.evaluate(() => window.dartcam.master.startMatch({ mode: 'x01', startScore: 501, legsToWin: 1 }, [{ name: 'Anna' }, { name: 'Ben' }], 'order')); await p.waitForTimeout(800);
+      await p.evaluate(() => window.dartcam.master.startMatch({ mode: 'x01', startScore: 501, legsToWin: 1 }, [{ name: 'Anna' }], 'order')); await p.waitForTimeout(800);
       if (wo === 'leer') await p.evaluate(() => { const alt = [...document.querySelectorAll('#dart-pad [data-key], #btn-next')].map((x) => ({ r: x.getBoundingClientRect(), k: x.dataset.key, id: x.id })); document.body.innerHTML = `<div id="dart-pad"></div>`; for (const { r, k, id } of alt) { const t = document.createElement('button'); if (k) t.dataset.key = k; if (id) t.id = id; t.textContent = k || '›'; t.style.cssText = `position:fixed;left:${r.x}px;top:${r.y}px;width:${r.width}px;height:${r.height}px;touch-action:manipulation`; document.querySelector('#dart-pad').append(t); } });
       await mitzaehlen(); const punkte = await mitten(); await p.tippen(punkte, abstand); await p.waitForTimeout(1500);
       const e = await p.evaluate(() => window.__e); const text = `Finger ${e.auf}/${e.ab}${e.abbruch ? `, ${e.abbruch} abgebrochen` : ''}, Klicks ${e.klick} von ${FOLGE.length}${e.folge.join() === FOLGE.join() ? '' : ` · angekommen: ${e.folge.join(' ')}`}`;
       if (wo === 'leer') console.log(`–      leere Seite, ein Tipp alle ${abstand} ms: ${text}`);
-      else { const s = await p.evaluate(() => window.dartcam.master.game.state.players.map((x) => x.score)); ok(`App, ein Tipp alle ${abstand} ms: kein Tipp geht verloren, Stand 254 : 408`, s.join() === '254,408', `${s.join(' : ')} · ${text}`); }
+      else { const s = await p.evaluate(() => window.dartcam.master.game.state.players.map((x) => x.score)); ok(`App, ein Tipp alle ${abstand} ms: kein Tipp geht verloren, Stand 161`, s.join() === '161', `${s.join(' : ')} · ${text}`); }
     }
   } finally { await p.close(); server.close(); }
   ende();

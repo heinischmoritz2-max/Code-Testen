@@ -11,7 +11,7 @@ Bei einem Fehler hilft ein Bildschirmfoto. Du kannst mir die Ergebnisse auch ein
 | Datum | |
 | Gerät und iOS-/iPadOS-Version | |
 | Adresse der App | dartkamm-app.netlify.app |
-| Stand (steht in der Datei `sw.js`) | dartcam-v39 |
+| Stand (steht in der Datei `sw.js`) | dartcam-v40 |
 
 ## A – Start und Zugang
 
@@ -102,8 +102,8 @@ Bei einem Fehler hilft ein Bildschirmfoto. Du kannst mir die Ergebnisse auch ein
 | Zweck | Zählen, Rest und Spielerwechsel |
 | Voraussetzung | – |
 | Gerät | iPad, iPhone |
-| Schritte | 1. „Manueller Dartmodus“ → 501, zwei Spieler → „Spiel starten“<br>2. Triple, 20 – dreimal → „Weiter ›“ |
-| Erwartet | Rest 321, Spieler 2 ist dran, keine Frage nach der Kamera. |
+| Schritte | 1. „Manueller Dartmodus“ → 501, zwei Spieler → „Spiel starten“<br>2. Triple, 20 – dreimal |
+| Erwartet | Rest 321, knapp eine Sekunde steht der Name von Spieler 2 groß im Bild, dann ist er dran. Keine Frage nach der Kamera. |
 | Was ich gesehen habe | |
 | Ergebnis | [ ] Bestanden  [ ] Fehler  [ ] nicht möglich |
 | Notizen | |
@@ -156,6 +156,19 @@ Bei einem Fehler hilft ein Bildschirmfoto. Du kannst mir die Ergebnisse auch ein
 | Gerät | iPad, iPhone |
 | Schritte | 1. Zweimal ganz schnell auf 20 tippen |
 | Erwartet | Genau zwei Darts (S20, S20), die Seite zoomt nicht. |
+| Was ich gesehen habe | |
+| Ergebnis | [ ] Bestanden  [ ] Fehler  [ ] nicht möglich |
+| Notizen | |
+
+### H23 · Spielerwechsel
+
+| | |
+|---|---|
+| Zweck | Name des nächsten Spielers, Eingabesperre, Rückgängig |
+| Voraussetzung | laufendes Spiel mit zwei Spielern |
+| Gerät | iPad, iPhone |
+| Schritte | 1. Drei Darts eintippen und sofort weiter schnell auf Tasten tippen, solange der Name im Bild steht<br>2. Drei Darts eintippen und noch während der Name steht „↶ Rückgängig“ tippen<br>3. Eine Runde ohne Zusatztipps spielen und nur zuschauen |
+| Erwartet | 1. Kein Tipp landet beim nächsten Spieler. 2. Der Name verschwindet, nur der dritte Dart ist weg. 3. Der Name kommt weich, steht kurz scharf und verschwindet mit leichter Unschärfe, ohne Ruckeln; das Ganze dauert knapp eine Sekunde. |
 | Was ich gesehen habe | |
 | Ergebnis | [ ] Bestanden  [ ] Fehler  [ ] nicht möglich |
 | Notizen | |

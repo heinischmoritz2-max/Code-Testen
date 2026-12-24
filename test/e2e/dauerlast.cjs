@@ -27,7 +27,7 @@ const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
     let fertig = 0; const st = m.playerStore; const wer = ['Anna', 'Ben'].map((name) => ({ name, profileId: (st.list().find((x) => x.name === name) || st.create(name)).id }));
     for (let i = 0; i < anzahl; i++) {
       m.startMatch({ mode: 'x01', startScore: 501, legsToWin: 1 }, wer, 'order');
-      for (const wurf of [['T', '20', 'T', '20', 'T', '20'], ['5', '1', '20'], ['T', '20', 'T', '20', 'T', '20'], ['19', '3', '7'], ['T', '20', 'T', '19', 'D', '12']]) { for (const k of wurf) await taste(k); await bild(); if (!m.game.state.finished) document.querySelector('#btn-next').click(); await bild(); }
+      for (const wurf of [['T', '20', 'T', '20', 'T', '20'], ['5', '1', '20'], ['T', '20', 'T', '20', 'T', '20'], ['19', '3', '7'], ['T', '20', 'T', '19', 'D', '12']]) { for (const k of wurf) await taste(k); await bild(); m.finishTurnChange(); await bild(); } // Spielerwechsel abkürzen, sonst dauert jede Aufnahme eine Sekunde länger
       if (m.game.state.finished) fertig++;
     }
     return { zeiten, fertig };

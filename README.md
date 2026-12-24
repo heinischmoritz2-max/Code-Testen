@@ -28,6 +28,12 @@ Auf dem Startbildschirm wählst du, wie gezählt wird. Beide Modi nutzen **diese
   Layout passt sich an: iPhone hoch (Tastenfeld unter dem Spielstand, auf kleinen iPhones 25/50/0 im
   Zahlenraster), iPhone quer und iPad quer (Spielstand links, Tastenfeld rechts mit Besuchs-Übersicht),
   iPad hoch (eine Spalte, große Tasten). Alle Tasten sind mindestens 44 × 44 Punkt groß.
+* **Spielerwechsel** (manueller Modus, ab zwei Spielern): Nach dem letzten Dart steht knapp eine Sekunde (0,95 s) der Name des
+  nächsten Spielers groß im Bild. Solange nimmt die App **keine Eingabe** an – kein vierter Dart, kein Dart beim falschen
+  Spieler; danach ist der Nächste dran. „Weiter“ ist nicht mehr nötig. Vertippt? *Rückgängig* gilt auch während der
+  Einblendung und danach. Steht nach *Rückgängig* wieder eine volle Aufnahme da, schaltet nichts von selbst: Dart antippen
+  und korrigieren, dann „Weiter“. Ist Leg oder Spiel zu Ende, kommt keine Einblendung. „Bewegung reduzieren“ am Gerät
+  zeigt den Namen ruhig und kürzer (0,6 s). Allein bleibt es beim Korrekturfenster.
 * **Kameramodus** (🎯): wie bisher – Kameras erkennen die Treffer, Tastenfeld und Scheibe zum Korrigieren.
 * **Wechseln** über den Knopf oben (✍︎ Manuell / 📷 Kamera). Mitten im Spiel fragt die App nach; das Spiel
   bleibt erhalten. Beim Wechsel in den manuellen Modus werden die Kameras dieses Geräts angehalten (ihre
@@ -129,7 +135,8 @@ Auf dem Startbildschirm wählst du, wie gezählt wird. Beide Modi nutzen **diese
 * **Korrekturzeit vor dem Werten** (Standard 5 s, einstellbar 1–30 s, abschaltbar): Die Punkte werden
   sofort angesagt, aber erst danach gewertet – also an andere Apps gemeldet und zur nächsten Aufnahme
   geschaltet. Jede Korrektur startet die Zeit neu. Angezeigt als grüner Streifen am rechten Rand, der
-  jede Sekunde ein Stück kürzer wird und nach dem Werten wieder voll stehen bleibt. *Weiter* wertet
+  jede Sekunde ein Stück kürzer wird und nach dem Werten wieder voll stehen bleibt. Im manuellen Modus mit
+  mehreren Spielern wertet schon der Spielerwechsel nach dem letzten Dart. *Weiter* wertet
   sofort; Bluetooth-Tasten können weiter „Jetzt werten“ auslösen.
 * **Robust gegen Belichtungsänderungen** der iOS-Kamera (Helligkeitsausgleich) und Warnung, wenn eine
   **Kamera verrutscht** ist.
@@ -290,9 +297,10 @@ Die Kalibrierung wird pro Gerät gespeichert. Nur wenn ein Gerät verschoben wur
 * **Weiter gedrückt, bevor gezogen wurde?** Kein Problem: Bis die Scheibe leer ist (höchstens ca. 8 s,
   jedes erkannte Ziehen verlängert um 4 s) zählen Kamera-Treffer nicht für den nächsten Spieler –
   eine beim Ziehen kurz ruhende Hand wird so nicht zum „Dart“.
-* **Ohne Kamera** (nur Antippen/Tastenfeld, auch im manuellen Dartmodus): Nach dem dritten Dart schaltet
-  DartKamm nach dem Korrekturfenster selbst zum nächsten Spieler; *Weiter* bestätigt den Besuch sofort
-  (am Leg-Ende wartet es auf *Weiter*). Ohne Korrekturfenster (Einstellungen) geht es sofort weiter.
+* **Ohne Kamera** (nur Antippen/Tastenfeld): Im manuellen Dartmodus mit mehreren Spielern folgt auf den dritten Dart
+  gleich der Name des nächsten Spielers (siehe *Spielerwechsel*). Allein und im Kameramodus ohne laufende Kamera schaltet
+  DartKamm nach dem Korrekturfenster selbst weiter; *Weiter* bestätigt den Besuch sofort, ohne Korrekturfenster
+  (Einstellungen) geht es sofort weiter. Am Leg-Ende wartet die App auf *Weiter*.
 * **Neu geladen?** Safari lädt Seiten im Hintergrund gern neu. Ein laufendes lokales Spiel wird
   ständig auf dem Gerät gesichert und beim nächsten Öffnen fortgesetzt (bis 12 Stunden).
 * Startet die Kamera mit Darts in der Scheibe, erkennt DartKamm das Ziehen anhand des Kalibrierbilds
@@ -319,7 +327,7 @@ Spiel kommt zurück.
 |---|---|---|
 | Punkte ansagen | an | Sprachausgabe für jeden Dart und jede Aufnahme |
 | Sprache der Ansagen | English | English oder Deutsch – betrifft nur die Ansagen (Oberfläche bleibt deutsch) |
-| Korrekturzeit vor dem Werten | an, 5 s | Wartezeit bis zur Wertung; aus = sofort werten |
+| Korrekturzeit vor dem Werten | an, 5 s | Wartezeit bis zur Wertung; aus = sofort werten. Manueller Modus mit mehreren Spielern: gewertet wird beim Spielerwechsel |
 | Schnitt ansagen | nach jedem Leg | aus / nach jedem Leg / nach jeder Aufnahme |
 | Beim Ziehen fehlende Darts als 0 werten | an | weniger als 3 erkannte Darts beim Ziehen = Rest daneben |
 
@@ -409,6 +417,12 @@ Kamera-Anfrage und keine Verbindung nach außen; Moduswechsel mitten im Spiel; s
 seitliches Scrollen, Tasten ≥ 44 px). **Nicht** auf einem echten iPhone/iPad getestet – siehe
 [docs/SPIELTEST.md](docs/SPIELTEST.md), Teil M.
 
+**Spielerwechsel (24.12.2026):** Einblendung und Eingabesperre im manuellen Modus, geprüft mit `test/turnchange.test.js` und
+`test/e2e/spielerwechsel.cjs` (alle Eingabewege, schnelles Tippen, Leg- und Spielende, Rückgängig, Korrektur, neues Spiel,
+Verlassen, Neuladen, Bot, alle Spielarten, sieben Bildschirmgrößen). Dabei behoben: Ohne Kamera wurde eine Aufnahme mit zwei
+Darts gewertet, wenn der dritte in der Korrekturzeit zurückgenommen wurde; ein langer Name ohne Leerzeichen machte die Seite
+breiter als den Bildschirm. **Nicht** auf einem echten iPhone/iPad getestet.
+
 **Zweite Prüfung (28.11.2026)** – gefunden, im Test nachgestellt und behoben:
 
 | Fehler | Behebung | Test |
@@ -429,7 +443,7 @@ seitliches Scrollen, Tasten ≥ 44 px). **Nicht** auf einem echten iPhone/iPad g
 | iOS: Ansagen der Kamera blieben stumm, bis einmal per Tippen gesprochen wurde | Sprachausgabe beim ersten Antippen freigeschaltet | nur Code-Prüfung – braucht ein echtes iPhone/iPad |
 | Sicherung/Messdaten auf iPhone/iPad (Home-Bildschirm-App) | Teilen-Menü („In Dateien sichern“), sonst Download | Download im Browser getestet; Teilen-Menü braucht ein echtes Gerät |
 | Speicher voll wurde still ignoriert | einmalige Warnung | – |
-| Ohne Kamera musste nach jeder Aufnahme *Weiter* gedrückt werden | automatisch nach dem Korrekturfenster | Browser |
+| Ohne Kamera musste nach jeder Aufnahme *Weiter* gedrückt werden | automatisch nach dem Korrekturfenster (seit 24.12.2026 im manuellen Modus: mit Einblendung gleich nach dem letzten Dart) | Browser |
 
 **Nachtprüfung (29.11.2026)** – Code Zeile für Zeile durchgesehen, jeder Fehler vorher im Test nachgestellt:
 
@@ -513,6 +527,7 @@ Aufbau:
 | `js/game.js` | X01-Logik (Legs und Sätze), Statistik, Checkout-Wege, unsichere/bestätigte Darts |
 | `js/measure.js` | Messmodus: Protokoll und Kennzahlen |
 | `js/commit.js` | Wertung mit Korrekturzeit (nie mit nicht erkanntem Dart) |
+| `js/turnchange.js` | Spielerwechsel im manuellen Modus: Zustand und Zeitgeber der Einblendung (die Eingabesperre hängt daran) |
 | `js/speech.js` | Ansagen Deutsch/Englisch |
 | `js/bot.js` | Bot-Gegner (Zielwahl, Streuung, Stärkestufen) |
 | `js/bulloff.js` | Ausbullen: wer beginnt |

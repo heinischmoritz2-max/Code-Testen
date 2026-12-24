@@ -41,5 +41,9 @@ Punkte zur Sicherheit stehen in [SICHERHEIT.md](SICHERHEIT.md) (S-05 bis S-12).
 | Vergrößern gesperrt, zu wenig Kontrast, Vorlesetexte | mittel | [BEDIENHILFEN.md](BEDIENHILFEN.md) |
 | Spieler-Dialog ließ sich seitlich verschieben (entstand während dieser Prüfung) | niedrig | `darstellung.cjs`, `andere-browser.cjs` |
 | 11 Browser-Tests konnten nie „Fehler“ melden | mittel (Prüfung) | haben jetzt echte Prüfungen |
+| Ohne Kamera: Wer den dritten Dart in der Korrekturzeit zurücknahm, dessen Aufnahme wurde kurz darauf mit nur zwei Darts gewertet, und der Nächste war dran | mittel | `spielerwechsel.cjs`, `commit.test.js`; auch schon in v39 enthalten |
+| Langer Name ohne Leerzeichen machte die Seite breiter als den Bildschirm | niedrig | `spielerwechsel.cjs` (sieben Bildschirmgrößen) |
+| Schnitt-Ansage nach jeder Aufnahme schnitt die angesagten Punkte ab (entstand mit dem schnelleren Spielerwechsel) | niedrig | `spielerwechsel.cjs`, `speech.test.js` |
 | Bedienhilfen-Test meldete je nach Zufallsspiel die gewünschte blasse Anzeige als Kontrastfehler | niedrig (Prüfung) | `bedienhilfen.cjs` |
+| Kamera-Teile von `kontrolle-fehler` schlugen manchmal fehl (2 von 5 Gesamtläufen, 1 von 60 Wiederholungen): Die künstliche Kamera des Testbrowsers blieb hängen, auch auf einer leeren Seite ohne die App | niedrig (Prüfung) | Der Test macht jetzt diese Gegenprobe. Nur wenn sie ebenfalls hängt, läuft der Teil einmal neu in einem frischen Browser, und das steht im Protokoll |
 | Ein Test las die ältesten statt der neuesten Protokollzeilen | niedrig (Prüfung) | `kameraverwaltung.cjs` |

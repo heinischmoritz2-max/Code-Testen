@@ -1,8 +1,8 @@
 // Service Worker: App offline-fähig machen (Netzwerk zuerst, Cache als Rückfall)
-const CACHE = 'dartcam-v39';
+const CACHE = 'dartcam-v40';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icons/icon.svg',
-  'js/app.js', 'js/board.js', 'js/boardview.js', 'js/calibration.js', 'js/calibrefine.js', 'js/lens.js', 'js/camera.js', 'js/detector.js', 'js/localcams.js', 'js/keypad.js', 'js/scrollanchor.js', 'js/camregistry.js', 'js/camcenter.js', 'js/zugang.js',
+  'js/app.js', 'js/board.js', 'js/boardview.js', 'js/calibration.js', 'js/calibrefine.js', 'js/lens.js', 'js/camera.js', 'js/detector.js', 'js/localcams.js', 'js/keypad.js', 'js/turnchange.js', 'js/scrollanchor.js', 'js/camregistry.js', 'js/camcenter.js', 'js/zugang.js',
   'js/fusion.js', 'js/game.js', 'js/homography.js', 'js/net.js', 'js/api.js', 'js/measure.js', 'js/speech.js', 'js/commit.js', 'js/bot.js', 'js/bulloff.js', 'js/players.js', 'js/average.js', 'js/atc.js', 'js/training.js', 'js/progress.js', 'js/cricket.js', 'js/heatmap.js', 'js/backup.js', 'js/setupcheck.js', 'js/placement.js', 'js/integration/config.js', 'js/integration/retry.js', 'js/integration/log.js', 'js/integration/turn.js', 'js/integration/adapter.js', 'js/integration/api-adapter.js', 'js/integration/companion.js', 'js/integration/manager.js', 'js/integration/ui.js', 'js/videowall.js', 'js/videosync.js',
   'js/bt/strings.js', 'js/bt/gopro.js', 'js/bt/standard.js', 'js/bt/backends.js', 'js/bt/manager.js', 'js/bt/hid.js', 'js/bt/ui.js',
   'vendor/peerjs.min.js', 'vendor/qrcode-generator.js',

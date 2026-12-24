@@ -32,6 +32,7 @@ import { assessView } from './setupcheck.js';
 import { makeMapping, lensText } from './lens.js';
 import { placementFor, placementSvg } from './placement.js';
 import { DartPad, padSegment } from './keypad.js';
+import { TurnChange, CHANGE_MS, CHANGE_MS_REDUCED } from './turnchange.js';
 import { installScrollAnchor } from './scrollanchor.js';
 import { CameraRegistry, describe, lostScorers, checkOnly } from './camregistry.js';
 import { CamCenter } from './camcenter.js';
@@ -210,6 +211,7 @@ document.addEventListener('visibilitychange', () => {
 
 function showView(name) {
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
+  if (master.inited) master.onViewShown(name === 'master');
   if (name === 'home') renderHomeResume();
   if (name === 'master') master.init();
   if (name === 'camera') camView.init();
@@ -365,6 +367,9 @@ const master = {
   myIndex: 0,
   cams: new Map(),   // camId → {name, calibrated, local}
   selected: -1,      // ausgewählter Dart zur Korrektur
+  heldChange: null,  // Spielerwechsel, der beim Verlassen des Spielbildschirms angehalten wurde
+  legOverAt: -Infinity, // wann das letzte Leg zu Ende ging (performance.now)
+  lastNextAuto: false, // letztes „Weiter“ kam vom Spielerwechsel, nicht vom Knopf
   detectTurn: [],
   lastTakeout: 0,
   apiLog: [],
@@ -397,6 +402,13 @@ const master = {
     this.lostCams = new Set();
     this.measure = new MeasureLog({ load: () => store.get('measure', null), save: (d) => store.set('measure', d) });
     this.speaker = speaker;
+    const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    this.turnChange = new TurnChange({
+      durationMs: () => (lessMotion.matches ? CHANGE_MS_REDUCED : CHANGE_MS),
+      onShow: (c) => this.renderTurnChange(c),
+      onHide: () => this.renderTurnChange(null),
+      onDone: (c) => { if (this.turnView().key === c.key) this.action({ kind: 'next', auto: true }); },
+    });
     this.commits = new CommitManager({
       getDelayMs: () => (settings.commitDelay ? Math.min(30, Math.max(1, Number(settings.commitSeconds) || 5)) * 1000 : 0),
       emit: (type, payload) => {
@@ -497,6 +509,7 @@ const master = {
     if (mode === 'manual' && this.mode === 'online') { toast('Zuerst das Online-Spiel beenden'); return false; }
     const label = mode === 'manual' ? 'Manuellen Dartmodus' : 'Kameramodus';
     if (ask && this.matchInProgress() && !confirm(`Ein Spiel läuft. In den ${label} wechseln? Das Spiel bleibt erhalten und wird dort fortgesetzt.`)) return false;
+    if (this.inited) this.finishTurnChange(); // die Aufnahme ist fertig: noch im alten Modus weiterschalten
     this.playMode = mode;
     store.set('playMode', mode);
     if (!this.inited) return true; // Rest erledigt init()
@@ -990,6 +1003,7 @@ const master = {
    */
   bookBetweenTurns(fn) {
     if (this.mode !== 'local' || this.phase !== 'game' || !this.game) return false;
+    if (this.turnChange.active) { toast('Der Spieler wechselt gerade – bitte gleich noch einmal'); return false; }
     const t = this.game.state.turn;
     if (t.darts.length || t.total !== undefined) {
       if (!t.complete || this.turnView().hasUnknown) { toast('Erst die angefangene Aufnahme beenden', 4000); return false; }
@@ -1087,7 +1101,9 @@ const master = {
       if (e.target.closest('#btn-rematch')) this.continueMatch();
     };
     $('#btn-keypad').onclick = () => {
+      if (this.inputLocked()) return;
       if (this.isBotTurn()) return toast('Der Bot ist am Wurf');
+      if (this.startTurnChange()) return; // Aufnahme ist voll: erst zeigen, für wen die Summe wäre
       // Im manuellen Modus steht das Feld für einzelne Darts schon auf dem Bildschirm → hier nur die Summe
       const onlyTotal = this.playMode === 'manual' && this.allowsTotal();
       if (onlyTotal && this.selected >= 0) { this.selected = -1; this.render(); }
@@ -1103,6 +1119,7 @@ const master = {
     this.dartPad = new DartPad($('#dart-pad'), {
       onDart: (s) => this.manualDart(s),
       onError: (msg) => toast(msg),
+      isLocked: () => this.inputLocked(),
       canEnter: () => {
         if (this.phase === 'bulloff') return 'Beim Ausbullen auf der Scheibe die Stelle antippen oder „Daneben“';
         if (this.isBotTurn()) return 'Der Bot ist am Wurf';
@@ -1141,6 +1158,7 @@ const master = {
     };
     $$('#turn-darts .dart-box').forEach((b) => {
       b.onclick = () => {
+        if (this.inputLocked()) return;
         const i = Number(b.dataset.i);
         if (this.mode !== 'detect' && this.game.state.turn.total != null) return toast('Summen-Eingabe: mit „Rückgängig“ zurücknehmen und neu eintragen', 4000);
         this.selected = this.selected === i ? -1 : i;
@@ -1340,6 +1358,7 @@ const master = {
     else if (sum.setOver) msg += `🏅 Satz an ${legWinner} – „Weiter“ für den nächsten Satz`;
     else if (sum.legOver) msg += `🎯 Leg an ${legWinner} – „Weiter“ für das nächste Leg`;
     else if (ui >= 0) msg += `Dart ${ui + 1} nicht erkannt – bitte eintragen, sonst geht es nicht weiter`;
+    else if (this.awaitsNext(sum)) msg += `${sum.turn.bust ? '💥 Überworfen (Bust)' : 'Aufnahme vollständig'} – „Weiter“, wenn alles stimmt. Zum Korrigieren Dart antippen.`;
     else if (sum.turn.bust) msg += '💥 Überworfen (Bust) – Darts ziehen';
     else if (sum.turn.checkout && (sum.mode === 'c121' || sum.mode === 'cotrain')) msg += `✅ ${escapeHtml(sum.players[sum.turn.player].name)} hat ${escapeHtml(sum.target)} geschafft – Darts ziehen`;
     else if (sum.turn.complete) msg += 'Darts ziehen …';
@@ -1589,6 +1608,8 @@ const master = {
     if (this.participants?.some((p) => p.external) && this.mode === 'local') cfg = { ...cfg, external: externalSeats(cfg, this.participants) };
     const { id, participants, starter, ...rest } = cfg; // jedes neue Spiel bekommt eine neue ID
     clearTimeout(this.botTimer); this.botTimer = null;
+    this.turnChange.cancel();
+    this.heldChange = null;
     this.matchRecorded = false;
     this.commits?.reset();
     this.game = createGame(rest);
@@ -1612,7 +1633,74 @@ const master = {
     this.manualDart(segment, point);
   },
 
+  // ---------- Spielerwechsel im manuellen Modus (js/turnchange.js) ----------
+  /**
+   * Wer ist nach dieser fertigen Aufnahme dran? Gefragt wird die Spiel-Logik selbst, an einer Kopie – so stimmt es in jeder
+   * Spielart (ausgeschiedene Spieler, Gegner in einer anderen App, letzte Runde). null = kein Übergang: Aufnahme noch
+   * offen, Leg oder Spiel zu Ende, allein, Kameramodus oder Spielbildschirm nicht zu sehen.
+   */
+  nextPlayer() {
+    if (this.playMode !== 'manual' || this.mode !== 'local' || this.phase !== 'game' || !$('#view-master').classList.contains('active')) return null;
+    const { turn, legOver, current } = this.game.state;
+    if (!turn.complete || legOver) return null;
+    const g = gameFromJSON(this.game.toJSON());
+    return g.next() && !g.state.finished && g.state.current !== current ? g.state.current : null;
+  },
+
+  /** Übergang zum nächsten Spieler beginnen. @returns {boolean} false, wenn es keinen gibt – dann entscheidet der Aufrufer */
+  startTurnChange() {
+    if (this.turnChange.active) return true;
+    const i = this.nextPlayer();
+    if (i === null) return false;
+    const { turn, players } = this.game.state;
+    this.selected = -1;
+    return this.turnChange.start({ key: this.turnView().key, name: players[i].name, note: turn.bust ? 'Überworfen' : turn.checkout ? 'Geschafft' : '' });
+  },
+
+  /** Ein laufender (oder beim Verlassen der Ansicht angehaltener) Übergang: abkürzen und gleich weiterschalten. */
+  finishTurnChange() {
+    const c = this.turnChange.cancel() || this.heldChange;
+    this.heldChange = null;
+    if (c && c.key === this.turnView().key) this.action({ kind: 'next' });
+  },
+
+  /** Spielbildschirm verlassen: kein Zeitgeber läuft weiter. Beim Zurückkommen beginnt der Übergang von vorn. */
+  onViewShown(shown) {
+    if (!shown) { this.heldChange = this.turnChange.cancel() || this.heldChange; return; }
+    const held = this.heldChange;
+    this.heldChange = null;
+    if (held && held.key === this.turnView().key) this.startTurnChange();
+  },
+
+  /**
+   * Nimmt der manuelle Modus gerade nichts an? Während der Spieler wechselt – und einen Moment nach dem Leg-Ende, sonst
+   * begänne ein versehentlicher zweiter Tipp auf das Finish schon das nächste Leg.
+   */
+  inputLocked() {
+    return this.turnChange.active || (this.playMode === 'manual' && !!this.game?.state.legOver && performance.now() - this.legOverAt < CHANGE_MS);
+  },
+
+  /** Manueller Modus: volle Aufnahme, die nicht von selbst weiterschaltet (nach „Rückgängig“ oder einer Korrektur). */
+  awaitsNext(sum) {
+    return this.playMode === 'manual' && sum.turn.complete && !this.turnChange.active && !this.commits.advance && !this.isBotTurn();
+  },
+
+  renderTurnChange(c) {
+    const box = $('#turn-change');
+    box.hidden = !c;
+    this.dartPad.setLocked(!!c);
+    for (const b of [$('#btn-next'), $('#btn-keypad')]) if (c) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
+    if (!c) return;
+    const label = `${c.note ? `${c.note} · ` : ''}Nächster Spieler`;
+    box.style.setProperty('--ms', `${c.ms}ms`);
+    box.style.setProperty('--len', String(Math.max(4, c.name.length)));
+    $('#turn-change-label').textContent = label;
+    $('#turn-change-name').textContent = c.name;
+    $('#turn-change-live').textContent = `${label}: ${c.name}`;
+  },
+
   manualDart(segment, point) {
+    if (this.inputLocked()) return;
     if (this.selected >= 0) {
       this.action({ kind: 'correct', index: this.selected, n: segment.number, m: segment.multiplier, p: point });
       this.selected = -1;
@@ -1630,6 +1718,8 @@ const master = {
     if (s.turn.complete && !s.finished && this.canEditTurn()) {
       // Online würde der Dart sonst beim Gegner landen
       if (this.mode === 'online') return toast('Aufnahme vollständig – zum Ändern erst oben einen Dart antippen, sonst „Weiter“');
+      // Manueller Modus: Ein Tipp zählt nie gleich für den nächsten Spieler – erst zeigt der Übergang, wer dran ist
+      if (this.startTurnChange()) return;
       this.action({ kind: 'next' });
     }
     this.addDart(segment, { point, source: 'manual' });
@@ -1749,6 +1839,7 @@ const master = {
 
   /** Weiter zur nächsten Aufnahme, nachdem gewertet wurde (vom Korrekturfenster ausgelöst). */
   advanceTurn() {
+    if (this.startTurnChange()) return; // manueller Modus: mit Übergang, der danach weiterschaltet
     this.action({ kind: 'next' }); // gleicher Weg wie der Knopf (auch im Nur-Erkennen-Modus), inkl. Doppel-Schutz
   },
 
@@ -1762,6 +1853,12 @@ const master = {
       if (a.kind === 'next') this.bullRethrow();
       return;
     }
+    // Der Spieler wechselt gerade: nichts werten und nicht doppelt weiterschalten, egal woher es kommt (Tasten, Pedal,
+    // Schnittstelle). Nur „Rückgängig“ gilt – es bricht den Übergang ab und nimmt den letzten Dart zurück.
+    if (this.turnChange.active) {
+      if (a.kind !== 'undo') return;
+      this.turnChange.cancel();
+    }
     if (a.kind === 'next' && from === 'me' && this.isBotTurn() && !this.game.state.turn.complete && !this.game.state.legOver) {
       toast('Der Bot wirft noch'); // sonst würde seine Aufnahme mit weniger als 3 Darts enden
       return;
@@ -1771,7 +1868,7 @@ const master = {
       const st = this.mode === 'detect' ? null : this.game.state;
       // Summen-Eingabe zählt als gefüllte Aufnahme (sie hat keine Einzeldarts)
       const inTurn = this.mode === 'detect' ? this.detectTurn.length : st.turn.darts.length || (st.turn.total != null ? 1 : 0);
-      if (isRepeatedNext(this.lastNextAt, Date.now(), inTurn, !!st?.legOver)) {
+      if (isRepeatedNext(this.lastNextAt, Date.now(), inTurn, !!st?.legOver, this.lastNextAuto)) {
         this.logApi('doppeltes „Weiter“ ignoriert');
         toast('Schon weitergeschaltet – für eine leere Aufnahme kurz warten und erneut „Weiter“', 2500);
         return;
@@ -1817,7 +1914,7 @@ const master = {
       ok = g.unknownDart({ guesses: a.g, reasons: a.why, point: a.p, rid: a.rid, source: a.src, confidence: a.c, errMm: a.e, cams });
     } else if (a.kind === 'next') {
       ok = g.next();
-      if (ok) this.lastNextAt = Date.now();
+      if (ok) { this.lastNextAt = Date.now(); this.lastNextAuto = !!a.auto; }
     } else if (a.kind === 'undo') {
       booking = ['adjust', 'extleg'].includes(g.actions.at(-1)?.type);
       if (this.mode === 'online' && !g.state.turn.darts.length && g.state.turn.total == null) { if (from === 'me') toast('Nur Darts der laufenden Aufnahme können zurückgenommen werden'); return; }
@@ -1959,14 +2056,21 @@ const master = {
       this.matchEndSent = after.matchId;
       this.commits.emit('match_completed', { winner: playerInfo(after, after.winner), players: after.players });
     }
+    // Gezogen hat hier niemand gemeldet, den Wunsch „Weiter“ gab es nur, weil die Aufnahme voll war. Ist sie es nach
+    // „Rückgängig“ oder einer Korrektur nicht mehr, würden sonst zwei Darts gewertet und der Nächste wäre dran.
+    const noTakeout = this.playMode === 'manual' || !this.activeCamCount();
+    if (sameTurn && noTakeout && before.turn.complete && !after.turn.complete) this.commits.dropAdvance();
     const view = this.turnView(after);
     if (view.mine) this.updateCommit(after);
     else if (sameTurn && after.turn.complete && !before.turn.complete && !view.hasUnknown) this.speakTurn(after);
     if (!sameTurn) { this.selected = -1; this.resetCameras(false); }
-    // Ohne Kamera meldet niemand das Ziehen: nach dem Korrekturfenster selbst weiterschalten
+    if (after.legOver && !before.legOver) this.legOverAt = performance.now();
+    // Ohne Kamera meldet niemand das Ziehen: selbst weiterschalten. Im manuellen Modus gleich nach dem letzten Dart mit
+    // Übergang; sonst (allein, letzte Runde, erst durch eine Korrektur fertig, Kameramodus) nach dem Korrekturfenster.
     if (sameTurn && view.mine && after.turn.complete && !before.turn.complete && !view.hasUnknown
-      && !after.legOver && !after.finished && !this.isBotTurn() && !this.activeCamCount()) {
-      this.commits.requestAdvance(this.turnView(after));
+      && !after.legOver && !after.finished && !this.isBotTurn() && noTakeout) {
+      const entered = after.turn.darts.length > before.turn.darts.length || after.turn.total != null;
+      if (!entered || !this.startTurnChange()) this.commits.requestAdvance(this.turnView(after));
     }
     this.afterChange();
   },
@@ -2404,7 +2508,7 @@ const master = {
 
   /** Bot wirft (beim Ausbullen und im Spiel) – mit Pausen, damit man zusehen kann. */
   maybeBot() {
-    if (this.botTimer || this.mode !== 'local') return;
+    if (this.botTimer || this.turnChange.active || this.mode !== 'local') return;
     if (this.phase === 'bulloff') {
       const b = this.bull;
       if (!b || b.current == null || !this.participants[b.current]?.bot) return;
@@ -2420,12 +2524,13 @@ const master = {
     const st = this.game.state;
     const part = this.participant();
     if (!part?.bot || st.finished) return;
-    const delay = st.legOver ? 3000 : st.turn.complete ? 2200 : st.turn.darts.length ? 1100 : 1600;
+    const change = this.nextPlayer() === null ? 0 : CHANGE_MS; // der Übergang zählt zur Pause nach seiner Aufnahme
+    const delay = st.legOver ? 3000 : st.turn.complete ? 2200 - change : st.turn.darts.length ? 1100 : 1600;
     this.botTimer = setTimeout(() => {
       this.botTimer = null;
       const s2 = this.game.state;
       if (this.mode !== 'local' || this.phase !== 'game' || !this.participant()?.bot || s2.finished) return;
-      if (s2.legOver || s2.turn.complete) { this.action({ kind: 'next' }); return; }
+      if (s2.legOver || s2.turn.complete) { this.advanceTurn(); return; }
       const t = botDart(this.game, this.participant().bot);
       this.addDart(t.segment, { point: t.point, source: 'bot' });
     }, delay);
@@ -2525,6 +2630,7 @@ const master = {
   /** Aufnahme als Summe eintragen (Tastenfeld „Aufnahme“). */
   enterTotal(total, checkoutDarts) {
     const g = this.game;
+    if (this.inputLocked()) return;
     if (this.mode === 'detect') return toast('Im Modus „Nur Erkennung“ nicht möglich');
     if (!this.allowsTotal()) return toast('In diesem Spielmodus jeden Dart einzeln eintragen');
     if (g.state.finished) return toast(this.finishedHint());
@@ -2538,6 +2644,7 @@ const master = {
     if (g.state.turn.complete || g.state.legOver) {
       // Online landete die Summe sonst beim Gegner
       if (this.mode === 'online') return toast('Aufnahme vollständig – erst „Weiter“, dann die nächste eintragen');
+      if (this.startTurnChange()) return; // wie bei einzelnen Darts: nie gleich für den nächsten Spieler
       this.action({ kind: 'next' });
       // Nach dem Weiterschalten erneut prüfen – die Summe darf nie beim Bot landen
       err = check();
@@ -2828,11 +2935,12 @@ const master = {
     const mode = settings.avgSpeech;
     if (mode === 'off' || this.mode === 'detect' || !this.game || this.isTraining()) return;
     const lang = settings.speechLang;
+    const say = (key, ...args) => this.speaker.say(phrase(lang, key, ...args), { after: true }); // Punkte und „Leg gewonnen“ nicht abschneiden
     if (this.isCricket()) {
       if (type === 'leg_completed') {
         this.game.state.players.forEach((p, i) => {
           const st = this.game.playerStats(i);
-          if (st.mpr != null) this.speaker.phrase('mpr', p.name, speakAvg(st.mpr, lang));
+          if (st.mpr != null) say('mpr', p.name, speakAvg(st.mpr, lang));
         });
       }
       return;
@@ -2842,19 +2950,19 @@ const master = {
       if (type === 'leg_completed') {
         this.game.state.players.forEach((p, i) => {
           const st = this.game.playerStats(i);
-          if (st.hitRate != null) this.speaker.phrase('hitRate', p.name, speakAvg(st.hitRate, lang));
+          if (st.hitRate != null) say('hitRate', p.name, speakAvg(st.hitRate, lang));
         });
       }
       return;
     }
     if (type === 'turn_completed' && mode === 'turn' && payload.player && !payload.checkout && !payload.corrected) {
       const a = liveAverages(this.game, payload.player.id);
-      if (a.match != null) this.speaker.phrase('average', payload.player.name, speakAvg(a.match, lang));
+      if (a.match != null) say('average', payload.player.name, speakAvg(a.match, lang));
     }
     if (type === 'leg_completed') {
       this.game.state.players.forEach((p, i) => {
         const a = liveAverages(this.game, i);
-        if (a.leg != null) this.speaker.phrase('legAverage', p.name, speakAvg(a.leg, lang));
+        if (a.leg != null) say('legAverage', p.name, speakAvg(a.leg, lang));
       });
     }
   },

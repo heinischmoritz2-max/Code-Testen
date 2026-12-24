@@ -348,6 +348,7 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
 .avg-box { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--panel-2); }
 .avg-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
 .avg-head b { color: var(--text); }
+.avg-head > span:first-child, .vs-head > span { min-width: 0; overflow-wrap: anywhere; } /* langer Name ohne Leerzeichen: umbrechen statt die Seite zu verbreitern */
 .avg-main { display: flex; align-items: baseline; gap: 10px; margin: 4px 0 8px; }
 .avg-main b { font-size: 40px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--accent); }
 .avg-main small { color: var(--muted); }
@@ -668,6 +669,28 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
 .vs-dart.sel { border-color: var(--warn); color: var(--warn); }
 .vs-total { display: flex; align-items: center; justify-content: center; min-width: 64px; font-size: 26px; font-weight: 800; }
 .vs-fix { color: var(--warn); font-weight: 600; }
+
+/* Spielerwechsel nach dem letzten Dart: Name kurz groß im Bild (Dauer --ms und Länge --len aus js/app.js).
+   Kein Schutz vor Tipps – den macht die Spiel-Steuerung; „Rückgängig“ darunter bleibt bedienbar. */
+.turn-change {
+  position: fixed; inset: 0; z-index: 45; pointer-events: none; text-align: center;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  padding: calc(16px + var(--safe-top)) max(16px, env(safe-area-inset-right, 0px)) calc(16px + var(--safe-bottom)) max(16px, env(safe-area-inset-left, 0px));
+  background: rgba(15, 17, 21, .88); animation: turn-change-veil var(--ms, 950ms) linear both;
+}
+.turn-change span { font-size: 18px; font-weight: 600; color: var(--muted); }
+.turn-change strong {
+  max-width: 100%; font-size: clamp(28px, 100vw / (var(--len, 8) * .64), 96px); font-weight: 800; line-height: 1.15; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+}
+.turn-change span, .turn-change strong { animation: turn-change var(--ms, 950ms) ease-in-out both; }
+@keyframes turn-change-veil { 0% { opacity: 0; } 16%, 58% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes turn-change {
+  0% { opacity: 0; }
+  16%, 58% { opacity: 1; filter: blur(0); }
+  100% { opacity: 0; filter: blur(6px); }
+}
+@media (prefers-reduced-motion: reduce) { .turn-change, .turn-change span, .turn-change strong { animation: none; } }
 
 /* iPad quer / große Bildschirme: Spielstand links, Tastenfeld rechts */
 @media (min-width: 861px) {

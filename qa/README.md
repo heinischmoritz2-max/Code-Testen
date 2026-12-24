@@ -4,7 +4,7 @@ Alles rund um Testen, Veröffentlichen und Wiederherstellen. Für den Alltag rei
 
 | Datei | Wofür |
 |---|---|
-| [HANDTESTS.md](HANDTESTS.md) | 28 Prüfpunkte zum Abhaken an iPad und iPhone |
+| [HANDTESTS.md](HANDTESTS.md) | 29 Prüfpunkte zum Abhaken an iPad und iPhone |
 | [BEKANNTE-PUNKTE.md](BEKANNTE-PUNKTE.md) | was offen ist und was hilft |
 | [VEROEFFENTLICHEN.md](VEROEFFENTLICHEN.md) | Netlify-Einstellungen, Checkliste, zurück zur letzten guten Version, Wiederherstellen |
 | [TESTANLEITUNG.md](TESTANLEITUNG.md) | automatische Tests einrichten und starten |

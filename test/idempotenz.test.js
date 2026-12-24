@@ -49,6 +49,10 @@ test('„Weiter“ doppelt (zwei Quellen fast gleichzeitig) wird erkannt – abs
   assert.equal(isRepeatedNext(t, t + 200, 1), false, 'neue Aufnahme hat schon einen Dart → echtes Weiter');
   assert.equal(isRepeatedNext(t, t + 200, 0, true), false, 'Leg vorbei: Weiter startet das nächste Leg');
   assert.equal(isRepeatedNext(undefined, t, 0), false);
+  assert.equal(isRepeatedNext(t, t + 3900, 0, false, true), true, 'App hat selbst weitergeschaltet: „Weiter“ aus Gewohnheit überspringt niemanden');
+  assert.equal(isRepeatedNext(t, t + 4100, 0, false, true), false);
+  assert.equal(isRepeatedNext(t, t + 200, 1, false, true), false);
+  assert.equal(isRepeatedNext(t, t + 200, 0, true, true), false);
   // Spiellogik selbst: leere Aufnahme mit „Weiter“ ist erlaubt (0 Punkte) – die Sperre sitzt davor in der App
   const g = createGame({ mode: 'x01', startScore: 501, players: P });
   ['T20', 'T20', 'T20'].forEach((n, i) => g.dart(seg(n), { rid: `a${i}` }));

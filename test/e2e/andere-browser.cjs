@@ -28,7 +28,8 @@ const { ok, ende } = require('./pruefer.cjs')(`andere-browser (${art})`);
     });
     const auf = async (modus) => { await p.goto(`${BASE}/`); await p.evaluate((m) => { localStorage.clear(); localStorage.setItem('dartcam.settings', JSON.stringify({ speech: false, commitDelay: false })); localStorage.setItem('dartcam.playMode', JSON.stringify(m)); }, modus); await p.goto(`${BASE}/?n=1#master`); await p.waitForFunction(() => window.dartcam?.master?.inited); await horchen(); };
     const stand = () => p.evaluate(() => { const s = window.dartcam.master.game.state; return { cur: s.current, scores: s.players.map((x) => x.score), fin: s.finished, darts: s.turn.darts.map((d) => d.name) }; });
-    const taste = async (...k) => { for (const x of k) await p.click(`#dart-pad [data-key="${x}"]`); };
+    const frei = () => p.waitForFunction(() => !window.dartcam.master.inputLocked()); // der Name des nächsten Spielers ist wieder weg
+    const taste = async (...k) => { await frei(); for (const x of k) await p.click(`#dart-pad [data-key="${x}"]`); };
 
     await p.goto(`${BASE}/`); await p.waitForFunction(() => window.dartcam?.master);
     ok('Startbildschirm erscheint', (await p.evaluate(() => document.querySelector('#view-home').classList.contains('active') && document.title)).startsWith('DartKamm'));
@@ -36,12 +37,21 @@ const { ok, ende } = require('./pruefer.cjs')(`andere-browser (${art})`);
     // Ganzes Spiel über die Tasten
     await auf('manual');
     await p.evaluate(() => window.dartcam.master.startMatch({ mode: 'x01', startScore: 301, legsToWin: 1 }, [{ name: 'Anna' }, { name: 'Ben' }], 'order'));
-    await taste('T', '20', 'T', '20', 'T', '20'); await p.click('#btn-next');
+    await p.evaluate(() => { const box = document.querySelector('#turn-change'); window.__z = []; new MutationObserver(() => window.__z.push(performance.now())).observe(box, { attributes: true, attributeFilter: ['hidden'] }); });
+    await taste('T', '20', 'T', '20', 'T'); // dritter Dart und sofort ein vierter Tipp, in einem Zug in der Seite
+    const w = await p.evaluate(() => {
+      const t = document.querySelector('#dart-pad [data-key="20"]'); t.click(); t.click(); document.querySelector('#btn-next').click();
+      const box = document.querySelector('#turn-change'), name = document.querySelector('#turn-change-name'); const an = name.getAnimations(); an.forEach((a) => { a.pause(); a.currentTime = 750; }); const c = getComputedStyle(name);
+      return { offen: !box.hidden, name: name.textContent, darts: window.dartcam.master.game.state.turn.darts.length, cur: window.dartcam.master.game.state.current, deckkraft: +Number(c.opacity).toFixed(2), filter: c.filter, n: an.length, ruhig: matchMedia('(prefers-reduced-motion: reduce)').matches };
+    });
+    ok('Nach dem dritten Dart: Name des nächsten Spielers, vierter Tipp und „Weiter“ gesperrt', w.offen && w.name === 'Ben' && w.darts === 3 && w.cur === 0, JSON.stringify(w));
+    ok('… blendet unscharf aus', w.ruhig ? !w.n : w.n === 1 && w.deckkraft > 0.2 && w.deckkraft < 0.8 && /blur/.test(w.filter), JSON.stringify(w));
+    await frei(); const z = await p.evaluate(() => window.__z); const ms = Math.round(z[1] - z[0]); ok('… etwa eine Sekunde', w.ruhig ? ms < 750 : ms >= 800 && ms < 1150, `${ms} ms`);
     let s = await stand(); ok('T20 T20 T20 → 121, Ben ist dran', s.scores[0] === 121 && s.cur === 1, JSON.stringify(s));
     await taste('20'); await p.click('#btn-undo'); s = await stand(); ok('Rückgängig nimmt genau einen Dart zurück', s.scores[1] === 301 && !s.darts.length);
     await taste('0', '0', '0'); await p.waitForTimeout(1200); await p.click('#btn-next');
     await taste('T', '20', 'T', '20'); s = await stand(); ok('121 − 120 = 1 → überworfen, Stand bleibt 121', s.scores[0] === 121 || /berworfen|Bust/i.test(await p.textContent('#message')), await p.textContent('#message'));
-    await p.click('#btn-next'); await p.waitForTimeout(1200); await taste('0', '0', '0'); await p.click('#btn-next');
+    await p.click('#btn-next'); await p.waitForTimeout(1200); await taste('0', '0', '0'); await frei();
     await p.reload(); await p.waitForFunction(() => window.dartcam?.master?.inited); await horchen();
     s = await stand(); ok('Neuladen mitten im Spiel: Stand bleibt', s.scores.join() === '121,301' && s.cur === 0, JSON.stringify(s));
     await taste('T', '20', 'T', '7', 'D', '20'); s = await stand(); ok('Checkout 121 (T20 T7 D20) gewinnt', s.fin && /Anna/.test(await p.textContent('#message')), await p.textContent('#message'));

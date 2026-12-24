@@ -28,10 +28,13 @@ const isFinisher = (s, outMode) =>
  * Korrekturfenster/Ziehen, iPhone, Bluetooth-Pedal). Ein zweites „Weiter“ kurz nach dem ersten, während die neue
  * Aufnahme noch leer ist, würde den nächsten Spieler mit 0 überspringen → als Doppelung verwerfen.
  * Eine absichtlich leere Aufnahme (alle Darts daneben) bleibt möglich: einfach etwas später „Weiter“.
+ * Hat die App selbst weitergeschaltet (auto), gilt länger: Wer aus Gewohnheit nach dem dritten Dart noch „Weiter“ tippt,
+ * tut das erst nach einem Blick auf den Stand.
  */
 export const REPEAT_NEXT_MS = 1500;
-export function isRepeatedNext(lastNextAt, now, dartsInTurn, legOver = false) {
-  return !legOver && dartsInTurn === 0 && Number.isFinite(lastNextAt) && now - lastNextAt >= 0 && now - lastNextAt < REPEAT_NEXT_MS;
+export const REPEAT_NEXT_AUTO_MS = 4000;
+export function isRepeatedNext(lastNextAt, now, dartsInTurn, legOver = false, auto = false) {
+  return !legOver && dartsInTurn === 0 && Number.isFinite(lastNextAt) && now - lastNextAt >= 0 && now - lastNextAt < (auto ? REPEAT_NEXT_AUTO_MS : REPEAT_NEXT_MS);
 }
 
 export class X01Game {

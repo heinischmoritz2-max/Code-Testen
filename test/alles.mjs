@@ -82,6 +82,7 @@ const TESTS = [
   T('geraeteprofile', 'Ein Spiel mit Fingertipps auf 19 nachgestellten Geräten: Tastengröße, Seitenbreite', { gruppe: 'verbindung', ohneOrdner: true }),
   T('speicher', 'Voller Speicher und zwei offene Fenster: keine Daten gehen still verloren', { gruppe: 'verbindung', ohneOrdner: true }),
   T('zufallstippen', 'Wahllos auf alles tippen (6 × 400): kein Absturz, kein Unsinn, keine Sackgasse', { gruppe: 'verbindung', ohneOrdner: true }),
+  T('spielerwechsel', 'Manueller Modus: Name des nächsten Spielers, Eingabesperre, Rückgängig, Bot, alle Spielarten, 7 Größen', { gruppe: 'allein', ohneOrdner: true }),
   T('dauerlast', 'Langer Spielabend: 45 Spiele, 120 Dialoge, 15 Kamerastarts – Speicher und Tempo bleiben gleich', { gruppe: 'allein', ohneOrdner: true }),
   T('darstellung', '13 Bildschirmgrößen, alle Spiele und Dialoge: nichts ragt heraus', { gruppe: 'allein', ohneOrdner: true }),
 ];

@@ -77,12 +77,13 @@ export class Speaker {
 
   get available() { return typeof window !== 'undefined' && 'speechSynthesis' in window; }
 
-  say(text) {
+  /** @param {{after?:boolean}} opts after: an die laufende Ansage anhängen (Schnitt nach den Punkten), statt sie abzuschneiden */
+  say(text, { after = false } = {}) {
     const s = this.getSettings();
     if (!s.speech || !this.available || !text) return;
     try {
       // Rückstau vermeiden: höchstens zwei Ansagen in der Warteschlange
-      if (speechSynthesis.pending && speechSynthesis.speaking) speechSynthesis.cancel();
+      if (!after && speechSynthesis.pending && speechSynthesis.speaking) speechSynthesis.cancel();
       const lang = LANGS[s.speechLang] || LANGS.de;
       const u = new SpeechSynthesisUtterance(String(text));
       u.lang = lang;

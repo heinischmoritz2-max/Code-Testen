@@ -50,6 +50,7 @@
   <link rel="modulepreload" href="js/lens.js">
   <link rel="modulepreload" href="js/placement.js">
   <link rel="modulepreload" href="js/keypad.js">
+  <link rel="modulepreload" href="js/turnchange.js">
   <link rel="modulepreload" href="js/scrollanchor.js">
   <link rel="modulepreload" href="js/camregistry.js">
   <link rel="modulepreload" href="js/camcenter.js">
@@ -333,6 +334,12 @@
         </div>
       </section>
     </main>
+    <!-- Manueller Modus: Name des nächsten Spielers nach dem letzten Dart. Nur Anzeige – gesperrt wird in js/app.js (inputLocked) -->
+    <div class="turn-change" id="turn-change" aria-hidden="true" hidden>
+      <span id="turn-change-label"></span>
+      <strong id="turn-change-name" dir="auto"></strong>
+    </div>
+    <div class="visually-hidden" id="turn-change-live" role="status"></div>
   </section>
 
   <!-- ===================== Zusatzkamera ===================== -->
@@ -649,7 +656,7 @@
       </label>
       <label class="check"><input type="checkbox" name="commitDelay"> Korrekturzeit vor dem Werten</label>
       <label class="field">Korrekturzeit in Sekunden <input type="number" name="commitSeconds" min="1" max="30" step="1" value="5"></label>
-      <p class="muted small">Jeder Wurf wird sofort angesagt, aber erst nach der Korrekturzeit an andere Apps gemeldet und die nächste Aufnahme freigegeben. In dieser Zeit kann korrigiert werden. Ist die Funktion aus, wird sofort gewertet. Nicht sicher erkannte Darts werden nie gewertet – sie müssen eingetragen werden.</p>
+      <p class="muted small">Jeder Wurf wird sofort angesagt, aber erst nach der Korrekturzeit an andere Apps gemeldet und die nächste Aufnahme freigegeben. In dieser Zeit kann korrigiert werden. Ist die Funktion aus, wird sofort gewertet. Im manuellen Modus mit mehreren Spielern geht es gleich nach dem letzten Dart zum nächsten Spieler – falsch getippt? „Rückgängig“. Nicht sicher erkannte Darts werden nie gewertet – sie müssen eingetragen werden.</p>
       <label class="check"><input type="checkbox" name="fillMiss"> Beim Ziehen auch mit weniger als 3 erkannten Darts weiterschalten (fehlende zählen als 0 – im Korrekturfenster prüfen)</label>
       <fieldset class="field-group"><legend>Eintrag-Hilfe: zeigt, was du in der anderen App eintippst</legend>
         <label class="check"><input type="checkbox" name="appDartcounter"> DartCounter</label>

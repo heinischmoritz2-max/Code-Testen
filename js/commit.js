@@ -124,6 +124,9 @@ export class CommitManager {
     return this.startCountdown(view);
   }
 
+  /** Aufnahme ist wieder offen (Dart zurückgenommen oder korrigiert): nicht mehr von selbst weiterschalten. */
+  dropAdvance() { this.advance = false; }
+
   startCountdown(view) {
     const restarted = this.countdown?.key === view.key;
     if (restarted && this.countdown.signature === view.signature) return 'running';

@@ -51,6 +51,7 @@ test('Sprachausgabe: Schalter, Stimme, Rückstau und Freischalten durch Berühru
     sp.say(''); assert.equal(log.length, 3, 'leerer Text bleibt still');
     s.speech = false; sp.say('26'); assert.equal(log.length, 3, 'ausgeschaltet bleibt still');
     s.speech = true; synth.pending = synth.speaking = true; sp.say('45'); assert.equal(log[3], 'cancel'); assert.equal(log[4].text, '45');
+    sp.say('Schnitt 60', { after: true }); assert.equal(log[5].text, 'Schnitt 60', 'angehängt, nichts abgeschnitten'); log.pop();
     assert.equal(sp.unlock(), true); assert.equal(log[5].volume, 0); assert.equal(sp.unlock(), true); assert.equal(log.length, 6, 'nur einmal freischalten');
     globalThis.window = {}; const ohne = new Speaker(() => s); ohne.say('1'); assert.equal(ohne.unlock(), true); assert.equal(log.length, 6, 'Gerät ohne Sprachausgabe');
   } finally {

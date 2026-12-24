@@ -102,6 +102,7 @@ const ok = (n, c, i = '') => { results.push(!!c); console.log(`${c ? 'OK    ' : 
   ok('Zwei Ziele: zwei Karten, unabhängig', await q.$$eval('#transfer-cards .tcard', (l) => l.length) === 2);
   await q.click('#transfer-cards [data-id=dartcounter] [data-t=confirm]'); await q.waitForTimeout(80);
   ok('DartCounter bestätigt, Darts Scorer noch offen', await q.evaluate(() => { const t = window.dartcam.master.transfer; return t.get('dartcounter').queue.length === 0 && t.get('dartsscorer180').queue.length === 1; }));
+  await q.waitForFunction(() => !window.dartcam.master.turnChange.active);
   await q.evaluate(() => { const m = window.dartcam.master; m.undoLast(); m.undoLast(); }); // „Weiter“ und dritter Dart
   await darts(q, ['S20']); await q.waitForTimeout(150);
   ok('Rückgängig und neu: DartCounter „statt 180“, Darts Scorer einfach 140', /DartCounter.*140 \| Anna – statt 180 eintragen.*Darts Scorer 180.*140 \| Anna – eintragen/.test(await card(q)), await card(q));

@@ -7,10 +7,10 @@ Stand 24.12.2026. „Geprüft“ heißt: automatisch gestartet und bedient. Ein 
 | Browser | Version | Was lief | Ergebnis |
 |---|---|---|---|
 | Chromium (Technik von Chrome, Edge, Brave) | 158 | alle Tests | bestanden |
-| Microsoft Edge | 155 | alle Tests | bestanden |
-| Firefox | 153 ESR | 13 Kernprüfungen | 13 von 13 |
-| WebKitGTK (Technik von Safari, aber unter Linux) | 2.52.6 | 13 Kernprüfungen | 13 von 13 |
-| Safari auf dem Mac (Rechner bei GitHub) | 27.2 | 13 Kernprüfungen | 13 von 13 |
+| Microsoft Edge | 155 | alle Tests (Stand v39), Spielerwechsel (v40) | bestanden |
+| Firefox | 153 ESR | 16 Kernprüfungen (seit v40) | 16 von 16 |
+| WebKitGTK (Technik von Safari, aber unter Linux) | 2.52.6 | 16 Kernprüfungen (seit v40) | 16 von 16 |
+| Safari auf dem Mac (Rechner bei GitHub) | 27.2 | 13 Kernprüfungen (Stand v39, ohne Spielerwechsel) | 13 von 13 |
 | Safari im iPad-Simulator (iPad Pro 11) | 18.5 | 7 der 13 Prüfungen, dann Abbruch | Start und Schnittstelle bestanden, 5 **nicht bestanden**: einzelne Tipps kamen nicht an. Ursache **offen** (App oder Fernsteuerung) |
 | Safari im iPhone-Simulator (iPhone 16 Pro) | 18.5 | 7 der 13 Prüfungen, dann Abbruch | Start, erste Aufnahme und Schnittstelle bestanden, 4 **nicht bestanden**, gleiche Ursache **offen** |
 | Safari auf echtem iPad und iPhone | – | – | **nicht geprüft**, dafür [HANDTESTS.md](HANDTESTS.md) |
@@ -18,6 +18,9 @@ Stand 24.12.2026. „Geprüft“ heißt: automatisch gestartet und bedient. Ein 
 **Die 13 Kernprüfungen:** Start, ein Spiel über 301 mit Überwerfen, Rückgängig, Neuladen und Checkout 121, Schnittstelle, 57 Ansichten
 und Dialoge ohne seitliches Rollen, Kamerabild kommt an der Erkennung an, Start ohne Internet, keine Skriptfehler, kein Verstoß gegen
 die Sicherheitsregel.
+
+**Drei weitere seit v40:** Einblendung beim Spielerwechsel mit richtigem Namen, Tasten währenddessen gesperrt, Ausblenden mit Unschärfe
+und danach der nächste Spieler.
 
 **WebKitGTK ist nicht Safari.** Es benutzt dieselbe Technik für Seitenaufbau und Skripte, aber andere Kamera-, Ton- und Bedienteile.
 Die Kamera war in allen Browsern ein künstliches Bild.

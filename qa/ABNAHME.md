@@ -83,6 +83,20 @@ Gleicher Stand der App (v39), alles noch einmal von vorn:
 lag am Test, nicht an der App. Er entscheidet jetzt am Element selbst. Gegenprobe: gleiche Lage nachgestellt (alt: Fehler, neu: bestanden),
 ein absichtlich eingebauter Kontrastfehler wird weiter gefunden.
 
+## Spielerwechsel im manuellen Modus (v40, 24.12.2026)
+
+Neu: Nach dem letzten Dart steht 0,95 s der Name des nächsten Spielers im Bild, solange nimmt die App keine Eingabe an.
+
+| Prüfung | Ergebnis |
+|---|---|
+| Vollständiges Paket in Chromium | 43 von 43 (1248 Einzelprüfungen) |
+| Eigener Test `spielerwechsel` in Chromium und Edge | je 80 von 80 |
+| Unit-Tests | 477 von 477 |
+| Firefox und WebKitGTK: Kernprüfungen mit Spielerwechsel | je 16 von 16 |
+| 19 absichtlich eingebaute Fehler | alle bemerkt, einer erst nach einem zusätzlichen Test |
+| Bilder in sieben Bildschirmgrößen angesehen | Name mittig und vollständig |
+| Echtes iPad und iPhone | **nicht geprüft**, dafür Handtest H23 in [HANDTESTS.md](HANDTESTS.md) |
+
 ## Urteil
 
 | Teil | Stand |

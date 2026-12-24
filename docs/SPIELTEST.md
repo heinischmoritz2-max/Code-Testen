@@ -28,13 +28,13 @@ Vorbereitung: Auf dem Startbildschirm **„Manueller Dartmodus“** tippen → �
 | Nr | Schritt | Erwartet | Art |
 |---|---|---|---|
 | M1 | Beim ersten Öffnen im manuellen Modus auf das iPhone/iPad achten. | **Keine** Frage nach Kamerazugriff. Oben steht „✍︎ Manuell“, keine Kamera-Bedienung, kein Kamerasymbol. | [Simuliert ✓] [Gerät] |
-| M2 | Spieler 1: **Triple, 20** dreimal → „Weiter“. | 501 → **321**. „Weiter“ wechselt sofort zu Spieler 2. | [Simuliert ✓] [Gerät] |
-| M3 | Spieler 2: **Single, 20 · Double, 20 · 25** → „Weiter“. | 501 → **416** (20 + 40 + 25). Nach jedem Dart springt die Auswahl auf **Single** zurück. | [Simuliert ✓] [Gerät] |
-| M4 | Spieler 1: dreimal Triple 20 → „Weiter“. | 321 → **141**. | [Simuliert ✓] [Gerät] |
+| M2 | Spieler 1: **Triple, 20** dreimal. | 501 → **321**. Knapp eine Sekunde steht groß „Nächster Spieler“ mit dem Namen von Spieler 2, dann ist er dran. | [Simuliert ✓] [Gerät] |
+| M3 | Spieler 2: **Single, 20 · Double, 20 · 25**. | 501 → **416** (20 + 40 + 25). Nach jedem Dart springt die Auswahl auf **Single** zurück. | [Simuliert ✓] [Gerät] |
+| M4 | Spieler 1: dreimal Triple 20. | 321 → **141**. | [Simuliert ✓] [Gerät] |
 | M5 | Spieler 2: Triple 20, dann **Rückgängig**. | Nur dieser eine Dart verschwindet (416). | [Simuliert ✓] [Gerät] |
-| M6 | Triple 19 eintragen, dann den Dart **antippen** und Triple 20 tippen (Korrigieren). Dann zweimal **0** (Miss), „Weiter“. | T19 wird zu T20 → **356**. Miss zählt 0. | [Simuliert ✓] [Gerät] |
-| M7 | Spieler 1: Triple 20, Triple 20, **20** (Rest 1). | **Überworfen (Bust)**, Stand bleibt **141**. „Weiter“. | [Simuliert ✓] [Gerät] |
-| M8 | Spieler 2: **50, 50, 0** → „Weiter“. | 356 → **256**. | [Simuliert ✓] [Gerät] |
+| M6 | Triple 19 eintragen, dann den Dart **antippen** und Triple 20 tippen (Korrigieren). Dann zweimal **0** (Miss). | T19 wird zu T20 → **356**. Miss zählt 0. | [Simuliert ✓] [Gerät] |
+| M7 | Spieler 1: Triple 20, Triple 20, **20** (Rest 1). | **Überworfen (Bust)**, Stand bleibt **141**; die Einblendung sagt „Überworfen · Nächster Spieler“. | [Simuliert ✓] [Gerät] |
+| M8 | Spieler 2: **50, 50, 0**. | 356 → **256**. | [Simuliert ✓] [Gerät] |
 | M9 | Oben links ‹ zum Startbildschirm. | „▶ Spiel fortsetzen · … · Manueller Dartmodus“. Antippen → Stand unverändert. | [Simuliert ✓] [Gerät] |
 | M10 | App ganz schließen (vom Home-Bildschirm wegwischen) und neu öffnen. | Manueller Modus, Stand 141 : 256, Spieler 1 dran. | [Simuliert ✓] Neuladen · [Gerät] |
 | M11 | Spieler 1: **Triple 20, Triple 19, Double 12**. | Checkout 141 → „🏆 … gewinnt das Spiel!“ | [Simuliert ✓] [Gerät] |
@@ -42,6 +42,8 @@ Vorbereitung: Auf dem Startbildschirm **„Manueller Dartmodus“** tippen → �
 | M13 | Gerät drehen (hoch ↔ quer), iPhone und iPad. | Nichts ragt seitlich heraus; „Weiter“ ist ohne Scrollen sichtbar (iPhone SE: knapp); Tasten gut zu treffen. | [Simuliert ✓] Größen · [Gerät] |
 | M16 | Drei Runden werfen (z. B. 180, 85, 60), einmal überwerfen. Im Kameramodus wiederholen. | Neben dem Rest stehen blass die letzten **zwei** Runden, neueste oben (z. B. „Bust“ über „60“); ältere verschwinden; neues Leg beginnt leer. Gleich im Kameramodus. | [Simuliert ✓] [Gerät] |
 | M15 | Oben auf **🔊** tippen, dann einen Besuch eintragen. Noch einmal tippen (🔇 → 🔊). App neu öffnen. | Nach dem ersten Tipp: „🔇 Caller aus“, **keine** Ansage. Nach dem zweiten: Ansagen wieder da. Die Wahl bleibt nach dem Neuöffnen erhalten. | [Simuliert ✓] [Gerät] (Ton) |
+| M17 | Dreimal schnell auf **20** und sofort weiter wild auf andere Tasten tippen, solange der Name im Bild steht. | Genau drei Darts, **keiner** beim nächsten Spieler. Danach zählt der erste Tipp wieder normal. | [Simuliert ✓] [Gerät] |
+| M18 | Dritten Dart falsch eintragen, sofort **Rückgängig** (noch während der Name steht). Dasselbe noch einmal, aber erst danach. | Erst: Nur der dritte Dart ist weg, kein Wechsel. Danach: Die volle Aufnahme ist wieder da; Dart antippen, korrigieren, „Weiter“. | [Simuliert ✓] [Gerät] |
 | M14 | Mitten im Spiel oben auf „✍︎ Manuell“ tippen. | Rückfrage „Ein Spiel läuft … bleibt erhalten“. Abbrechen → bleibt manuell. Bestätigen → Kameramodus mit **demselben** Spielstand. | [Simuliert ✓] [Gerät] |
 
 Simuliert heißt hier: Chromium mit den Bildschirmgrößen 375×667, 390×844, 430×932, 844×390, 820×1180 und
@@ -50,7 +52,7 @@ Simuliert heißt hier: Chromium mit den Bildschirmgrößen 375×667, 390×844, 4
 
 ## Teil A – Zählen
 
-Vorbereitung: Neues Spiel **501**, zwei Spieler, Korrekturfenster an (Standard 5 s).
+Vorbereitung: Kameramodus, neues Spiel **501**, zwei Spieler, Korrekturfenster an (Standard 5 s). Für A1 bis A3 noch keine Kamera starten.
 
 | Nr | Schritt | Erwartet | Art |
 |---|---|---|---|
