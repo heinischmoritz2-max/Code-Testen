@@ -39,7 +39,7 @@
 - [x] Sicherheitsprüfung, fremde Pakete, keine Geheimnisse in Dateien und Git-Geschichte
 - [x] Leistung und Dauerbetrieb gemessen ([LEISTUNG.md](LEISTUNG.md)), auf einem Testrechner
 - [x] Bedienhilfen geprüft ([BEDIENHILFEN.md](BEDIENHILFEN.md))
-- [~] Browser: Chromium, Edge, Firefox und WebKit unter Linux geprüft; Safari auf dem Mac 13 von 13; in den Simulatoren für iPad und iPhone gehen Tipps verloren, Ursache offen (siehe [BROWSER-GERAETE.md](BROWSER-GERAETE.md))
+- [~] Browser: Chromium, Edge, Firefox und WebKit unter Linux geprüft; Safari auf dem Mac 13 von 13; in den Simulatoren für iPad und iPhone gehen Tipps verloren, Ursache offen, siehe [B-17](BEKANNTE-PUNKTE.md) (Einzelheiten: [BROWSER-GERAETE.md](BROWSER-GERAETE.md))
 
 ## Zwölf Schlussprüfungen
 

@@ -1,6 +1,6 @@
 # Dateiabgleich
 
-Seite: https://dartkamm-app.netlify.app · geprüft 2026-12-24T04:30:48.582Z · erzeugt mit `scripts/dateiabgleich.mjs` · „geändert“ meint: seit Stand e7b4b6c
+Seite: https://dartkamm-app.netlify.app · geprüft 2026-12-24T06:18:30.801Z · erzeugt mit `scripts/dateiabgleich.mjs` · „geändert“ meint: seit Stand e7b4b6c
 
 | Klasse | Dateien |
 |---|---|
