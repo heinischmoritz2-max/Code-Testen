@@ -8,7 +8,7 @@ Nachweisen, dass DartKamm nach dem Umzug vollständig ist, richtig zählt, gesch
 
 | Bereich | Automatisch | Von Hand |
 |---|---|---|
-| Regeln und Rechnen (alle 9 Spiele, Legs, Sätze, Checkout-Wege, Average) | `unit`, `manueller-modus`, `weitere-spiele`, `around-the-clock`, `cricket-heatmap-sicherung`, `checkout-trainer-verlauf` | H10–H19 |
+| Regeln und Rechnen (alle 9 Spiele, Legs, Sätze, Checkout-Wege, Average) | `unit` mit zweiter Auswertung (`gegenrechner.test.js`), `manueller-modus`, `weitere-spiele`, `around-the-clock`, `cricket-heatmap-sicherung`, `checkout-trainer-verlauf` | H10–H19 |
 | Eingabe, Rückgängig, Korrigieren, Neuladen | `tastenfeld`, `zaehlen-integritaet`, `timer-streifen`, `seite-bleibt-stehen` | H11, H14, H16 |
 | Erkennung per Kamera | `normal`, `schwierig`, `bulloff`, `weiter-vor-ziehen`, `mehrere-kameras-*`, `fischauge` (gezeichnete Videos) | H30–H33, docs/TESTPLAN.md |
 | Kameras verwalten, USB, Bluetooth | `kameraverwaltung`, `usb-hub`, `bluetooth-ui`, `hintergrund`, `live-video` | H33, H34, docs/SPIELTEST.md |
@@ -37,8 +37,17 @@ Einzelne Tests mit Erklärung: `npm run test:alles -- liste`. Anleitung: [TESTAN
 
 ## Taugen die Tests etwas?
 
-Gegenprobe: 13 Fehler wurden absichtlich in die App eingebaut (falsches Überwerfen, Punkte doppelt gezählt, Schutz abgeschaltet …).
-Die Tests haben alle 13 erkannt. Beim ersten Durchgang waren es 12; der Test für Kameradaten wurde deshalb verbessert.
+Drei Gegenproben an einer Kopie des Projekts:
+
+1. **13 grobe Fehler** absichtlich eingebaut (falsches Überwerfen, Punkte doppelt gezählt, Schutz abgeschaltet …): alle 13 erkannt.
+   Beim ersten Durchgang waren es 12; der Test für Kameradaten wurde deshalb verbessert.
+2. **328 Mini-Fehler** in den Rechen-Modulen, je einer (zum Beispiel „größer“ statt „größer oder gleich“): Die Rechen-Tests erkannten
+   zuerst 203, nach 26 zusätzlichen Tests (`testluecken.test.js`) und dem Gegenrechner **279 (85 %)**. Die übrigen 49 wurden
+   einzeln durchgesehen: gleichwertige Schreibweisen, Schutzabfragen gegen unmögliche Eingaben und Grenzwerte der
+   Kamera-Auswertung, die sich um einen Hauch verschieben. Ein falsches Spielergebnis war nicht dabei.
+   Beim Zugangsschutz: 50 von 60 erkannt, keiner der übrigen öffnet die App für Fremde.
+3. **Gegenrechner** (`gegenrechner.test.js`): Eine zweite, unabhängig geschriebene Auswertung aller Spielregeln läuft mit zufälligen
+   Spielen, Rückgängig und Korrekturen mit. 24 000 Spiele, keine Abweichung. Eingebaute Regelfehler schlagen dort an.
 
 ## Testdaten
 

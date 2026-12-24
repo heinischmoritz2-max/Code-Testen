@@ -9,6 +9,7 @@ import { liveAverages, dartsNeeded } from '../js/average.js';
 import { BullOff } from '../js/bulloff.js';
 import { fuseDetections } from '../js/fusion.js';
 import { BACKUP_FORMAT, mergeData, parseBackup } from '../js/backup.js';
+import { describeTraining, trainingLobbyKey } from '../js/training.js';
 import { MeasureLog, wireRuleReport } from '../js/measure.js';
 import { PlayerStore } from '../js/players.js';
 
@@ -212,4 +213,45 @@ test('Sicherung laden: falsche Dateien werden verständlich abgelehnt, Namensdop
 test('Profile: „Rückgängig“ nach Spielende nimmt nur das letzte Spiel heraus', () => {
   const st = new PlayerStore({ load: () => null, save: () => {} }); const a = st.create('Anna'); const spiel = (cfg = {}) => { const g = new X01Game({ startScore: 101, players: ['Anna'], ...cfg }); wirf(g, 'T20', 'S1', 'D20'); st.recordMatch(g, [{ profileId: a.id }]); return g.config.id; };
   const eins = spiel(), zwei = spiel(); assert.equal(st.unrecordMatch(zwei), true); assert.deepEqual(st.history.map((h) => h.id), [eins]); assert.equal(st.summary(a.id).matches, 1); assert.equal(st.history[0].setsToWin, undefined);
+});
+
+test('Sicherung: jedes Spiel im Verlauf kommt unverändert zurück – alle Spielarten und Varianten', () => {
+  const st = new PlayerStore({ load: () => null, save: () => {} }); const a = st.create('Anna'), b = st.create('Ben');
+  const varianten = [
+    { startScore: 101, outMode: 'single', legsToWin: 2, setsToWin: 2 }, { startScore: 101, inMode: 'double' }, { mode: 'atc', atcHit: 'double', atcBull: true, atcJump: true }, { mode: 'cricket', cricketVariant: 'cutthroat' }, { mode: 'cricket', cricketVariant: 'standard' },
+    { mode: 'c121', coStart: 60, coRounds: 2, coVisits: 1, coFail: 'reset' }, { mode: 'bobs27', bobsBull: false, bobsMinus: true }, { mode: 'shanghai', shRounds: 20, shWin: false }, { mode: 'halveit' }, { mode: 'highscore', hsRounds: 2 }, { mode: 'cotrain', ctRange: 'low', ctRounds: 2, ctVisits: 1 },
+  ];
+  for (const v of varianten) {
+    const g = createGame({ mode: 'x01', ...v, players: ['Anna', 'Ben'] }); let i = 0;
+    while (!g.state.finished && i++ < 4000) {
+      if (!g.canThrow()) { g.next(); continue; }
+      const t = g.targetOf?.(), rest = g.state.players[g.state.current].score, m = g.config.mode;
+      wirf(g, m === 'cricket' ? (g.openNumbers()[0] === 25 ? '50' : g.openNumbers()[0] ? `T${g.openNumbers()[0]}` : 'T20') : m === 'atc' ? (t === 25 ? '50' : `D${t}`) : t?.n ? (t.n === 25 ? '50' : `D${t.n}`) : t ? 'T16' : g.config.inMode === 'double' && rest > 40 ? 'D20' : rest > 40 ? 'S20' : rest % 2 ? 'S1' : `D${rest / 2}`);
+    }
+    assert.ok(g.state.finished, JSON.stringify(v)); st.recordMatch(g, [{ profileId: a.id }, { profileId: b.id }]);
+  }
+  const vorher = JSON.parse(JSON.stringify({ players: st.players, history: st.history })); assert.equal(vorher.history.length, varianten.length);
+  const { backup, summary } = parseBackup(JSON.stringify({ format: BACKUP_FORMAT, data: { players: vorher } })); assert.equal(summary.skipped, 0);
+  const ohneLeer = (x) => (Array.isArray(x) ? x.map(ohneLeer) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([, w]) => w !== undefined && w !== null && w !== false && !(Array.isArray(w) && !w.length)).map(([k, w]) => [k, ohneLeer(w)])) : x);
+  vorher.history.forEach((h, k) => assert.deepEqual(ohneLeer(JSON.parse(JSON.stringify(backup.data.players.history[k]))), ohneLeer(h), h.mode));
+  assert.deepEqual(ohneLeer(JSON.parse(JSON.stringify(backup.data.players.players))), ohneLeer(vorher.players));
+});
+
+test('Korrekturfenster: Anhalten, Verlassen und Stoppen treffen nur die richtige Aufnahme', () => {
+  let t = 0; const uhr = { list: [], setTimeout(f, ms) { this.list.push({ f, at: t + ms }); return this.list.length; }, clearTimeout(id) { if (id) this.list[id - 1] = null; } };
+  const lauf = (ms) => { t += ms; uhr.list.forEach((x, i) => { if (x && x.at <= t) { uhr.list[i] = null; x.f(); } }); };
+  const gewertet = []; const cm = new CommitManager({ getDelayMs: () => 5000, now: () => t, timers: uhr, emit: (art) => gewertet.push(art) });
+  const v = (key) => ({ key, complete: true, hasUnknown: false, signature: `${key}-60`, dartKeys: [], darts: [] });
+  cm.startCountdown(v('a')); cm.stopCountdown('b'); assert.ok(cm.countdown, 'fremder Schlüssel stoppt nichts'); cm.stopCountdown('a'); assert.equal(cm.countdown, null);
+  cm.startCountdown(v('c')); cm.pause(); assert.equal(cm.countdown.paused, true); lauf(60000); assert.deepEqual(gewertet, [], 'angehalten wird nicht gewertet'); cm.pause(); assert.equal(cm.countdown.paused, true);
+  cm.stopCountdown(); cm.pause(); assert.equal(cm.countdown, null);
+});
+
+test('Trainingsspiele: Texte, Lobby-Schlüssel und Anzeige', () => {
+  assert.equal(describeTraining({ mode: 'highscore' }), 'Highscore (10 Aufnahmen)'); assert.equal(describeTraining({ mode: 'highscore', hsRounds: 5 }), 'Highscore (5 Aufnahmen)'); assert.equal(describeTraining({ mode: 'halveit' }), 'Halve-It'); assert.ok(describeTraining({ mode: 'c121', coStart: 121 }).includes('121')); assert.equal(describeTraining({ mode: 'x01' }), '');
+  assert.deepEqual([{ mode: 'highscore' }, { mode: 'highscore', hsRounds: 5 }, { mode: 'bobs27' }, { mode: 'bobs27', bobsBull: false, bobsMinus: true }, { mode: 'shanghai', shRounds: 20, shWin: true }, { mode: 'c121', coVisits: 2 }, { mode: 'x01' }].map(trainingLobbyKey), ['hs-10', 'hs-5', 'b27-b', 'b27-m', 'sh-20-w', 'c121-121-10-2-s', null]);
+  const g = createGame({ mode: 'c121', coStart: 121, coRounds: 2, coVisits: 2, players: ['A'] }); const zeile = () => [g.chips(0)[1], g.chips(0)[3], g.turnInfo(g.summary()).label];
+  assert.deepEqual(zeile(), ['Versuch 1/2', 'Darts übrig 6', 'Aufnahme 1/2']); wirf(g, 'S1', 'S1', 'S1', '>'); assert.deepEqual(zeile(), ['Versuch 1/2', 'Darts übrig 3', 'Aufnahme 2/2']); wirf(g, '>'); assert.deepEqual(zeile(), ['Versuch 2/2', 'Darts übrig 6', 'Aufnahme 1/2']); wirf(g, '>', '>'); assert.equal(g.chips(0)[1], 'Versuch 2/2'); assert.equal(g.state.finished, true);
+  const h = createGame({ mode: 'highscore', hsRounds: 3, players: ['A'] }); wirf(h, 'T20', '>'); assert.equal(h.playerStats(0).rounds, 1); assert.deepEqual(h.state.turns[0].darts, ['T20', 'Miss', 'Miss']); assert.deepEqual([h.state.turns[0].dartsUsed, h.state.turns[0].total], [3, false]); assert.equal(h.total(100), true); wirf(h, '>'); assert.equal(h.state.turns[1].total, true);
+  const c = createGame({ mode: 'cricket', players: ['A', 'B'] }); wirf(c, 'T20', '>', 'T20', 'T19', 'T18', '>'); assert.deepEqual(c.state.turns.map((x) => [x.darts, x.dartsUsed]), [[['T20', 'Miss', 'Miss'], 3], [['T20', 'T19', 'T18'], 3]]);
 });
