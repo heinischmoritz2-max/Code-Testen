@@ -16,7 +16,8 @@ async function lauf(b, seed) {
   p.on('dialog', (d) => { spur.push(`Frage „${d.message().slice(0, 40)}“`); (r() < .7 ? d.accept(d.type() === 'prompt' ? wahl(TEXTE) : undefined) : d.dismiss()).catch(() => {}); });
   p.on('popup', (x) => x.close().catch(() => {})); c.on('page', (x) => { if (x !== p) x.close().catch(() => {}); });
   await p.route((u) => !u.href.startsWith(BASE) && u.protocol.startsWith('http'), (x) => x.abort()); // nichts verlässt den Rechner
-  await p.addInitScript(() => { if (!location.protocol.startsWith('http')) return; if (!localStorage.getItem('dartcam.settings')) localStorage.setItem('dartcam.settings', JSON.stringify({ speech: false, commitDelay: false })); });
+  // Jeder dritte Lauf mit den Werkseinstellungen (Korrekturfenster und Ansagen an), sonst ohne Wartezeit
+  await p.addInitScript((werk) => { if (!location.protocol.startsWith('http')) return; if (!werk && !localStorage.getItem('dartcam.settings')) localStorage.setItem('dartcam.settings', JSON.stringify({ speech: false, commitDelay: false })); }, seed % 3 === 0);
   await p.goto(BASE); await p.waitForFunction(() => window.dartcam?.master);
   for (let i = 0; i < TIPPS; i++) {
     const w = r();

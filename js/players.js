@@ -31,7 +31,7 @@ function readable(d) {
 }
 
 export class PlayerStore {
-  /** @param {{load:()=>any, save:(d:any)=>void}} storage */
+  /** @param {{load:()=>any, save:(d:any)=>boolean|void}} storage */
   constructor(storage) {
     this.storage = storage;
     const d = readable(storage?.load());

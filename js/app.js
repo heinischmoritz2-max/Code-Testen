@@ -1754,7 +1754,7 @@ const master = {
 
   /**
    * Führt eine Spielaktion aus. Im Online-Spiel als Gast wird sie an den Host geschickt.
-   * @param {{kind:'dart'|'unknown'|'next'|'undo'|'correct'|'flag', n?, m?, p?, index?}} a
+   * @param {{kind:'dart'|'unknown'|'next'|'undo'|'correct'|'flag', n?, m?, p?, index?, rid?}} a
    */
   action(a, from = 'me') {
     // Beim Ausbullen läuft noch kein Spiel: „Weiter“ wirft nach einem Gleichstand neu, alles andere hat keine Wirkung

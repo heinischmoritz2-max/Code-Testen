@@ -14,6 +14,7 @@ Neue Funktionen wurden bei dieser Prüfung bewusst **nicht** eingebaut. Hier ste
 
 | Vorschlag | Nutzen | Risiko, wenn man es lässt |
 |---|---|---|
+| Erinnerung in der App: „Letzte Sicherung vor … Wochen“ | Daten liegen nur auf dem Gerät, Safari darf sie unter Umständen löschen ([B-16](BEKANNTE-PUNKTE.md)) | Statistik kann verloren gehen |
 | Eigener Vermittlungsserver für iPad und iPhone | unabhängig vom öffentlichen Dienst PeerJS | fällt der Dienst aus, lassen sich Geräte nicht neu koppeln |
 | `js/app.js` (rund 4.200 Zeilen) schrittweise aufteilen | spätere Änderungen werden einfacher und sicherer | keine Folge für Nutzer |
 | Zwei-Faktor-Anmeldung bei Netlify und GitHub | wer in die Konten kommt, kann die App ändern | siehe [SICHERHEIT.md](SICHERHEIT.md) S-11 |
