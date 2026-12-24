@@ -138,3 +138,16 @@ test('Letzten Dart zurückgenommen: gespeichertes Spiel wird herausgenommen und 
   assert.equal(ps.summary(b.id).wins, 1);
   assert.equal(ps.summary(b.id).highestCheckout, 101);
 });
+
+test('Beschädigte Spielerdaten: App startet, Unbeschädigtes bleibt unverändert', () => {
+  for (const kaputt of [null, 'x', 5, [], { players: 'x', history: {} }, { players: [null, 1, 'x', {}, { id: 1, name: 'A' }, { id: 'a' }], history: [null, 5, {}, { players: 'x' }, { players: [null] }] }]) {
+    const st = new PlayerStore({ load: () => structuredClone(kaputt), save: () => {} });
+    assert.deepEqual([st.list(), st.history], [[], []], JSON.stringify(kaputt));
+    assert.equal(st.create('Neu').name, 'Neu');
+  }
+  const gut = { id: 'p1', name: 'Anna', createdAt: 'x', stats: { matches: 3, soloMatches: 0, training: {} }, throws: [{ m: 'm', x: 1, y: 2 }], spaeter: { neu: true } };
+  const spiel = { id: 'm', date: '2026-01-01', players: [{ name: 'Anna', profileId: 'p1' }], unbekannt: 1 };
+  const st = new PlayerStore({ load: () => structuredClone({ players: [gut, { ...gut, id: 'p2', name: 'Ben', stats: 'x', throws: [null, { x: 1 }, { x: 3, y: 4 }] }], history: [spiel, null] }), save: () => {} });
+  assert.deepEqual(st.get('p1'), gut); assert.deepEqual(st.history, [spiel]);
+  assert.deepEqual(st.get('p2').throws, [{ x: 3, y: 4 }]); assert.equal(st.get('p2').stats.matches, 0);
+});

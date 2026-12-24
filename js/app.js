@@ -227,7 +227,7 @@ function savedMatchInfo() {
   }
   const m = store.get('match', null);
   if (!m || m.v !== 1 || !m.game?.config || !(Date.now() - (m.savedAt || 0) < 12 * 3600e3) || !m.game.actions?.length) return null;
-  return { players: (m.game.config.players || []).map(String), config: m.game.config };
+  return { players: (Array.isArray(m.game.config.players) ? m.game.config.players : []).map(String), config: m.game.config };
 }
 
 function renderHomeResume() {
@@ -915,7 +915,8 @@ const master = {
       const parts = (Array.isArray(m.participants) ? m.participants : []).map((p) => ({ ...p, name: playerName(p.name) }));
       if (game.state.finished || parts.length !== game.state.players.length) return null;
       const series = Array.isArray(m.series) && m.series.length === parts.length && m.series.every((x) => Number.isInteger(x) && x >= 0) ? m.series : null;
-      return { game, participants: parts.map((p) => ({ ...p })), matchCfg: m.matchCfg || game.config, committed: savedCommits(m.committed), series };
+      const cfg = Array.isArray(m.matchCfg?.players) && m.matchCfg.players.length === parts.length ? m.matchCfg : game.config; // beschädigt → aus dem Spiel selbst
+      return { game, participants: parts.map((p) => ({ ...p })), matchCfg: cfg, committed: savedCommits(m.committed), series };
     } catch { return null; }
   },
 

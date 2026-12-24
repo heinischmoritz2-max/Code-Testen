@@ -16,13 +16,27 @@ const TRAINING_NAMES = { c121: '121 Checkout (höchstes Ziel)', bobs27: "Bob's 2
 
 const newId = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
 
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** Gespeichertes in brauchbarer Form: Beschädigte Einträge fallen weg, alles andere bleibt unverändert – die App muss immer starten. */
+function readable(d) {
+  const list = (v, ok) => (Array.isArray(v) ? v.filter((x) => isObj(x) && ok(x)) : []);
+  const players = list(d?.players, (p) => typeof p.id === 'string' && typeof p.name === 'string');
+  for (const p of players) {
+    if (!isObj(p.stats)) p.stats = { ...EMPTY_STATS };
+    if (p.stats.training !== undefined && !isObj(p.stats.training)) p.stats.training = {};
+    if (p.throws !== undefined) p.throws = list(p.throws, (t) => Number.isFinite(t.x) && Number.isFinite(t.y));
+  }
+  return { players, history: list(d?.history, (h) => Array.isArray(h.players) && h.players.every(isObj)) };
+}
+
 export class PlayerStore {
   /** @param {{load:()=>any, save:(d:any)=>void}} storage */
   constructor(storage) {
     this.storage = storage;
-    const d = storage?.load() || {};
-    this.players = d.players || [];
-    this.history = d.history || [];
+    const d = readable(storage?.load());
+    this.players = d.players;
+    this.history = d.history;
     this.lastRecord = null; // zuletzt gespeichertes Spiel (zum Zurücknehmen nach „Rückgängig“ oder Korrektur)
     this.players.forEach((p) => this.separateSoloWins(p));
   }

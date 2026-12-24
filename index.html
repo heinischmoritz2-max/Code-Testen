@@ -16,11 +16,57 @@
   <script src="vendor/peerjs.min.js" defer></script>
   <script src="vendor/qrcode-generator.js" defer></script>
   <script type="module" src="js/app.js"></script>
+  <!-- Alle Programmdateien gleich mit anfordern statt nacheinander (Start etwa ein Fünftel schneller; test/dateien.test.js hält die Liste aktuell) -->
+  <link rel="modulepreload" href="js/app.js">
+  <link rel="modulepreload" href="js/board.js">
+  <link rel="modulepreload" href="js/game.js">
+  <link rel="modulepreload" href="js/atc.js">
+  <link rel="modulepreload" href="js/cricket.js">
+  <link rel="modulepreload" href="js/training.js">
+  <link rel="modulepreload" href="js/heatmap.js">
+  <link rel="modulepreload" href="js/backup.js">
+  <link rel="modulepreload" href="js/measure.js">
+  <link rel="modulepreload" href="js/boardview.js">
+  <link rel="modulepreload" href="js/camera.js">
+  <link rel="modulepreload" href="js/localcams.js">
+  <link rel="modulepreload" href="js/calibration.js">
+  <link rel="modulepreload" href="js/fusion.js">
+  <link rel="modulepreload" href="js/net.js">
+  <link rel="modulepreload" href="js/integration/config.js">
+  <link rel="modulepreload" href="js/integration/manager.js">
+  <link rel="modulepreload" href="js/integration/ui.js">
+  <link rel="modulepreload" href="js/integration/turn.js">
+  <link rel="modulepreload" href="js/videowall.js">
+  <link rel="modulepreload" href="js/videosync.js">
+  <link rel="modulepreload" href="js/api.js">
+  <link rel="modulepreload" href="js/speech.js">
+  <link rel="modulepreload" href="js/commit.js">
+  <link rel="modulepreload" href="js/bot.js">
+  <link rel="modulepreload" href="js/bulloff.js">
+  <link rel="modulepreload" href="js/players.js">
+  <link rel="modulepreload" href="js/average.js">
+  <link rel="modulepreload" href="js/progress.js">
+  <link rel="modulepreload" href="js/setupcheck.js">
+  <link rel="modulepreload" href="js/lens.js">
+  <link rel="modulepreload" href="js/placement.js">
+  <link rel="modulepreload" href="js/keypad.js">
+  <link rel="modulepreload" href="js/scrollanchor.js">
+  <link rel="modulepreload" href="js/camregistry.js">
+  <link rel="modulepreload" href="js/camcenter.js">
+  <link rel="modulepreload" href="js/zugang.js">
+  <link rel="modulepreload" href="js/detector.js">
+  <link rel="modulepreload" href="js/homography.js">
+  <link rel="modulepreload" href="js/calibrefine.js">
+  <link rel="modulepreload" href="js/integration/api-adapter.js">
+  <link rel="modulepreload" href="js/integration/companion.js">
+  <link rel="modulepreload" href="js/integration/log.js">
+  <link rel="modulepreload" href="js/integration/adapter.js">
+  <link rel="modulepreload" href="js/integration/retry.js">
 </head>
 <body>
   <!-- ===================== Startbildschirm ===================== -->
   <section id="view-home" class="view active">
-    <div class="home">
+    <main class="home">
       <div class="logo"><span class="logo-mark">◎</span> DartKamm</div>
       <p class="muted">Darts zählen – per Tastenfeld oder automatisch mit den Kameras von iPad und iPhone.</p>
       <button class="btn primary home-resume" id="btn-home-resume" hidden>▶ Spiel fortsetzen <small id="home-resume-info"></small></button>
@@ -41,7 +87,7 @@
         <button class="btn ghost" data-go="camera">📷 Als Zusatzkamera nutzen</button>
       </div>
       <p class="muted small" id="https-warning" hidden>⚠️ Kamera benötigt HTTPS. Bitte die App über eine https://-Adresse öffnen.</p>
-    </div>
+    </main>
   </section>
 
   <!-- ===================== Hauptgerät ===================== -->

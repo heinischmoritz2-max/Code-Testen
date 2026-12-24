@@ -75,6 +75,8 @@ const TESTS = [
   T('kameraverwaltung', 'Alle Kameras: Ein/Aus, Rollen, Vorschau, Kabel gezogen', { gruppe: 'verbindung', videos: ['board.y4m', 'boardB.y4m'] }),
   T('netz-ausfall', 'WLAN weg, Vermittlung weg, Gerät neu gestartet', { gruppe: 'verbindung' }),
   T('kontrolle-fehler', 'Früher gefundene Fehler kommen nicht wieder', { gruppe: 'allein', ohneOrdner: true }),
+  T('kaputte-daten', 'Beschädigte Daten auf dem Gerät: App startet und spielt in jedem Fall', { gruppe: 'verbindung', ohneOrdner: true }),
+  T('dauerlast', 'Langer Spielabend: 45 Spiele, 120 Dialoge, 15 Kamerastarts – Speicher und Tempo bleiben gleich', { gruppe: 'allein', ohneOrdner: true }),
   T('darstellung', '13 Bildschirmgrößen, alle Spiele und Dialoge: nichts ragt heraus', { gruppe: 'allein', ohneOrdner: true }),
 ];
 
