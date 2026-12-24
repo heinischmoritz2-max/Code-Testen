@@ -27,7 +27,7 @@
 ## Prüfung
 
 - [x] Vorhandene Funktionen geprüft, Testplan, Handtests und automatische Tests mit echten Prüfungen
-- [x] Kurztest und vollständiger Testlauf auf dem veröffentlichten Stand
+- [x] Kurztest auf der veröffentlichten Seite, vollständiger Testlauf lokal mit denselben Dateien
 - [x] Fehlerbehandlung geprüft: kaputte Daten, voller Speicher, Netzausfall, zwei Fenster, Update mitten im Spiel
 - [x] Anleitung zum Selbsttesten; ein Test prüft alle Verweise und Befehle darin
 - [ ] **Handtests an echtem iPad und iPhone** ([HANDTESTS.md](HANDTESTS.md)): nur mit deinen Geräten möglich
@@ -39,12 +39,39 @@
 - [x] Sicherheitsprüfung, fremde Pakete, keine Geheimnisse in Dateien und Git-Geschichte
 - [x] Leistung und Dauerbetrieb gemessen ([LEISTUNG.md](LEISTUNG.md)), auf einem Testrechner
 - [x] Bedienhilfen geprüft ([BEDIENHILFEN.md](BEDIENHILFEN.md))
-- [~] Browser: Chromium, Edge, Firefox und WebKit unter Linux geprüft; SAFARI_ZEILE
+- [~] Browser: Chromium, Edge, Firefox und WebKit unter Linux geprüft; im echten Safari auf dem Mac nur der Start; Simulatoren für iPad und iPhone offen (siehe [BROWSER-GERAETE.md](BROWSER-GERAETE.md))
 
 ## Zwölf Schlussprüfungen
 
-PRUEFUNGEN
+Jede Prüfung wurde auf dem veröffentlichten Stand v39 durchgeführt (24.12.2026, 03:30 bis 04:10 UTC), soweit nicht anders vermerkt.
+
+| Nr | Prüfung | Was gemacht wurde | Ergebnis |
+|---|---|---|---|
+| 1 | Quelltext vollständig | Dateiliste neu erzeugt, Pflichtdateien und Offline-Liste per Test verglichen (`dateien.test.js`), alle Programmänderungen seit Beginn noch einmal gelesen | in Ordnung |
+| 2 | Sicherung | Archiv ausgepackt und mit den Prüfsummen vom Beginn verglichen, Git-Sicherung geöffnet | 176 von 176 Dateien gleich |
+| 3 | Übertragung | nach jeder der drei Veröffentlichungen alle Dateien heruntergeladen, SHA-256 verglichen | jedes Mal 77 von 77 gleich |
+| 4 | Einstellungen | Bau-Befehl, Ausgabeordner, Kopfzeilen, Edge Function, einzige Umgebungsvariable `DARTKAMM_ZUGANG_SECRET` geprüft | in Ordnung |
+| 5 | Bau | zweimal hintereinander und einmal aus einem frischen Klon gebaut | dreimal dieselbe Prüfsumme |
+| 6 | Veröffentlichung | Zustand bei Netlify „ready“, 3 Kopfzeilen-Regeln, 1 Edge Function; 81 von 81 Adressen ohne Freigabe gesperrt; Bilder in iPhone- und iPad-Größe angesehen | in Ordnung |
+| 7 | Funktionen | Rauchtest auf der echten Seite: Start, 501, Rückgängig, Neuladen, Offline-Start; echte Sicherung lokal geladen | 9 von 9, Sicherung vollständig |
+| 8 | Automatische Tests | vollständiges Paket in Chromium und in Edge | je 42 von 42 Tests, 1156 Einzelprüfungen |
+| 9 | Sicherheit und Leistung | `npm audit` dreimal 0 Lücken, kein Schlüssel in Dateien oder Git-Geschichte, Lighthouse wiederholt | in Ordnung, Werte unverändert gut |
+| 10 | Rückschritte | 411 alte Rechen-Tests (Stand vor der Prüfung) gegen die neue App; Zwillings-Vergleich alt gegen neu ([TESTPLAN.md](TESTPLAN.md)) | 411 bestanden; 51 von 51 vergleichbaren Läufen gleich |
+| 11 | Unterlagen | Test für alle Verweise, Dateinamen und Befehle; Zahlen gegen die Protokolle verglichen | in Ordnung |
+| 12 | Letzte Freigabe | noch einmal gezielt gesucht: Datenverlust, Absturz, falsche Wertung, offene Seite, unvollständige Übertragung, langsamer als vorher | zwei Fehler gefunden und behoben (Abzeichen über „Weiter“, abgewiesener Online-Gegner), danach nichts mehr |
+
+**Eine Person, zwölf Durchgänge:** Alle Prüfungen hat Claude gemacht, nacheinander und mit jeweils anderer Methode. Ein zweites, unabhängiges
+Team war nicht beteiligt.
 
 ## Urteil
 
-URTEIL
+| Teil | Stand |
+|---|---|
+| Umzug zu Netlify, Dateien, Zugangsschutz | **abgeschlossen und geprüft** |
+| Automatische Tests, Sicherheit, Leistung am Rechner, Unterlagen, Rückfallweg | **abgeschlossen und geprüft** |
+| Zurückgehen auf eine frühere Veröffentlichung | vorbereitet, an der echten Seite bewusst nicht ausprobiert |
+| Verhalten auf echtem iPad und iPhone | **nicht geprüft**, braucht deine Geräte: [HANDTESTS.md](HANDTESTS.md) |
+| Treffsicherheit am echten Board | **nicht geprüft**, braucht Board und Darts |
+
+Damit gilt insgesamt: **abgeschlossen, aber nicht vollständig geprüft.** Kritische oder hohe Fehler sind keine bekannt offen, außer
+B-01: Wie genau die Kamera am echten Board trifft, weiß man erst nach der Messung dort.

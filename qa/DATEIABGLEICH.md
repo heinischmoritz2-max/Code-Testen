@@ -1,6 +1,6 @@
 # Dateiabgleich
 
-Seite: https://dartkamm-app.netlify.app · geprüft 2026-12-24T03:04:44.818Z · erzeugt mit `scripts/dateiabgleich.mjs` · „geändert“ meint: seit Stand e7b4b6c
+Seite: https://dartkamm-app.netlify.app · geprüft 2026-12-24T04:30:48.582Z · erzeugt mit `scripts/dateiabgleich.mjs` · „geändert“ meint: seit Stand e7b4b6c
 
 | Klasse | Dateien |
 |---|---|
@@ -99,10 +99,10 @@ Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar
 | `js/game.js` | 27.1 KB | `9f40021c2fa3cdcb` |  |
 | `js/keypad.js` | 3.5 KB | `1cb21ad67a545649` |  |
 | `js/measure.js` | 9.8 KB | `48a5ce5bda8c2f45` |  |
-| `js/net.js` | 33.3 KB | `e0461b8c0d3e9a35` |  |
+| `js/net.js` | 33.9 KB | `9aaf488f3d5141f8` |  |
 | `js/players.js` | 12.8 KB | `4d0f772c8039747c` |  |
-| `styles.css` | 52.7 KB | `bc45e1b96aee549d` |  |
-| `sw.js` | 2.8 KB | `badda52089a055cc` |  |
+| `styles.css` | 54.3 KB | `d984b0bacc8f3f8f` |  |
+| `sw.js` | 2.8 KB | `000c12574b5996b0` |  |
 
 ## Übertragen, nicht einzeln vergleichbar (3)
 

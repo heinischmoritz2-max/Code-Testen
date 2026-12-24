@@ -20,6 +20,8 @@ Gemessen auf einem Linux-Rechner, **nicht** auf einem echten iPad oder iPhone.
 „Handy“ ist ein künstlich gebremster Computer, kein echtes Telefon. Die Werte schwanken: Drei Messungen kurz davor ergaben am Handy
 86 ms blockierte Zeit. Unterschiede unter etwa 50 ms bedeuten deshalb nichts. Als gut gelten LCP unter 2500 ms, CLS unter 0,1 und TBT unter 200 ms.
 
+Nach der letzten Veröffentlichung (v39) noch einmal kurz gemessen, je 3 Läufe: Handy 100/100/100/54, FCP und LCP 1008 ms, TBT 13 ms;
+Computer 100/100/100/54, FCP und LCP 320 ms, TBT 0 ms. Also keine Verschlechterung.
 
 - **SEO 54 ist gewollt:** Die Seite sagt Suchmaschinen ausdrücklich „nicht aufnehmen“, damit man sie nicht über Google findet.
 - Interaction to Next Paint (INP) misst Lighthouse nicht; die Zeit je Tastendruck steht unten.

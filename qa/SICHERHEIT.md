@@ -48,7 +48,7 @@ mit gezielten Angriffen im Testbrowser (`test/e2e/sicherheit.cjs`, 27 Prüfungen
 |---|---|
 | Geheimnisse | Alle Dateien und die ganze Git-Geschichte: keine Schlüssel, Passwörter oder Zugangsdaten |
 | Fremde Pakete | `npm audit` in Hauptprojekt, Bridge und Testpaket: 0 bekannte Lücken |
-| Zugang von außen | 81 von 81 Adressen ohne Freigabe gesperrt, auch jede Programmdatei (erste Veröffentlichung; Wiederholung in [ABNAHME.md](ABNAHME.md)) |
+| Zugang von außen | 81 von 81 Adressen ohne Freigabe gesperrt, auch jede Programmdatei (bei allen drei Veröffentlichungen geprüft) |
 | Freigabe-Links | Signatur (HMAC-SHA-256) nicht fälschbar, Einmal-Links gelten einmal, gesperrte Geräte bleiben draußen (`zugang.cjs`, `zugang.test.js`) |
 | Cookie | `Secure`, `HttpOnly`, `SameSite=Lax`, an die Adresse gebunden (`__Host-`) |
 | Kopfzeilen | HSTS, `nosniff`, `Referrer-Policy`, `Permissions-Policy` (Kamera und Bluetooth nur für die App, Mikrofon gesperrt) |

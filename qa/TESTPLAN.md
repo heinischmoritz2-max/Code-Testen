@@ -37,7 +37,7 @@ Einzelne Tests mit Erklärung: `npm run test:alles -- liste`. Anleitung: [TESTAN
 
 ## Taugen die Tests etwas?
 
-Drei Gegenproben an einer Kopie des Projekts:
+Vier Gegenproben an einer Kopie des Projekts:
 
 1. **13 grobe Fehler** absichtlich eingebaut (falsches Überwerfen, Punkte doppelt gezählt, Schutz abgeschaltet …): alle 13 erkannt.
    Beim ersten Durchgang waren es 12; der Test für Kameradaten wurde deshalb verbessert.
@@ -45,9 +45,16 @@ Drei Gegenproben an einer Kopie des Projekts:
    zuerst 203, nach 26 zusätzlichen Tests (`testluecken.test.js`) und dem Gegenrechner **279 (85 %)**. Die übrigen 49 wurden
    einzeln durchgesehen: gleichwertige Schreibweisen, Schutzabfragen gegen unmögliche Eingaben und Grenzwerte der
    Kamera-Auswertung, die sich um einen Hauch verschieben. Ein falsches Spielergebnis war nicht dabei.
-   Beim Zugangsschutz: 50 von 60 erkannt, keiner der übrigen öffnet die App für Fremde.
+   Beim Zugangsschutz: 50 von 60 erkannt, keiner der übrigen öffnet die App für Fremde. In Scheibe, Netz, Ansage, Tastenfeld,
+   Heatmap und Schnittstelle: 127 von 191 allein durch die Rechen-Tests; der Rest ist überwiegend Anzeige und Browser-Technik, die nur
+   die Browser-Tests berühren (dort nicht einzeln gemessen).
 3. **Gegenrechner** (`gegenrechner.test.js`): Eine zweite, unabhängig geschriebene Auswertung aller Spielregeln läuft mit zufälligen
    Spielen, Rückgängig und Korrekturen mit. 34 000 Spiele, keine Abweichung. Dazu alle Checkout-Wege von 1 bis 185, durch reines Ausprobieren nachgerechnet. Eingebaute Regelfehler schlagen dort an.
+4. **Zwillings-Vergleich:** Die App von vor dieser Prüfung (`e7b4b6c`) und die neue bekamen dieselben zufälligen Tipps bei gleicher Uhr und
+   gleichem Zufall. Verglichen wurden nach jedem Tipp Anzeige, Spielstand und Gespeichertes: 52 Läufe mit je 350 Tipps über alle Spielarten.
+   51 Läufe waren gleich. Der eine übrige (Around the Clock gegen den Bot) ist nicht vergleichbar, denn dort weicht auch die alte App von sich
+   selbst ab. Von drei eingebauten Fehlern fand der Vergleich zwei; der dritte („Darts im Leg“ bei der Summen-Eingabe) fehlte auch im
+   Gegenrechner und wird dort jetzt geprüft.
 
 ## Testdaten
 
