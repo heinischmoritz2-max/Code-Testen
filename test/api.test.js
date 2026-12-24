@@ -117,3 +117,15 @@ test('Webhook: kann nicht bestätigen (oneWay), meldet aber Netzfehler', async (
   a.send('turn_completed', { score: 2 });
   assert.equal(await a.posted(), false);
 });
+
+test('Probelauf: Verbindung ja, aber keine Punkte, weder über WebSocket noch Webhook', async (t) => {
+  const { a, sock } = api(t, { webhookUrl: 'https://hook.test/x', dryRun: true });
+  const old = globalThis.fetch; let posts = 0; globalThis.fetch = async () => { posts++; return {}; };
+  t.after(() => { globalThis.fetch = old; });
+  sock(0).open(); await tick();
+  const vorher = types(sock(0)).filter((x) => x !== 'hello').length; const postsVorher = posts;
+  for (const x of ['dart_hit', 'turn_completed', 'turn_revoked', 'score_updated']) a.send(x, {});
+  assert.equal(types(sock(0)).filter((x) => x !== 'hello').length, vorher); assert.equal(posts, postsVorher); assert.equal(a.outbox.length, 0);
+  a.configure({ wsUrl: 'ws://a.test/ws', webhookUrl: 'https://hook.test/x', token: '', dryRun: false }, 'ipad');
+  a.send('turn_completed', {}); assert.equal(types(sock(0)).at(-1), 'turn_completed'); assert.equal(posts, postsVorher + 1);
+});

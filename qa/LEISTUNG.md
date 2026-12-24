@@ -35,7 +35,7 @@ Beim ersten Öffnen werden etwa 311 KB geladen, danach startet die App auch ohne
 
 | Lauf | Dauer | Speicher | Seite | Ergebnis |
 |---|---|---|---|---|
-DAUERLAUF
+| **Zwei verbundene Geräte, drei Kameras**, 222 Aufnahmen, 443 Korrektur-Rückfragen, 3 neue Spiele | 60 Minuten | iPad 3,4 → 4,9 MB (ab Minute 25 gleichbleibend 4,8–4,9), iPhone 1,6 → 1,9 MB | Elemente und Ereignis-Horcher gleichbleibend | 0 Fehler, durchgehend 15 Bilder je Sekunde |
 | Ein Gerät, 45 Spiele hintereinander | – | 2,6 → 3,1 MB | 3463 → 3463 Elemente | Tastendruck 2,6 → 2,5 ms |
 | 120-mal Dialoge öffnen und schließen | – | 3,9 → 4,0 MB | gleich | kein Leck |
 | 12-mal Kamera aus und an | – | 3,3 → 3,5 MB | gleich | kein Leck |

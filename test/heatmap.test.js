@@ -36,3 +36,26 @@ test('Spiel merkt Darts mit Position (folgt Korrekturen)', () => {
   g.correct(0, parseSegment('S20'), { x: 2, y: -120 });
   assert.deepEqual(g.state.dartLog.map((e) => [e.player, e.name, e.y]), [[0, 'S20', -120]]);
 });
+
+test('Gruppierung und Häufigkeit mit festen Zahlen', () => {
+  const g = grouping([{ x: 98, y: 54 }, { x: 106, y: 54 }, { x: 98, y: 46 }, { x: 106, y: 46 }, { x: 131, y: 50 }], { x: 100, y: 50 }, 30);
+  assert.deepEqual([g.count, g.dx, g.dy], [4, 2, 0]);               // der fünfte liegt 31 mm weg
+  assert.ok(Math.abs(g.spread - Math.sqrt(32)) < 1e-9);
+  assert.equal(g.text, '2.0 mm nach rechts');
+  assert.equal(describeOffset(-2, -3), '2.0 mm nach links und 3.0 mm nach oben');
+  const a = analyzeThrows([{ x: 0, y: -103 }, { x: 0, y: -103 }, { x: 0, y: -130 }, { x: 0, y: 0 }]);
+  assert.deepEqual(a.top.map((t) => [t.count, t.pct]), [[2, 50], [1, 25], [1, 25]]);
+  assert.equal(a.top[0].name, 'T20');
+  assert.ok(Math.abs(a.t20.tripleRate - 200 / 3) < 1e-9);
+  assert.equal(a.bull.count, 1);
+});
+
+test('Dichtekarte: gleichmäßig um einen Treffer, am Rand kein Fehler', () => {
+  const d = densityGrid([{ x: 2.5, y: 2.5 }], { cell: 5 });
+  const an = (x, y) => d.values[Math.floor((y - d.origin) / 5) * d.n + Math.floor((x - d.origin) / 5)];
+  assert.equal(an(2.5, 2.5), 1);
+  for (const [x, y] of [[5, 0], [-5, 0], [0, 5], [0, -5]]) assert.ok(Math.abs(an(2.5 + x, 2.5 + y) - Math.exp(-25 / 98)) < 1e-6, `${x}/${y}`);
+  for (const p of [{ x: 204, y: 204 }, { x: -204, y: -204 }, { x: 0, y: 400 }]) assert.ok([...densityGrid([p]).values].every(Number.isFinite));
+  const rand = densityGrid([{ x: 204, y: 0 }], { cell: 5 }); // nichts darf auf die andere Seite überlaufen
+  for (let y = 0; y < rand.n; y++) assert.equal(rand.values[y * rand.n], 0);
+});
