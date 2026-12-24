@@ -19,6 +19,7 @@ Stand 24.12.2026. „Offen“ heißt: bekannt und beschrieben, aber nicht gelös
 | B-13 | Bluetooth (GoPro) geht nicht in Safari | GoPro-Steuerung nur mit einem Browser mit Web Bluetooth | niedrig | Vorgabe von Apple | `docs/BLUETOOTH.md` |
 | B-14 | App in zwei Fenstern auf demselben Gerät offen: Es gibt nur **ein** laufendes Spiel | nach dem Neuladen gilt das Spiel, in dem zuletzt geworfen wurde. Spieler, Statistik und Verlauf bleiben aus beiden erhalten | niedrig | bekannt | nur ein Fenster zum Spielen benutzen |
 | B-15 | iPhone quer mit eingeblendeter Safari-Leiste | „Weiter“ liegt etwa 20 Punkte unter dem Rand, einmal kurz rollen | niedrig | bekannt | App auf den Home-Bildschirm legen, dann fällt die Leiste weg |
+| B-16 | Safari löscht gespeicherte Website-Daten, wenn man die Seite an sieben Tagen, an denen man Safari benutzt, nicht öffnet ([„7-Day Cap“ bei WebKit](https://bugs.webkit.org/show_bug.cgi?id=211775), Quellen von 2020 bis 2022) | Spieler, Verlauf, Kalibrierung und Einstellungen wären weg, wenn man die App nur im Safari-Tab benutzt | mittel | Vorgabe von Safari. Apps auf dem Home-Bildschirm sind laut WebKit ausgenommen. Die App bittet den Browser zusätzlich, die Daten bei Platzmangel zu behalten | App auf den Home-Bildschirm legen und **dort** spielen, regelmäßig „Sicherung speichern“ |
 
 Punkte zur Sicherheit stehen in [SICHERHEIT.md](SICHERHEIT.md) (S-05 bis S-12).
 

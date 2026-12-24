@@ -6,6 +6,8 @@ Mit offener **Schnittstelle**, um andere Dart-Apps, Overlays oder eigene Program
 
 DartKamm ist eine Web-App (PWA): keine Installation aus dem App Store nötig, sie läuft in Safari
 und kann über *Teilen → Zum Home-Bildschirm* wie eine normale App gestartet werden.
+**Am besten immer dort spielen:** Im Safari-Tab kann Safari gespeicherte Daten lange nicht besuchter Seiten löschen
+([B-16](qa/BEKANNTE-PUNKTE.md)).
 
 📄 **Analyse & Planung:** [Machbarkeit, Integrationen, Architektur, Risiken, MVP](docs/MACHBARKEIT.md) ·
 [Testplan für die echte Scheibe](docs/TESTPLAN.md) · [Schnittstelle](docs/API.md)

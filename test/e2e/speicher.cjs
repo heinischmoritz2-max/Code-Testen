@@ -20,6 +20,15 @@ const BASE = process.env.BASE || 'http://localhost:8080'; const errs = [];
     ok('Speicher voll: deutliche Meldung', /nicht möglich.*Speicher voll/.test(await p.textContent('#toast')));
     await c.close();
   }
+  { // ---- Bitte an den Browser, die Daten bei Platzmangel zu behalten: einmal je Start; fehlt oder scheitert es, startet die App trotzdem
+    for (const [name, art] of [['vorhanden', 'ja'], ['abgelehnt', 'nein'], ['fehlt', 'ohne']]) {
+      const c = await neu(); const p = await c.newPage(); fehlerVon(p, errs);
+      await p.addInitScript((x) => { window.__bitten = 0; Object.defineProperty(navigator, 'storage', { value: x === 'ohne' ? undefined : { persist: () => { window.__bitten++; return x === 'ja' ? Promise.resolve(true) : Promise.reject(new Error('nein')); } }, configurable: true }); }, art);
+      await auf(p, art); const n = await p.evaluate(() => window.__bitten);
+      ok(`Daten behalten (${name}): App startet`, n === (art === 'ohne' ? 0 : 1), String(n));
+      await c.close();
+    }
+  }
   { // ---- zwei Fenster
     const c = await neu(); const a = await c.newPage(); fehlerVon(a, errs); await a.goto(BASE); await vorbereiten(a); await auf(a, 'a'); const z = await c.newPage(); fehlerVon(z, errs); await auf(z, 'b');
     await spiel(a); await z.waitForTimeout(200); await z.evaluate(() => window.dartcam.master.playerStore.create('Ben')); await a.waitForTimeout(200);

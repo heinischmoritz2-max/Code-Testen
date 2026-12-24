@@ -4220,6 +4220,9 @@ function boot() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
+  // Spieler, Verlauf und Kalibrierung liegen nur auf diesem Gerät: Der Browser soll sie bei Platzmangel nicht von selbst löschen.
+  // (Firefox würde dafür ein Fenster mit einer Frage öffnen – dort bleibt es beim Üblichen.)
+  if (!/firefox/i.test(navigator.userAgent)) navigator.storage?.persist?.().catch(() => {});
 }
 
 // PeerJS & QR werden mit "defer" geladen und sind beim Ausführen dieses Moduls verfügbar
