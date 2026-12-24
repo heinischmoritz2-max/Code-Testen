@@ -78,6 +78,7 @@ const TESTS = [
   T('kontrolle-fehler', 'Früher gefundene Fehler kommen nicht wieder', { gruppe: 'allein', ohneOrdner: true }),
   T('kaputte-daten', 'Beschädigte Daten auf dem Gerät: App startet und spielt in jedem Fall', { gruppe: 'verbindung', ohneOrdner: true }),
   ...(altDa ? [T('aktualisierung', 'Update von der ersten Veröffentlichung auf diesen Stand und zurück: nichts geht verloren', { gruppe: 'verbindung', ohneOrdner: true })] : []),
+  T('geraeteprofile', 'Ein Spiel mit Fingertipps auf 19 nachgestellten Geräten: Tastengröße, Seitenbreite', { gruppe: 'verbindung', ohneOrdner: true }),
   T('dauerlast', 'Langer Spielabend: 45 Spiele, 120 Dialoge, 15 Kamerastarts – Speicher und Tempo bleiben gleich', { gruppe: 'allein', ohneOrdner: true }),
   T('darstellung', '13 Bildschirmgrößen, alle Spiele und Dialoge: nichts ragt heraus', { gruppe: 'allein', ohneOrdner: true }),
 ];

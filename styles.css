@@ -676,6 +676,12 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
   .manual-mode .dart-pad button { min-height: 64px; font-size: 24px; }
   .manual-mode .actions .btn { min-height: 60px; }
 }
+/* iPad quer mit Safari-Leiste: flachere Tasten, damit „Weiter“ ohne Rollen sichtbar bleibt */
+@media (min-width: 861px) and (max-height: 700px) {
+  .manual-mode .dart-pad button { min-height: 50px; }
+  .manual-mode .actions .btn { min-height: 46px; }
+  .manual-mode .dart-pad, .manual-mode .pad-mult, .manual-mode .pad-nums, .manual-mode .pad-bottom { gap: 6px; }
+}
 /* iPad hoch: eine Spalte, Tasten etwas größer */
 @media (min-width: 700px) and (max-width: 860px) {
   .manual-mode .dart-pad button { min-height: 64px; font-size: 24px; }
@@ -696,7 +702,7 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
   .manual-mode .message { min-height: 0; }
 }
 /* kleine iPhones (SE): noch kompakter, Tasten bleiben ≥ 48 px hoch */
-@media (max-width: 600px) and (max-height: 720px) {
+@media (max-width: 600px) and (max-height: 800px) {
   .manual-mode .mode-row { gap: 6px; }
   .manual-mode .p-stats span:not(:first-child) { display: none; }
   .manual-mode .p-score { --p-max: 40px; }
@@ -716,13 +722,13 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
 }
 /* iPhone quer: zwei Spalten, Tasten ≥ 44 px */
 @media (orientation: landscape) and (max-height: 520px) {
-  .manual-mode .master { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); padding: 8px; gap: 8px; }
-  .manual-mode .panel { padding: 10px; }
+  .manual-mode .master { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); padding: 8px; gap: 8px; }
+  .manual-mode .panel { padding: 8px; }
   .manual-mode .visit-sum { display: block; padding: 6px 10px; }
   .manual-mode .vs-row { margin: 4px 0 0; }
   .manual-mode .vs-dart { min-height: 44px; }
   .manual-mode .pad-panel { gap: 6px; }
-  .manual-mode .dart-pad, .manual-mode .pad-mult, .manual-mode .pad-nums, .manual-mode .pad-bottom { gap: 6px; }
+  .manual-mode .dart-pad, .manual-mode .pad-mult, .manual-mode .pad-nums, .manual-mode .pad-bottom { gap: 4px; } /* acht Spalten: so bleiben die Tasten ≥ 44 px breit */
   .manual-mode .dart-pad button, .manual-mode .actions .btn { min-height: 44px; font-size: 18px; }
   .manual-mode .turn { display: none; }
   .manual-mode .vs-head, .manual-mode .visit-sum small { display: none; }
@@ -738,6 +744,13 @@ table.measure tr.cur td { font-weight: 600; background: color-mix(in srgb, var(-
   .manual-mode #btn-next { white-space: normal; line-height: 1.15; }
   .manual-mode .p-score { --p-max: 44px; }
   .manual-mode .players { margin: 8px 0; }
+}
+/* iPhone SE quer: noch etwas mehr Platz für die Tasten */
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 720px) {
+  .manual-mode .master { grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); }
+  .manual-mode .avg-grid b { font-size: 14px; letter-spacing: -.2px; }
+  .manual-mode .avg-grid div { padding: 6px; }
+  .manual-mode .avg-box { padding: 8px; }
 }
 
 /* Caller an/aus oben im Spielbildschirm */
