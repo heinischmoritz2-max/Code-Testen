@@ -66,9 +66,13 @@ const start = ohne[0].r;
 say(start.headers.get(GATE_HEADER) === 'gesperrt', 'Der Zugangsschutz der App antwortet (nicht nur eine leere Seite)');
 say(/noindex/.test(start.headers.get('x-robots-tag') || ''), 'Suchmaschinen ausgesperrt (x-robots-tag)');
 say(/max-age=\d{7,}/.test(start.headers.get('strict-transport-security') || ''), 'Nur verschlüsselt erreichbar (HSTS)');
-const eingabe = await get('/freigabe', { accept: 'text/html' });
+// wie ein Browser, der die Seite öffnet (fetch allein gilt als Datei-Abruf und bekommt nur „Not Found“)
+const alsBrowser = { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
+const haupt = await get('/', alsBrowser);
+say(haupt.status === 404 && /Seite nicht gefunden/.test(haupt.body.toString()) && !/dart/i.test(haupt.body.toString()), 'Hauptadresse im Browser: nur „Seite nicht gefunden“, kein Name');
+const eingabe = await get('/freigabe', alsBrowser);
 say(eingabe.status === 200 && /id="k"/.test(eingabe.body.toString()) && !/dart/i.test(eingabe.body.toString()), 'Eingabeseite /freigabe fragt nach dem Passwort und nennt keinen Namen');
-const geraten = await get('/?freigabe=AAAAA-BBBBB', { accept: 'text/html' });
+const geraten = await get('/?freigabe=AAAAA-BBBBB', alsBrowser);
 say(geraten.status === 403 && !geraten.headers.get('set-cookie') && !/dart/i.test(geraten.body.toString()), `Geratenes Passwort wird abgelehnt (${geraten.status})`);
 const robots = await get('/robots.txt');
 say(robots.status === 200 && /Disallow: \//.test(robots.body.toString()), 'robots.txt verbietet Suchmaschinen alles');

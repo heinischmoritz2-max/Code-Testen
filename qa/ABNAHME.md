@@ -111,7 +111,8 @@ die Änderung schlagen 19 davon an. Vollständiges Paket 45 von 45 (1299 Einzelp
 
 Ein Hauptgerät erstellt in der App kurze Passwörter, mit denen sich andere Geräte unter `/freigabe` selbst freischalten. Die Hauptadresse
 allein zeigt weiter nur „Seite nicht gefunden“. Geprüft: vollständiges Paket 45 von 45 (1321 Einzelprüfungen), davon 48 allein
-zum Zugang; Eingabeseite zusätzlich in WebKitGTK (6 von 6); Skript gegen die nachgebaute Seite.
+zum Zugang; Eingabeseite zusätzlich in WebKitGTK (6 von 6); Skript gegen die nachgebaute Seite. Nach dem
+Veröffentlichen einmal ganz an der echten Seite durchgespielt (14 von 14): erstellen, eingeben, zweites Mal abgelehnt, abmelden.
 Echtes iPad und iPhone: **nicht geprüft**, dafür Handtest H24 in [HANDTESTS.md](HANDTESTS.md).
 
 ## Urteil

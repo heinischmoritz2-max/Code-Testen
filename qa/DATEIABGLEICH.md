@@ -1,11 +1,11 @@
 # Dateiabgleich
 
-Seite: https://dartkamm-app.netlify.app · geprüft 2026-12-24T15:46:06.715Z · erzeugt mit `scripts/dateiabgleich.mjs` · „geändert“ meint: seit Stand e7b4b6c
+Seite: https://dartkamm-app.netlify.app · geprüft 2026-12-24T17:17:03.910Z · erzeugt mit `scripts/dateiabgleich.mjs` · „geändert“ meint: seit Stand e7b4b6c
 
 | Klasse | Dateien |
 |---|---|
-| Unverändert, übertragen und geprüft | 61 |
-| Geändert, übertragen und geprüft | 17 |
+| Unverändert, übertragen und geprüft | 60 |
+| Geändert, übertragen und geprüft | 18 |
 | Übertragen, nicht einzeln vergleichbar | 3 |
 | Bewusst nicht veröffentlicht | 137 |
 | Fehlt auf der Seite | 0 |
@@ -17,7 +17,7 @@ Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar
 
 **Was „geprüft“ heißt:** Jede Datei wurde von der veröffentlichten Seite heruntergeladen und ihre Prüfsumme mit der Datei im Projekt verglichen.
 
-## Unverändert, übertragen und geprüft (61)
+## Unverändert, übertragen und geprüft (60)
 
 | Datei | Größe | SHA-256 (Anfang) | Hinweis |
 |---|---|---|---|
@@ -77,22 +77,21 @@ Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar
 | `js/training.js` | 34.4 KB | `111caba307bd4e7e` |  |
 | `js/videosync.js` | 3.6 KB | `b97818e1abcc0379` |  |
 | `js/videowall.js` | 3.7 KB | `5e6ae7a123ab48d7` |  |
-| `js/zugang.js` | 9.0 KB | `4986ff39693ed3bb` |  |
 | `manifest.webmanifest` | 0.5 KB | `22bcf8bc197ce638` |  |
 | `robots.txt` | 0.0 KB | `331ea9090db0c9f6` |  |
 | `vendor/peerjs.min.js` | 90.7 KB | `ad5d8870d1e38991` |  |
 | `vendor/qrcode-generator.js` | 55.4 KB | `18ae399f81182bc9` |  |
 
-## Geändert, übertragen und geprüft (17)
+## Geändert, übertragen und geprüft (18)
 
 | Datei | Größe | SHA-256 (Anfang) | Hinweis |
 |---|---|---|---|
 | `docs/API.md` | 17.7 KB | `16790ebd74493730` |  |
 | `docs/INTEGRATION.md` | 23.9 KB | `e3b69eda22c5c6ac` |  |
 | `docs/SPIELTEST.md` | 13.1 KB | `22cd39360b1dd4c7` |  |
-| `docs/ZUGANG.md` | 9.4 KB | `101866221a376a59` |  |
+| `docs/ZUGANG.md` | 12.5 KB | `8af88950acd5963b` |  |
 | `index.html` | 42.1 KB | `4b4b457330b4cd90` | Netlify fügt Kommentar und Abzeichen ein |
-| `js/app.js` | 226.3 KB | `31f2ccdc1a5bf32d` |  |
+| `js/app.js` | 226.3 KB | `d1ee51d4cc29cf1a` |  |
 | `js/board.js` | 4.4 KB | `435e4e086a309b47` |  |
 | `js/commit.js` | 9.4 KB | `7b39bf734fc3a80a` |  |
 | `js/game.js` | 27.3 KB | `d695f092e193a916` |  |
@@ -102,8 +101,9 @@ Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar
 | `js/players.js` | 12.8 KB | `4d0f772c8039747c` |  |
 | `js/speech.js` | 4.8 KB | `f016cda04021675f` |  |
 | `js/turnchange.js` | 2.4 KB | `561582b6ddc4ab0f` |  |
-| `styles.css` | 56.0 KB | `c1c2ba08aff3d99b` |  |
-| `sw.js` | 2.8 KB | `e928022b1548c2b5` |  |
+| `js/zugang.js` | 11.8 KB | `ce0fcb58c6a1480e` |  |
+| `styles.css` | 56.3 KB | `08b4ae724e5996cc` |  |
+| `sw.js` | 2.8 KB | `e635ea9d7040aa6a` |  |
 
 ## Übertragen, nicht einzeln vergleichbar (3)
 
@@ -111,7 +111,7 @@ Alle Prüfsummen (SHA-256): [DATEILISTE.sha256](DATEILISTE.sha256), nachprüfbar
 |---|---|---|---|
 | `netlify.toml` | 1.5 KB | `fae2f74295659944` | Einstellungen und Zugangsschutz: Netlify verarbeitet sie, liefert sie aber nicht aus. Ihre Wirkung ist geprüft, nicht die Datei selbst. |
 | `netlify/edge-functions/zugang.js` | 0.9 KB | `48772b5de61dc3ae` | Einstellungen und Zugangsschutz: Netlify verarbeitet sie, liefert sie aber nicht aus. Ihre Wirkung ist geprüft, nicht die Datei selbst. |
-| `netlify/zugang/core.js` | 22.2 KB | `efbaee97b444a2e1` | Einstellungen und Zugangsschutz: Netlify verarbeitet sie, liefert sie aber nicht aus. Ihre Wirkung ist geprüft, nicht die Datei selbst. |
+| `netlify/zugang/core.js` | 27.3 KB | `84ac5acd745ad3b4` | Einstellungen und Zugangsschutz: Netlify verarbeitet sie, liefert sie aber nicht aus. Ihre Wirkung ist geprüft, nicht die Datei selbst. |
 
 ## Bewusst nicht veröffentlicht (137)
 
