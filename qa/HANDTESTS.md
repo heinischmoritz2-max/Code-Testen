@@ -75,7 +75,7 @@ Bei einem Fehler hilft ein Bildschirmfoto. Du kannst mir die Ergebnisse auch ein
 | Voraussetzung | Sicherungsdatei auf dem Gerät (Dateien-App) |
 | Gerät | iPad |
 | Schritte | 1. 👥 → „📂 Sicherung laden“<br>2. Datei wählen, Zusammenfassung lesen<br>3. „Ersetzen“ (leere App) oder „Zusammenführen“ |
-| Erwartet | „Sicherung geladen – App startet neu“. Danach sind alle Spieler und der Verlauf da. |
+| Erwartet | „Sicherung geladen – App startet neu“. Danach ist der Verlauf da und alle Spieler, die du vorher angelegt hattest. (Nur eingetippte Namen sind keine angelegten Spieler.) |
 | Was ich gesehen habe | |
 | Ergebnis | [ ] Bestanden  [ ] Fehler  [ ] nicht möglich |
 | Notizen | |

@@ -77,6 +77,7 @@ Gleicher Stand der App (v39), alles noch einmal von vorn:
 | Zufallstippen mit neuen Startzahlen, allein und online | 10 und 5 Läufe ohne Fehler |
 | Pakete mit bekannten Lücken, Geheimnisse im Projekt | 0 und 0 |
 | Frischer Bau aus einer neuen Kopie | gleiche Prüfsumme |
+| Safari im iPad- und iPhone-Simulator, Vergleichsprobe zu B-17 | **nicht gelaufen:** bis 10:12 Uhr UTC sechsmal angefragt, kein Mac frei |
 
 **Gefunden:** Der Bedienhilfen-Test hielt die gewünschte blasse Anzeige der letzten zwei Runden bei bestimmten Einträgen für einen Fehler. Das
 lag am Test, nicht an der App. Er entscheidet jetzt am Element selbst. Gegenprobe: gleiche Lage nachgestellt (alt: Fehler, neu: bestanden),
