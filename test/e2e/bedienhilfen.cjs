@@ -10,7 +10,8 @@ const BASE = process.env.BASE || 'http://localhost:8080';
 const AXE = require.resolve('axe-core/axe.min.js');
 // Bewusste Ausnahmen beim Kontrast (qa/BEDIENHILFEN.md): die letzten zwei Runden neben dem Rest sollen auf Wunsch blass im
 // Hintergrund stehen, geschlossene Cricket-Felder sind als „erledigt“ gedimmt. Beides steht auch als Text für Vorleser bereit.
-const AUSNAHMEN = { 'color-contrast': /\.p-last|\.dead/ };
+// Entschieden wird am Element selbst, nicht an axes Suchtext: Der nennt je nach Inhalt mal die Klasse, mal die Beschriftung („Letzte Runden: Bust“).
+const AUSNAHMEN = { 'color-contrast': '.p-last, .dead' };
 const REGELN = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'];
 
 (async () => {
@@ -25,10 +26,13 @@ const REGELN = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'];
     }, playMode);
     await ansichten(p, BASE, async (name, wurzel) => {
       if (!await p.evaluate(() => !!window.axe)) await p.addScriptTag({ path: AXE });
-      const r = await p.evaluate(([w, tags]) => window.axe.run(w, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations'] }), [wurzel, REGELN]);
+      const r = await p.evaluate(async ([w, tags, ausnahmen]) => {
+        const e = await window.axe.run(w, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations'] });
+        for (const v of e.violations) if (ausnahmen[v.id]) v.nodes = v.nodes.filter((n) => !document.querySelector(n.target[0])?.closest(ausnahmen[v.id]));
+        return e;
+      }, [wurzel, REGELN, AUSNAHMEN]);
       geprüft++; regelnOk += r.passes.length;
       for (const v of r.violations) {
-        v.nodes = v.nodes.filter((n) => !AUSNAHMEN[v.id]?.test(n.target.join(' ')));
         if (!v.nodes.length) continue;
         const f = funde.get(v.id) || funde.set(v.id, { hilfe: v.help, stufe: v.impact, stellen: new Map(), wo: new Set() }).get(v.id);
         f.wo.add(`${titel}: ${name}`);
