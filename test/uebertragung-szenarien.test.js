@@ -3,7 +3,7 @@
 // Das prüft DartKamms Seite. Ob DartCounter oder Darts Scorer sich so verhalten, prüft es NICHT.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { match, Receiver, Link, fakeTimers, settle } from './helpers/uebertragung.js';
+import { match, Receiver, Link, settle } from './helpers/uebertragung.js';
 import { FusionCollector } from '../js/fusion.js';
 import { turnPayload } from '../js/integration/turn.js';
 import { gameFromJSON } from '../js/atc.js';

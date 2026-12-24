@@ -168,7 +168,6 @@ test('Möglicher Abpraller nimmt dem Dart den Wert', () => {
   assert.equal(g.state.players[0].score, 441);
 });
 
-import { candidates } from '../js/fusion.js';
 test('Kandidaten für unsichere Darts', () => {
   const a = { camId: 'a', tip: { x: 0, y: -107.5 }, tail: { x: 0, y: -60 }, confidence: 0.8, errMm: 1 };
   const r = fuseDetections([a]);

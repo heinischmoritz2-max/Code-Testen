@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { refineCalibration, fitHomography, boardFeatures } from '../js/calibrefine.js';
-import { computeHomography, applyHomography, invertHomography } from '../js/homography.js';
+import { computeHomography, applyHomography } from '../js/homography.js';
 import { CALIBRATION_TARGETS, RADII } from '../js/board.js';
 
 // echte Lage der Doppel 20/6/3/11 im Bild (schräge Ansicht von rechts oben)
